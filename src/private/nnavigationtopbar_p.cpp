@@ -6,11 +6,38 @@
 
 #include <QAbstractButton>
 #include <QFocusEvent>
+#include <QHideEvent>
+#include <QShowEvent>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTimer>
+#include <QVariantAnimation>
+
+class NNavigationTopIndicator : public QWidget {
+  public:
+    QRectF mark;
+    explicit NNavigationTopIndicator(QWidget* parent) : QWidget(parent) {
+        setObjectName("topNavigationIndicator");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+    }
+    void setMark(const QRectF& rect) {
+        const QRect dirty = mark.united(rect).adjusted(-2, -2, 2, 2).toAlignedRect();
+        mark = rect;
+        update(dirty);
+    }
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light());
+        p.drawRoundedRect(mark, 1.5, 1.5);
+    }
+};
 
 class NNavigationTopItem : public QAbstractButton {
     bool _keyboardFocus{false};
@@ -79,11 +106,6 @@ class NNavigationTopItem : public QAbstractButton {
             p.drawText(QRect(left, 0, qMax(0, right - left), height()), Qt::AlignVCenter | Qt::AlignLeft,
                        p.fontMetrics().elidedText(text(), Qt::ElideRight, qMax(0, right - left)));
         }
-        if (isChecked()) {
-            p.setPen(Qt::NoPen);
-            p.setBrush(nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light());
-            p.drawRoundedRect(QRectF(width() / 2.0 - 8, height() - 4, 16, 3), 1.5, 1.5);
-        }
         if (hasFocus() && _keyboardFocus) {
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, theme), 1));
@@ -107,10 +129,17 @@ class NNavigationTopItem : public QAbstractButton {
 };
 
 NNavigationTopBar::NNavigationTopBar(NNavigationModel* model, NNavigationFooterModel* footer, QWidget* parent)
-    : QWidget(parent), _model(model), _footer(footer), _more(new NNavigationTopItem(this)) {
+    : QWidget(parent), _model(model), _footer(footer), _more(new NNavigationTopItem(this)),
+      _indicator(new NNavigationTopIndicator(this)), _indicatorAnimation(new QVariantAnimation(this)) {
     setObjectName("navigationTopItems");
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setFixedHeight(40);
+    _indicatorAnimation->setObjectName("topNavigationIndicatorAnimation");
+    _indicatorAnimation->setDuration(300);
+    _indicatorAnimation->setEasingCurve(QEasingCurve::InOutSine);
+    connect(_indicatorAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        _indicator->setMark(value.toRectF());
+    });
     _more->setObjectName("topNavigationOverflow");
     _more->setAccessibleName(tr("More navigation items"));
     _more->setToolTip(tr("More"));
@@ -127,7 +156,19 @@ NNavigationTopBar::NNavigationTopBar(NNavigationModel* model, NNavigationFooterM
     connect(nTheme, &NTheme::themeModeChanged, this, [this] {
         for (auto* item : _items) item->update();
         _more->update();
+        _indicator->update();
     });
+}
+
+void NNavigationTopBar::setActive(bool active) {
+    _active = active;
+    if (!active) {
+        _indicatorAnimation->stop();
+        _indicator->hide();
+        _indicator->mark = {};
+        _indicatorTarget.clear();
+        _indicatorEnd = {};
+    }
 }
 
 void NNavigationTopBar::scheduleRefresh() {
@@ -173,19 +214,49 @@ void NNavigationTopBar::refresh() {
     for (const auto& key : _items.keys()) {
         if (!alive.contains(key)) { auto* item = _items.take(key); item->hide(); item->deleteLater(); }
     }
-    setSelectedKey(_selectedKey);
-    layoutItems();
+    const bool settle = _settleIndicator;
+    _settleIndicator = false;
+    layoutItems(settle);
 }
 
 void NNavigationTopBar::setSelectedKey(const QString& key) {
     _selectedKey = key;
-    auto* node = _model->getNavigationNode(key);
-    const QString marker = node ? node->getOriginalNode()->getNodeKey() : key;
-    for (auto* item : _items) item->setChecked(item->node && item->node->getNodeKey() == marker);
-    _more->setChecked(_overflowKeys.contains(marker));
+    updateSelection(true);
 }
 
-void NNavigationTopBar::layoutItems() {
+void NNavigationTopBar::updateSelection(bool animate, bool settleIndicator) {
+    auto* node = _model->getNavigationNode(_selectedKey);
+    const QString marker = node ? node->getOriginalNode()->getNodeKey() : _selectedKey;
+    for (auto* item : _items) item->setChecked(item->node && item->node->getNodeKey() == marker);
+    _more->setChecked(_overflowKeys.contains(marker));
+    auto* target = _items.value(marker);
+    if (_more->isChecked()) target = _more;
+    if (!_active || !target || target->isHidden()) {
+        _indicatorAnimation->stop();
+        _indicator->hide();
+        _indicator->mark = {};
+        _indicatorTarget.clear();
+        _indicatorEnd = {};
+        return;
+    }
+    const QRectF targetRect(QRectF(target->geometry()).center().x() - 8, target->y() + target->height() - 4, 16, 3);
+    _indicator->setGeometry(rect());
+    _indicator->raise();
+    if (!settleIndicator && target == _indicatorTarget && targetRect == _indicatorEnd) return;
+    const bool move = animate && isVisible() && _indicator->isVisible() && !_indicator->mark.isEmpty();
+    const QRectF start = _indicator->mark;
+    _indicatorAnimation->stop();
+    _indicatorTarget = target;
+    _indicatorEnd = targetRect;
+    _indicator->show();
+    if (move) {
+        _indicatorAnimation->setStartValue(start);
+        _indicatorAnimation->setEndValue(targetRect);
+        _indicatorAnimation->start();
+    } else _indicator->setMark(targetRect);
+}
+
+void NNavigationTopBar::layoutItems(bool settleIndicator) {
     QPointer<QWidget> focused = QApplication::focusWidget();
     const bool ownsFocus = focused && focused->parentWidget() == this;
     int footerWidth = 0;
@@ -230,7 +301,7 @@ void NNavigationTopBar::layoutItems() {
         if (item->isEnabled()) _focusItems.append(item);
     }
     for (int i = 1; i < _focusItems.size(); ++i) QWidget::setTabOrder(_focusItems.at(i - 1), _focusItems.at(i));
-    setSelectedKey(_selectedKey);
+    updateSelection(false, settleIndicator);
     if (ownsFocus && focused && focused->isHidden() && !_focusItems.isEmpty()) {
         (overflow ? _more : _focusItems.first())->setFocus(Qt::TabFocusReason);
     }
@@ -242,11 +313,28 @@ QPoint NNavigationTopBar::menuAnchor(const QString& key) const {
     return item->mapToGlobal(QPoint(0, item->height()));
 }
 
-void NNavigationTopBar::resizeEvent(QResizeEvent* event) { QWidget::resizeEvent(event); layoutItems(); }
+void NNavigationTopBar::resizeEvent(QResizeEvent* event) { QWidget::resizeEvent(event); layoutItems(true); }
+
+void NNavigationTopBar::hideEvent(QHideEvent* event) {
+    _indicatorAnimation->stop();
+    _indicatorTarget.clear();
+    _indicatorEnd = {};
+    _indicator->mark = {};
+    _indicator->hide();
+    QWidget::hideEvent(event);
+}
+
+void NNavigationTopBar::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    layoutItems(true);
+}
 
 void NNavigationTopBar::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) scheduleRefresh();
+    if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+        _settleIndicator = true;
+        scheduleRefresh();
+    }
 }
 
 bool NNavigationTopBar::eventFilter(QObject* watched, QEvent* event) {

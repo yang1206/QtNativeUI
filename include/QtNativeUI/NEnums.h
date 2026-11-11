@@ -158,12 +158,17 @@ Q_END_ENUM_CREATE(NLabelType)
 // 导航相关枚举
 Q_BEGIN_ENUM_CREATE(NNavigationType)
 
+enum NavigationPanePosition {
+    LeftPane,
+    TopPane
+};
+Q_ENUM_CREATE(NavigationPanePosition)
+
 enum NavigationDisplayMode {
     Auto,    // 自动模式，根据窗口大小自动调整显示模式
     Minimal, // 最小化模式，仅保留菜单入口
     Compact, // 紧凑模式，只显示图标
-    Maximal, // 最大化模式，显示完整导航栏
-    Top      // 顶部横向导航
+    Maximal  // 最大化模式，显示完整导航栏
 };
 Q_ENUM_CREATE(NavigationDisplayMode)
 

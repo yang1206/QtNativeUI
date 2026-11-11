@@ -214,7 +214,7 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     connect(d->_footerModel, &NNavigationFooterModel::nodeMoved, this, nodeMoved);
     for (auto* model : QList<QAbstractItemModel*>{d->_navigationModel, d->_footerModel}) {
         auto closeTopMenu = [d] {
-            if (d->_currentDisplayMode == NNavigationType::Top && d->_compactMenu) d->_compactMenu->close();
+            if (d->_panePosition == NNavigationType::TopPane && d->_compactMenu) d->_compactMenu->close();
         };
         connect(model, &QAbstractItemModel::rowsInserted, this, closeTopMenu);
         connect(model, &QAbstractItemModel::rowsRemoved, this, closeTopMenu);
@@ -254,6 +254,22 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
 }
 
 NNavigationBar::~NNavigationBar() {}
+
+void NNavigationBar::setPanePosition(NNavigationType::NavigationPanePosition position) {
+    Q_D(NNavigationBar);
+    if ((position != NNavigationType::LeftPane && position != NNavigationType::TopPane) || d->_panePosition == position) return;
+    if (position == NNavigationType::TopPane && d->_currentDisplayMode == NNavigationType::Maximal)
+        d->_handleNavigationExpandState(true);
+    d->_panePosition = position;
+    d->_setTopMode(position == NNavigationType::TopPane);
+    if (position == NNavigationType::LeftPane) {
+        d->_doComponentAnimation(d->_currentDisplayMode, false);
+        if (d->_currentDisplayMode == NNavigationType::Maximal) d->_handleNavigationExpandState(false);
+    }
+    d->_updateBackButton();
+    emit panePositionChanged(position);
+}
+NNavigationType::NavigationPanePosition NNavigationBar::panePosition() const { return d_ptr->_panePosition; }
 
 void NNavigationBar::setExpandedPaneWidth(int width) {
     Q_D(NNavigationBar);
@@ -402,7 +418,7 @@ void NNavigationBar::setHeaderWidget(QWidget* widget) {
     Q_D(NNavigationBar);
     if (d->_headerWidget == widget) return;
     if (d->_headerWidget) {
-        if (d->_currentDisplayMode == NNavigationType::Top) {
+        if (d->_panePosition == NNavigationType::TopPane) {
             d->_topLayout->removeWidget(d->_headerWidget);
             d->_headerWidget->setMaximumWidth(d->_headerMaximumWidth);
         }
@@ -412,12 +428,12 @@ void NNavigationBar::setHeaderWidget(QWidget* widget) {
     d->_headerWidget = widget;
 
     if (widget) {
-        if (d->_currentDisplayMode == NNavigationType::Top) {
+        if (d->_panePosition == NNavigationType::TopPane) {
             d->_headerMaximumWidth = widget->maximumWidth();
             d->_topLayout->insertWidget(1, widget);
             d->_updateTopGeometry();
         } else d->_headerLayout->addWidget(widget);
-        widget->setVisible(d->_currentDisplayMode == NNavigationType::Maximal || d->_currentDisplayMode == NNavigationType::Top);
+        widget->setVisible(d->_currentDisplayMode == NNavigationType::Maximal || d->_panePosition == NNavigationType::TopPane);
     }
 }
 
@@ -896,7 +912,7 @@ void NNavigationBar::setSearchVisible(bool visible) {
     if (d->_pIsSearchVisible != visible) {
         d->_pIsSearchVisible = visible;
 
-        d->_navigationSuggestBox->setVisible(visible && (d->_currentDisplayMode == NNavigationType::Maximal || d->_currentDisplayMode == NNavigationType::Top));
+        d->_navigationSuggestBox->setVisible(visible && (d->_currentDisplayMode == NNavigationType::Maximal || d->_panePosition == NNavigationType::TopPane));
         d->_searchButton->setVisible(visible && d->_currentDisplayMode == NNavigationType::Compact);
     }
 }
@@ -939,7 +955,9 @@ void NNavigationBar::setDisplayMode(NNavigationType::NavigationDisplayMode displ
         return;
     }
 
-    d->_doComponentAnimation(displayMode, isAnimation);
+    if (d->_panePosition == NNavigationType::TopPane) d->_currentDisplayMode = displayMode;
+    else d->_doComponentAnimation(displayMode, isAnimation);
+    emit displayModeChange(displayMode);
     d->_raiseNavigationBar();
 }
 
@@ -956,7 +974,7 @@ void NNavigationBar::handleRouteBack(const QString& fromPageKey, const QString& 
 
 void NNavigationBar::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
-    if (d_ptr->_currentDisplayMode == NNavigationType::Top && d_ptr->_topLayout) {
+    if (d_ptr->_panePosition == NNavigationType::TopPane && d_ptr->_topLayout) {
         if (d_ptr->_compactMenu) d_ptr->_compactMenu->close();
         d_ptr->_updateTopGeometry();
     }

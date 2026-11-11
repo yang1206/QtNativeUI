@@ -38,13 +38,13 @@ void NNavigationViewPrivate::setupUI() {
     connect(_navigationBar, &NNavigationBar::paneToggleRequested, q, [q] { q->setPaneOpen(!q->isPaneOpen()); });
     auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), q);
     connect(escape, &QShortcut::activated, q, [this, q] {
-        if (_effectiveDisplayMode != NNavigationType::Maximal) q->setPaneOpen(false);
+        if (_panePosition == NNavigationType::LeftPane && _effectiveDisplayMode != NNavigationType::Maximal) q->setPaneOpen(false);
     });
     auto* back = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Left), q);
     back->setContext(Qt::WidgetWithChildrenShortcut);
     back->setAutoRepeat(false);
     connect(back, &QShortcut::activated, q, [this, q] {
-        if (_isNavigationBarVisible && _isPaneOpen && _effectiveDisplayMode != NNavigationType::Maximal)
+        if (_panePosition == NNavigationType::LeftPane && _isNavigationBarVisible && _isPaneOpen && _effectiveDisplayMode != NNavigationType::Maximal)
             q->setPaneOpen(false);
         else q->navigateBack();
     });
@@ -64,8 +64,9 @@ void NNavigationViewPrivate::setupRouterConnections() {
 void NNavigationViewPrivate::updateLayout() {
     if (!_isInitialized) return;
     Q_Q(NNavigationView);
-    if (_effectiveDisplayMode == NNavigationType::Top) {
-        _navigationBar->setDisplayMode(NNavigationType::Top, false);
+    if (_panePosition == NNavigationType::TopPane) {
+        _navigationBar->setPanePosition(NNavigationType::TopPane);
+        _navigationBar->setDisplayMode(_effectiveDisplayMode, false);
         _paneSpacer->hide();
         _paneSpacer->setFixedWidth(0);
         _mainLayout->setContentsMargins(0, _isNavigationBarVisible ? 48 : 0, 0, 0);
@@ -80,6 +81,7 @@ void NNavigationViewPrivate::updateLayout() {
     const bool minimal = _effectiveDisplayMode == NNavigationType::Minimal;
     const auto mode = _isPaneOpen ? NNavigationType::Maximal : (minimal ? NNavigationType::Minimal : NNavigationType::Compact);
     _navigationBar->setDisplayMode(mode, q->isVisible());
+    _navigationBar->setPanePosition(NNavigationType::LeftPane);
     const int reserved = !_isNavigationBarVisible || minimal ? 0
         : (_effectiveDisplayMode == NNavigationType::Maximal ? _navigationBar->width() : _navigationBar->compactPaneWidth());
     _paneSpacer->setFixedWidth(reserved);
@@ -99,7 +101,7 @@ void NNavigationViewPrivate::updateLayout() {
 
 bool NNavigationViewPrivate::eventFilter(QObject* watched, QEvent* event) {
     if (_isInitialized && watched == _navigationBar && event->type() == QEvent::Resize
-        && _isNavigationBarVisible && _effectiveDisplayMode == NNavigationType::Maximal) {
+        && _panePosition == NNavigationType::LeftPane && _isNavigationBarVisible && _effectiveDisplayMode == NNavigationType::Maximal) {
         _paneSpacer->setFixedWidth(static_cast<QResizeEvent*>(event)->size().width());
         _mainLayout->activate();
     }
@@ -124,7 +126,7 @@ void NNavigationViewPrivate::handleNavigationDisplayMode() {
         const bool open = mode == NNavigationType::Maximal;
         if (_isPaneOpen != open) {
             _isPaneOpen = open;
-            emit q->paneOpenChanged(open);
+            if (_panePosition == NNavigationType::LeftPane) emit q->paneOpenChanged(open);
         }
         emit q->displayModeChanged(mode);
     }
@@ -164,7 +166,7 @@ void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
     } else {
         page->show();
     }
-    if (_effectiveDisplayMode != NNavigationType::Maximal) {
+    if (_panePosition == NNavigationType::LeftPane && _effectiveDisplayMode != NNavigationType::Maximal) {
         Q_Q(NNavigationView);
         q->setPaneOpen(false);
     }

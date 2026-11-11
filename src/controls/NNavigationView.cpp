@@ -26,6 +26,17 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
 
 NNavigationView::~NNavigationView() {}
 
+void NNavigationView::setPanePosition(NNavigationType::NavigationPanePosition position) {
+    Q_D(NNavigationView);
+    if ((position != NNavigationType::LeftPane && position != NNavigationType::TopPane) || d->_panePosition == position) return;
+    const bool wasOpen = isPaneOpen();
+    d->_panePosition = position;
+    d->updateLayout();
+    if (wasOpen != isPaneOpen()) emit paneOpenChanged(isPaneOpen());
+    emit panePositionChanged(position);
+}
+NNavigationType::NavigationPanePosition NNavigationView::panePosition() const { return d_ptr->_panePosition; }
+
 void NNavigationView::setExpandedPaneWidth(int width) {
     d_ptr->_navigationBar->setExpandedPaneWidth(width);
     d_ptr->updateLayout();
@@ -369,11 +380,11 @@ NNavigationRouter* NNavigationView::router() const { return d_ptr->_navigationBa
 
 NNavigationType::NavigationDisplayMode NNavigationView::effectiveDisplayMode() const { return d_ptr->_effectiveDisplayMode; }
 
-bool NNavigationView::isPaneOpen() const { return d_ptr->_isPaneOpen; }
+bool NNavigationView::isPaneOpen() const { return d_ptr->_panePosition == NNavigationType::LeftPane && d_ptr->_isPaneOpen; }
 
 void NNavigationView::setPaneOpen(bool open) {
     Q_D(NNavigationView);
-    if (d->_effectiveDisplayMode == NNavigationType::Top) return;
+    if (d->_panePosition == NNavigationType::TopPane) return;
     if (d->_isPaneOpen == open) return;
     d->_isPaneOpen = open;
     d->updateLayout();

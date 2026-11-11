@@ -26,6 +26,9 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     void setBackButtonVisible(bool visible);
     bool isBackButtonVisible() const;
 
+    void setPanePosition(NNavigationType::NavigationPanePosition position);
+    NNavigationType::NavigationPanePosition panePosition() const;
+
     void setExpandedPaneWidth(int width);
     int expandedPaneWidth() const;
     void setCompactPaneWidth(int width);
@@ -125,6 +128,7 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     NNavigationType::NavigationDisplayMode displayMode() const;
 
   signals:
+    void panePositionChanged(NNavigationType::NavigationPanePosition position);
     void itemInvoked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void selectionChanged(QString nodeKey);
     void navigationNodeClicked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);

@@ -9,13 +9,15 @@ class NNavigationNode;
 class NNavigationModel;
 class NNavigationFooterModel;
 class NNavigationTopItem;
+class NNavigationTopIndicator;
+class QVariantAnimation;
 
 class NNavigationTopBar : public QWidget {
     Q_OBJECT
   public:
     NNavigationTopBar(NNavigationModel* model, NNavigationFooterModel* footer, QWidget* parent);
     void refresh();
-    void setActive(bool active) { _active = active; }
+    void setActive(bool active);
     void setSelectedKey(const QString& key);
     QPoint menuAnchor(const QString& key) const;
     QSize minimumSizeHint() const override { return QSize(40, 40); }
@@ -26,6 +28,8 @@ class NNavigationTopBar : public QWidget {
 
   protected:
     void resizeEvent(QResizeEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -35,12 +39,18 @@ class NNavigationTopBar : public QWidget {
     QHash<QString, NNavigationTopItem*> _items;
     QList<NNavigationTopItem*> _mainItems, _footerItems, _focusItems;
     NNavigationTopItem* _more;
+    NNavigationTopIndicator* _indicator;
+    QVariantAnimation* _indicatorAnimation;
+    QPointer<NNavigationTopItem> _indicatorTarget;
+    QRectF _indicatorEnd;
     QStringList _overflowKeys;
     QString _selectedKey;
     bool _refreshPending{false};
     bool _active{false};
+    bool _settleIndicator{false};
     void scheduleRefresh();
-    void layoutItems();
+    void layoutItems(bool settleIndicator = false);
+    void updateSelection(bool animate, bool settleIndicator = false);
 };
 
 #endif

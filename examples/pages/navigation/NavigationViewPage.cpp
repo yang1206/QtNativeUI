@@ -75,21 +75,26 @@ void showPaneDemo(QWidget* parent, bool topDemo = false) {
         nav->addActionNode("刷新", refreshKey, NRegularIconType::ArrowClockwise16Regular);
         auto* title = new NLabel("工作台", NLabelType::BodyStrong, window);
         nav->setHeaderWidget(title);
-        nav->setDisplayMode(NNavigationType::Top);
+        nav->setPanePosition(NNavigationType::TopPane);
     }
     auto* controls = new QGridLayout;
-    auto* mode = new NComboBox({"自动 Auto", "完整 Maximal", "紧凑 Compact", "最小 Minimal", "顶部 Top"}, window);
+    auto* position = new NComboBox({"左侧 Left", "顶部 Top"}, window);
+    position->setObjectName("paneDemoPosition");
+    position->setCurrentIndex(topDemo ? 1 : 0);
+    auto* mode = new NComboBox({"自动 Auto", "完整 Maximal", "紧凑 Compact", "最小 Minimal"}, window);
     mode->setObjectName("paneDemoMode");
-    if (topDemo) mode->setCurrentIndex(4);
+    if (topDemo) mode->setCurrentIndex(1);
     auto* backVisible = new NToggleSwitch("显示返回按钮", window);
     backVisible->setObjectName("paneDemoBackVisible");
     backVisible->setChecked(true);
     auto* clear = new NPushButton("清空历史", window);
     clear->setObjectName("paneDemoClearHistory");
-    controls->addWidget(new NLabel("显示模式", window), 0, 0);
-    controls->addWidget(mode, 0, 1);
-    controls->addWidget(backVisible, 0, 2);
-    controls->addWidget(clear, 0, 3);
+    controls->addWidget(new NLabel("导航位置", window), 0, 0);
+    controls->addWidget(position, 0, 1);
+    controls->addWidget(new NLabel("左侧模式", window), 0, 2);
+    controls->addWidget(mode, 0, 3);
+    controls->addWidget(backVisible, 4, 0, 1, 2);
+    controls->addWidget(clear, 4, 3);
     auto makeSizeInput = [window](const QString& name, int minimum, int maximum, int value) {
         auto* input = new NSpinBox(window);
         input->setObjectName(name);
@@ -123,7 +128,7 @@ void showPaneDemo(QWidget* parent, bool topDemo = false) {
         for (int i = 0; i < controls->count(); ++i) {
             int row, column, rowSpan, columnSpan;
             controls->getItemPosition(i, &row, &column, &rowSpan, &columnSpan);
-            if (row > 0 && controls->itemAt(i)->widget()) controls->itemAt(i)->widget()->hide();
+            if (row > 0 && row < 4 && controls->itemAt(i)->widget()) controls->itemAt(i)->widget()->hide();
         }
     }
     layout->addLayout(controls);
@@ -139,24 +144,33 @@ void showPaneDemo(QWidget* parent, bool topDemo = false) {
     auto actionCount = std::make_shared<int>(0);
     auto updateStatus = [=] {
         const QString modeName = nav->effectiveDisplayMode() == NNavigationType::Maximal ? "完整"
-            : (nav->effectiveDisplayMode() == NNavigationType::Compact ? "紧凑"
-               : (nav->effectiveDisplayMode() == NNavigationType::Top ? "顶部" : "最小"));
+            : (nav->effectiveDisplayMode() == NNavigationType::Compact ? "紧凑" : "最小");
+        const bool top = nav->panePosition() == NNavigationType::TopPane;
+        mode->setEnabled(!top);
+        expandedWidth->setEnabled(!top);
+        compactWidth->setEnabled(!top);
+        compactThreshold->setEnabled(!top && nav->getDisplayMode() == NNavigationType::Auto);
+        expandedThreshold->setEnabled(!top && nav->getDisplayMode() == NNavigationType::Auto);
         status->setText(topDemo ? QString("当前模式：%1 · 历史：%2 条 · 操作执行：%3 次")
-            .arg(modeName).arg(nav->historyCount()).arg(*actionCount)
+            .arg(top ? "顶部" : modeName).arg(nav->historyCount()).arg(*actionCount)
             : QString("当前模式：%1 · 面板%2 · 历史：%3 条")
-            .arg(modeName, nav->isPaneOpen() ? "展开" : "收起").arg(nav->historyCount()));
+            .arg(top ? "顶部" : modeName, nav->isPaneOpen() ? "展开" : "收起").arg(nav->historyCount()));
         clear->setEnabled(nav->hasNavigationHistory());
     };
     QObject::connect(mode, QOverload<int>::of(&NComboBox::currentIndexChanged), window, [=](int index) {
         const NNavigationType::NavigationDisplayMode modes[]{NNavigationType::Auto, NNavigationType::Maximal,
-            NNavigationType::Compact, NNavigationType::Minimal, NNavigationType::Top};
+            NNavigationType::Compact, NNavigationType::Minimal};
         nav->setDisplayMode(modes[index]);
+    });
+    QObject::connect(position, QOverload<int>::of(&NComboBox::currentIndexChanged), window, [=](int index) {
+        nav->setPanePosition(index == 0 ? NNavigationType::LeftPane : NNavigationType::TopPane);
     });
     QObject::connect(backVisible, &NToggleSwitch::checkedChanged, nav, &NNavigationView::setBackButtonVisible);
     QObject::connect(clear, &NPushButton::clicked, nav, &NNavigationView::clearNavigationHistory);
     QObject::connect(nav, &NNavigationView::navigationStateChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::displayModeChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::paneOpenChanged, window, updateStatus);
+    QObject::connect(nav, &NNavigationView::panePositionChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::itemInvoked, window, [=](auto type, const QString&) {
         if (type == NNavigationType::ActionNode) { ++*actionCount; updateStatus(); }
     });

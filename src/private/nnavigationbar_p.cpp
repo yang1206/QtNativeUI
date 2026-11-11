@@ -103,7 +103,7 @@ void NNavigationBarPrivate::_setTopMode(bool top) {
 
 void NNavigationBarPrivate::_updateTopGeometry() {
     Q_Q(NNavigationBar);
-    if (_currentDisplayMode != NNavigationType::Top) return;
+    if (_panePosition != NNavigationType::TopPane) return;
     _navigationSuggestBox->setFixedWidth(qBound(100, q->width() / 5, 220));
     if (_headerWidget) _headerWidget->setMaximumWidth(qMin(_headerMaximumWidth, qMax(0, q->width() / 5)));
     _topLayout->activate();
@@ -197,7 +197,7 @@ void NNavigationBarPrivate::_updateFooterLayout() {
         if (!hidden) ++visible;
     }
     _footerView->setFixedHeight(40 * qMin(3, visible));
-    _footerView->setVisible(_currentDisplayMode != NNavigationType::Minimal && _currentDisplayMode != NNavigationType::Top && visible > 0);
+    _footerView->setVisible(_currentDisplayMode != NNavigationType::Minimal && _panePosition != NNavigationType::TopPane && visible > 0);
     auto* selected = _footerModel->getSelectedNode();
     if (selected && !selected->getIsHidden()) {
         _footerView->selectionModel()->setCurrentIndex(selected->getModelIndex(), QItemSelectionModel::ClearAndSelect);
@@ -222,7 +222,7 @@ void NNavigationBarPrivate::_updateCompactMenu() {
             action->setVisible(node && node->isEffectivelyVisible());
             action->setEnabled(node && !node->isDecorative() && node->isEffectivelyEnabled());
             if (node && node->getIsExpanderNode() && !node->hasPage() && !node->hasMenuChild()) action->setEnabled(false);
-            if (_currentDisplayMode == NNavigationType::Top) {
+            if (_panePosition == NNavigationType::TopPane) {
                 action->setCheckable(node && node->hasPage() && !action->menu() && !action->isSeparator());
                 action->setChecked(node && node->getNodeKey() == _router->currentRouteKey());
             }
@@ -292,7 +292,7 @@ void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool log
         _footerView->clearSelection();
     }
     _navigationModel->setSelectedNode(node);
-    if (_currentDisplayMode == NNavigationType::Maximal) _expandSelectedNodeParent();
+    if (_panePosition == NNavigationType::LeftPane && _currentDisplayMode == NNavigationType::Maximal) _expandSelectedNodeParent();
     _resetNodeSelected();
     emit q->navigationNodeClicked(node->getNodeType(), node->getNodeKey());
 }
@@ -327,7 +327,7 @@ void NNavigationBarPrivate::_resetNodeSelected() {
     if (_topBar) _topBar->setSelectedKey(_router->currentRouteKey());
     auto* selected = _navigationModel->getSelectedNode();
     auto* marker = selected;
-    if (marker && _currentDisplayMode != NNavigationType::Maximal) marker = marker->getOriginalNode();
+    if (marker && (_panePosition == NNavigationType::TopPane || _currentDisplayMode != NNavigationType::Maximal)) marker = marker->getOriginalNode();
     while (marker && (!marker->getIsVisible() || !marker->isEffectivelyVisible())) {
         auto* parent = marker->getParentNode();
         marker = parent && !parent->getIsRootNode() ? parent : nullptr;
@@ -360,7 +360,7 @@ void NNavigationBarPrivate::_expandSelectedNodeParent() {
 }
 
 void NNavigationBarPrivate::_expandOrCollpaseExpanderNode(NNavigationNode* node, bool isExpand) {
-    if (_currentDisplayMode == NNavigationType::Compact || _currentDisplayMode == NNavigationType::Top) {
+    if (_panePosition == NNavigationType::TopPane || _currentDisplayMode == NNavigationType::Compact) {
         if (!isExpand) return;
         if (!node->hasPage() && !node->hasMenuChild())
             return;
@@ -434,7 +434,7 @@ void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     _appendMenuChildren(menu, node);
     _updateCompactMenu();
-    if (_currentDisplayMode == NNavigationType::Top) {
+    if (_panePosition == NNavigationType::TopPane) {
         menu->popup(_topBar->menuAnchor(node->getOriginalNode()->getNodeKey()));
         return;
     }
@@ -516,16 +516,9 @@ void NNavigationBarPrivate::_raiseNavigationBar() {
 }
 
 void NNavigationBarPrivate::_doComponentAnimation(NNavigationType::NavigationDisplayMode mode, bool animate) {
-    Q_Q(NNavigationBar);
     const auto previous = _currentDisplayMode;
     if (previous == NNavigationType::Maximal && mode != previous) _handleNavigationExpandState(true);
     _currentDisplayMode = mode;
-    if (previous == NNavigationType::Top || mode == NNavigationType::Top) _setTopMode(mode == NNavigationType::Top);
-    if (mode == NNavigationType::Top) {
-        _updateBackButton();
-        emit q->displayModeChange(mode);
-        return;
-    }
     _navigationButtonLayout->setDirection(mode == NNavigationType::Compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     _navigationView->setCompactMode(mode != NNavigationType::Maximal);
     _updateBackButton();
@@ -539,7 +532,6 @@ void NNavigationBarPrivate::_doComponentAnimation(NNavigationType::NavigationDis
     _doNavigationBarWidthAnimation(mode, animate);
     _doNavigationViewWidthAnimation(animate);
     _resetNodeSelected();
-    emit q->displayModeChange(mode);
 }
 
 void NNavigationBarPrivate::_handleNavigationExpandState(bool save) {
@@ -563,7 +555,7 @@ void NNavigationBarPrivate::_handleNavigationExpandState(bool save) {
 
 void NNavigationBarPrivate::_showSearchAndFocus() {
     Q_Q(NNavigationBar);
-    if (_currentDisplayMode == NNavigationType::Top) {
+    if (_panePosition == NNavigationType::TopPane) {
         _navigationSuggestBox->setFocus();
         return;
     }
@@ -585,7 +577,7 @@ void NNavigationBarPrivate::_showSearchAndFocus() {
 
 void NNavigationBarPrivate::_doNavigationBarWidthAnimation(NNavigationType::NavigationDisplayMode mode, bool animate) {
     Q_Q(NNavigationBar);
-    if (mode == NNavigationType::Top) return;
+    if (_panePosition == NNavigationType::TopPane) return;
     if (!_widthAnimation) {
         _widthAnimation = new QPropertyAnimation(this, "pPaneAnimatedWidth", this);
         _widthAnimation->setEasingCurve(QEasingCurve::OutCubic);
@@ -600,11 +592,12 @@ void NNavigationBarPrivate::_doNavigationBarWidthAnimation(NNavigationType::Navi
         : (mode == NNavigationType::Minimal && _backButtonVisible ? qMax(87, _compactPaneWidth) : _compactPaneWidth));
     _widthAnimation->setDuration(animate ? 285 : 0);
     _widthAnimation->start();
+    if (!animate) q->setFixedWidth(_widthAnimation->endValue().toInt());
     _updatePanePresentation();
 }
 
 void NNavigationBarPrivate::_doNavigationViewWidthAnimation(bool animate) {
-    if (_currentDisplayMode == NNavigationType::Top) return;
+    if (_panePosition == NNavigationType::TopPane) return;
     if (!_viewWidthAnimation) {
         _viewWidthAnimation = new QPropertyAnimation(this, "pNavigationViewWidth", this);
         _viewWidthAnimation->setEasingCurve(QEasingCurve::OutCubic);
@@ -617,4 +610,5 @@ void NNavigationBarPrivate::_doNavigationViewWidthAnimation(bool animate) {
     _viewWidthAnimation->setEndValue((_currentDisplayMode == NNavigationType::Maximal ? _expandedPaneWidth : _compactPaneWidth) - 5);
     _viewWidthAnimation->setDuration(animate ? 285 : 0);
     _viewWidthAnimation->start();
+    if (!animate) _navigationView->setColumnWidth(0, _viewWidthAnimation->endValue().toInt());
 }

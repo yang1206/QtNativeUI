@@ -82,6 +82,7 @@ class NNavigationBarPrivate : public QObject {
     QStringList _lastExpandedNodeKeys;
 
     NNavigationType::NavigationDisplayMode _currentDisplayMode{NNavigationType::NavigationDisplayMode::Maximal};
+    NNavigationType::NavigationPanePosition _panePosition{NNavigationType::LeftPane};
 
     QPointer<NNavigationNode> _displayedNode;
     QString _selectedKey;
