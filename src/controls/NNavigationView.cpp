@@ -26,6 +26,9 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
 
 NNavigationView::~NNavigationView() {}
 
+void NNavigationView::setBackButtonVisible(bool visible) { d_ptr->_navigationBar->setBackButtonVisible(visible); }
+bool NNavigationView::isBackButtonVisible() const { return d_ptr->_navigationBar->isBackButtonVisible(); }
+
 NNavigationType::NodeOperateReturnType NNavigationView::addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon) {
     return d_ptr->_navigationBar->addExpanderNode(title, page, key, icon);
 }

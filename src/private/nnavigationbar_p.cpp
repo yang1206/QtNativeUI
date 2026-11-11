@@ -1,6 +1,7 @@
 #include "nnavigationbar_p.h"
 
 #include <QLayout>
+#include <QBoxLayout>
 #include <QPropertyAnimation>
 
 #include <QMenu>
@@ -29,6 +30,14 @@ NNavigationBarPrivate::NNavigationBarPrivate(QObject* parent) : QObject{parent} 
 }
 
 NNavigationBarPrivate::~NNavigationBarPrivate() {}
+
+void NNavigationBarPrivate::_updateBackButton() {
+    Q_Q(NNavigationBar);
+    const auto* view = qobject_cast<NNavigationView*>(q->parentWidget());
+    const bool overlay = view && view->isNavigationBarVisible() && view->isPaneOpen()
+        && view->effectiveDisplayMode() != NNavigationType::Maximal;
+    _backButton->setEnabled(overlay || _router->historyCount() > 0);
+}
 
 void NNavigationBarPrivate::syncSelection(const QString& key) {
     Q_Q(NNavigationBar);
@@ -391,6 +400,8 @@ void NNavigationBarPrivate::_doComponentAnimation(NNavigationType::NavigationDis
     const auto previous = _currentDisplayMode;
     if (previous == NNavigationType::Maximal && mode != previous) _handleNavigationExpandState(true);
     _currentDisplayMode = mode;
+    _navigationButtonLayout->setDirection(mode == NNavigationType::Compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    _updateBackButton();
     for (auto* header : _navigationModel->getHeaderNodes()) _syncNodeVisibility(header);
     _navigationSuggestBox->setVisible(mode == NNavigationType::Maximal && _pIsSearchVisible);
     _searchButton->setVisible(mode == NNavigationType::Compact && _pIsSearchVisible);
@@ -452,7 +463,8 @@ void NNavigationBarPrivate::_doNavigationBarWidthAnimation(NNavigationType::Navi
     }
     _widthAnimation->stop();
     _widthAnimation->setStartValue(q->width());
-    _widthAnimation->setEndValue(mode == NNavigationType::Maximal ? 300 : 47);
+    _widthAnimation->setEndValue(mode == NNavigationType::Maximal ? 300
+        : (mode == NNavigationType::Minimal && _backButtonVisible ? 87 : 47));
     _widthAnimation->setDuration(animate ? 285 : 0);
     _widthAnimation->start();
 }

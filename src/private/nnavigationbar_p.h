@@ -14,6 +14,7 @@ class NBaseListView;
 class QLayout;
 class QVBoxLayout;
 class QHBoxLayout;
+class QBoxLayout;
 class QLinearGradient;
 
 class NNavigationBar;
@@ -58,6 +59,8 @@ class NNavigationBarPrivate : public QObject {
     QPointer<QWidget>          _headerWidget{nullptr};
     QVBoxLayout*               _headerLayout{nullptr};
     NToolButton*               _navigationButton{nullptr};
+    NToolButton*               _backButton{nullptr};
+    bool _backButtonVisible{false};
     NToolButton*               _searchButton{nullptr};
     NNavigationModel*          _navigationModel{nullptr};
     NNavigationTreeView*       _navigationView{nullptr};
@@ -76,10 +79,11 @@ class NNavigationBarPrivate : public QObject {
     QPropertyAnimation* _widthAnimation{nullptr};
     QPropertyAnimation* _viewWidthAnimation{nullptr};
 
-    QVBoxLayout* _navigationButtonLayout{nullptr};  // 导航按钮布局
+    QBoxLayout* _navigationButtonLayout{nullptr};  // 导航按钮布局
     QVBoxLayout* _navigationSuggestLayout{nullptr}; // 搜索框布局
 
     void _resetNodeSelected();
+    void _updateBackButton();
     NNavigationNode* _findNode(const QString& key) const;
     void _invokeNode(const QString& key);
     void _refreshNode(const QString& key);

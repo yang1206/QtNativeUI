@@ -23,6 +23,9 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     void     setHeaderWidget(QWidget* widget);
     QWidget* headerWidget() const;
 
+    void setBackButtonVisible(bool visible);
+    bool isBackButtonVisible() const;
+
     // 导航节点操作函数
     NNavigationType::NodeOperateReturnType addActionNode(QString title, QString& key, NRegularIconType::Icon icon);
     NNavigationType::NodeOperateReturnType addActionNode(QString title, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon);

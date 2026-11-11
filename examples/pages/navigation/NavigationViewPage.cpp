@@ -16,6 +16,93 @@
 #include <QtNativeUI/NToggleSwitch.h>
 
 namespace {
+void showPaneDemo(QWidget* parent) {
+    auto* window = new QWidget(parent, Qt::Window);
+    window->setObjectName("navigationPaneDemo");
+    window->setWindowTitle("导航面板与返回");
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->resize(1000, 680);
+    window->setAutoFillBackground(true);
+    auto updateTheme = [window] {
+        auto palette = window->palette();
+        palette.setColor(QPalette::Window, NThemeColor(NFluentColorKey::SolidBackgroundFillColorBase, nTheme->themeMode()));
+        palette.setColor(QPalette::WindowText, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
+        window->setPalette(palette);
+        for (auto* input : window->findChildren<NLineEdit*>()) {
+            auto inputPalette = input->palette();
+            inputPalette.setColor(QPalette::Text, palette.color(QPalette::WindowText));
+            inputPalette.setColor(QPalette::PlaceholderText, NThemeColor(NFluentColorKey::TextFillColorSecondary, nTheme->themeMode()));
+            input->setPalette(inputPalette);
+        }
+    };
+    updateTheme();
+    QObject::connect(nTheme, &NTheme::themeModeChanged, window, updateTheme);
+    auto* layout = new QVBoxLayout(window);
+    auto* nav = new NNavigationView(window);
+    nav->setObjectName("paneDemoNavigation");
+    nav->setBackButtonVisible(true);
+    nav->setDisplayMode(NNavigationType::Auto);
+    layout->addWidget(nav, 1);
+    auto makePage = [](const QString& title) {
+        auto* page = new QWidget;
+        auto* content = new QVBoxLayout(page);
+        content->setContentsMargins(24, 24, 24, 24);
+        content->addWidget(new NLabel(title, NLabelType::Title, page));
+        auto* description = new NLabel("切换导航页面后，点击左上角返回按钮或按 Alt+Left 返回。紧凑与最小模式下，返回操作会先收起已展开的面板。", NLabelType::Body, page);
+        description->setWordWrap(true);
+        content->addWidget(description);
+        auto* input = new NLineEdit(page);
+        input->setPlaceholderText("在这里输入，检查返回后内容是否保留");
+        content->addWidget(input);
+        content->addStretch();
+        return page;
+    };
+    nav->addPageNode("首页", makePage("首页"), NRegularIconType::Home16Regular);
+    QString group;
+    nav->addExpanderNode("工作区", makePage("工作区首页"), group, NRegularIconType::Folder16Regular);
+    nav->addPageNode("文档与项目资料", makePage("文档与项目资料"), group, 12, NRegularIconType::Document16Regular);
+    nav->expandNavigationNode(group);
+    QString footer;
+    nav->addFooterNode("消息通知", makePage("消息通知"), footer, 6, NRegularIconType::Info16Regular);
+    auto* controls = new QGridLayout;
+    auto* mode = new NComboBox({"自动 Auto", "完整 Maximal", "紧凑 Compact", "最小 Minimal"}, window);
+    mode->setObjectName("paneDemoMode");
+    auto* backVisible = new NToggleSwitch("显示返回按钮", window);
+    backVisible->setObjectName("paneDemoBackVisible");
+    backVisible->setChecked(true);
+    auto* clear = new NPushButton("清空历史", window);
+    clear->setObjectName("paneDemoClearHistory");
+    controls->addWidget(new NLabel("显示模式", window), 0, 0);
+    controls->addWidget(mode, 0, 1);
+    controls->addWidget(backVisible, 0, 2);
+    controls->addWidget(clear, 0, 3);
+    layout->addLayout(controls);
+    auto* status = new NLabel(window);
+    status->setObjectName("paneDemoStatus");
+    status->setWordWrap(true);
+    layout->addWidget(status);
+    auto updateStatus = [=] {
+        const QString modeName = nav->effectiveDisplayMode() == NNavigationType::Maximal ? "完整"
+            : (nav->effectiveDisplayMode() == NNavigationType::Compact ? "紧凑" : "最小");
+        status->setText(QString("当前模式：%1 · 面板%2 · 历史：%3 条")
+            .arg(modeName, nav->isPaneOpen() ? "展开" : "收起").arg(nav->historyCount()));
+        clear->setEnabled(nav->hasNavigationHistory());
+    };
+    QObject::connect(mode, QOverload<int>::of(&NComboBox::currentIndexChanged), window, [=](int index) {
+        const NNavigationType::NavigationDisplayMode modes[]{NNavigationType::Auto, NNavigationType::Maximal,
+            NNavigationType::Compact, NNavigationType::Minimal};
+        nav->setDisplayMode(modes[index]);
+    });
+    QObject::connect(backVisible, &NToggleSwitch::checkedChanged, nav, &NNavigationView::setBackButtonVisible);
+    QObject::connect(clear, &NPushButton::clicked, nav, &NNavigationView::clearNavigationHistory);
+    QObject::connect(nav, &NNavigationView::navigationStateChanged, window, updateStatus);
+    QObject::connect(nav, &NNavigationView::displayModeChanged, window, updateStatus);
+    QObject::connect(nav, &NNavigationView::paneOpenChanged, window, updateStatus);
+    updateStatus();
+    updateTheme();
+    window->show();
+}
+
 void showNodeStateDemo(QWidget* parent) {
     auto* window = new QWidget(parent, Qt::Window);
     window->setObjectName("navigationNodeStateDemo");
@@ -552,6 +639,16 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
     basicLayout->addStretch();
 
     addSection("基本示例", basicLayout);
+
+    auto* paneLayout = new QVBoxLayout;
+    auto* paneDescription = new NLabel("体验内置返回按钮、历史状态与 Alt+Left 快捷键，并切换显示模式或调整窗口大小观察面板。", NLabelType::Body, this);
+    paneDescription->setWordWrap(true);
+    paneLayout->addWidget(paneDescription);
+    auto* paneButton = new NPushButton("面板与返回演示", this);
+    paneButton->setProperty("demoRole", "openNavigationPaneDemo");
+    connect(paneButton, &NPushButton::clicked, this, [this] { showPaneDemo(this); });
+    paneLayout->addWidget(paneButton, 0, Qt::AlignLeft);
+    addSection("面板与返回", paneLayout);
 
     auto* stateLayout = new QVBoxLayout;
     stateLayout->setSpacing(12);

@@ -10,6 +10,8 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QTreeView>
+#include <QHBoxLayout>
+#include <QtNativeUI/NToolButton.h>
 #include <QtNativeUI/NAutoSuggestBox.h>
 #include <QtNativeUI/NMenu.h>
 #include <QtNativeUI/NNavigationBar.h>
@@ -103,6 +105,10 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void backButtonHistoryAndGuards();
+    void backButtonPaneModes();
+    void backShortcutIsScoped();
+    void standaloneBarBackButton();
     void actionNodesDoNotNavigate();
     void actionOnlyCompactMenu();
     void actionNodeStateAndLifetime();
@@ -192,6 +198,139 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::backButtonHistoryAndGuards() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    auto* page = new GuardedPage;
+    view.addPageNode("Home", home, icon);
+    view.addPageNode("Editor", page, icon);
+    QVERIFY(!view.isBackButtonVisible());
+    view.setBackButtonVisible(true);
+    view.show();
+    QTest::qWait(30);
+    auto* back = view.findChild<NToolButton*>("navigationBackButton");
+    QVERIFY(back);
+    QVERIFY(view.isBackButtonVisible());
+    QVERIFY(back->isVisible());
+    QVERIFY(!back->isEnabled());
+    QVERIFY(!back->accessibleName().isEmpty());
+    view.navigateTo(key(page));
+    QVERIFY(back->isEnabled());
+    QSignalSpy returned(&view, &NNavigationView::routeBack);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    page->leaveAllowed = false;
+    QTest::mouseClick(back, Qt::LeftButton);
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(view.historyCount(), 1);
+    QCOMPARE(returned.size(), 0);
+    QVERIFY(back->isEnabled());
+    page->leaveAllowed = true;
+    QTest::mouseClick(back, Qt::LeftButton);
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(returned.size(), 1);
+    QCOMPARE(invoked.size(), 0);
+    QVERIFY(!back->isEnabled());
+    view.navigateTo(key(page));
+    view.clearNavigationHistory();
+    QVERIFY(!back->isEnabled());
+    view.navigateTo(key(home));
+    QVERIFY(back->isEnabled());
+    view.removeNavigationNode(key(page));
+    QVERIFY(!back->isEnabled());
+    view.setBackButtonVisible(false);
+    QVERIFY(back->isHidden());
+}
+
+void TestNNavigation::backButtonPaneModes() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    auto* page = new QWidget;
+    view.addPageNode("Home", home, icon);
+    view.addPageNode("Page", page, icon);
+    view.navigateTo(key(page));
+    view.setBackButtonVisible(true);
+    view.show();
+    auto* back = view.findChild<NToolButton*>("navigationBackButton");
+    QVERIFY(back);
+    for (auto mode : {NNavigationType::Compact, NNavigationType::Minimal}) {
+        view.setDisplayMode(mode);
+        view.setPaneOpen(true);
+        QTest::qWait(320);
+        QTest::mouseClick(back, Qt::LeftButton);
+        QVERIFY(!view.isPaneOpen());
+        QCOMPARE(view.currentWidget(), page);
+        QCOMPARE(view.historyCount(), 1);
+        QTest::qWait(320);
+        QVERIFY(back->isVisible());
+        QVERIFY(view.findChild<NNavigationBar*>()->rect().contains(back->geometry()));
+    }
+    QTest::mouseClick(back, Qt::LeftButton);
+    QCOMPARE(view.currentWidget(), home);
+    QVERIFY(!back->isEnabled());
+    view.setPaneOpen(true);
+    QVERIFY(back->isEnabled());
+    QTest::mouseClick(back, Qt::LeftButton);
+    QVERIFY(!view.isPaneOpen());
+    QCOMPARE(view.historyCount(), 0);
+}
+
+void TestNNavigation::backShortcutIsScoped() {
+    QWidget window;
+    auto* layout = new QHBoxLayout(&window);
+    auto* first = new NNavigationView(&window);
+    auto* second = new NNavigationView(&window);
+    auto* outside = new NLineEdit(&window);
+    layout->addWidget(first);
+    layout->addWidget(second);
+    layout->addWidget(outside);
+    for (auto* view : {first, second}) {
+        configure(*view);
+        view->addPageNode("Home", new QWidget, icon);
+        auto* input = new NLineEdit;
+        view->addPageNode("Editor", input, icon);
+        view->navigateTo(key(input));
+    }
+    window.show();
+    window.activateWindow();
+    QTest::qWait(50);
+    outside->setFocus();
+    QTest::keyClick(outside, Qt::Key_Left, Qt::AltModifier);
+    QCOMPARE(first->historyCount(), 1);
+    QCOMPARE(second->historyCount(), 1);
+    auto* input = first->currentWidget();
+    input->setFocus();
+    QTest::keyClick(input, Qt::Key_Left, Qt::AltModifier);
+    QCOMPARE(first->historyCount(), 0);
+    QCOMPARE(second->historyCount(), 1);
+    second->setDisplayMode(NNavigationType::Compact);
+    second->setPaneOpen(true);
+    input = second->currentWidget();
+    input->setFocus();
+    QTest::keyClick(input, Qt::Key_Left, Qt::AltModifier);
+    QVERIFY(!second->isPaneOpen());
+    QCOMPARE(second->historyCount(), 1);
+    QTest::keyClick(input, Qt::Key_Left, Qt::AltModifier);
+    QCOMPARE(second->historyCount(), 0);
+}
+
+void TestNNavigation::standaloneBarBackButton() {
+    NNavigationBar bar;
+    QWidget home, page;
+    bar.addPageNode("Home", &home, icon);
+    bar.addPageNode("Page", &page, icon);
+    bar.navigation(key(&page));
+    bar.setBackButtonVisible(true);
+    bar.show();
+    QTest::qWait(30);
+    auto* back = bar.findChild<NToolButton*>("navigationBackButton");
+    QVERIFY(back);
+    QTest::mouseClick(back, Qt::LeftButton);
+    QCOMPARE(bar.router()->currentRouteKey(), key(&home));
+    QVERIFY(!back->isEnabled());
 }
 
 void TestNNavigation::actionNodesDoNotNavigate() {

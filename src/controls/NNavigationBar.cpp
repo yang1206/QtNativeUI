@@ -1,4 +1,5 @@
 #include "QtNativeUI/NNavigationBar.h"
+#include "QtNativeUI/NNavigationView.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -83,6 +84,31 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     d->_navigationButton->setIcon(nIcon->fromRegular(NRegularIconType::Navigation16Regular));
     connect(d->_navigationButton, &NToolButton::clicked, d, &NNavigationBarPrivate::onNavigationButtonClicked);
 
+    d->_backButton = new NToolButton(this);
+    d->_backButton->setObjectName("navigationBackButton");
+    d->_backButton->setFixedSize(40, 38);
+    d->_backButton->setTransparentBackground(true);
+    d->_backButton->setFluentIcon(NRegularIconType::ArrowLeft16Regular);
+    d->_backButton->setAccessibleName(tr("Back"));
+    d->_backButton->setToolTip(tr("Back"));
+    d->_backButton->hide();
+    d->_backButton->setEnabled(false);
+    connect(d->_backButton, &NToolButton::clicked, this, [this, d] {
+        if (auto* view = qobject_cast<NNavigationView*>(parentWidget())) {
+            if (view->isNavigationBarVisible() && view->isPaneOpen()
+                && view->effectiveDisplayMode() != NNavigationType::Maximal) {
+                view->setPaneOpen(false);
+                return;
+            }
+        }
+        d->_router->navigateBack();
+    });
+    connect(d->_router, &NNavigationRouter::navigationStateChanged, d, &NNavigationBarPrivate::_updateBackButton);
+    if (auto* view = qobject_cast<NNavigationView*>(parent)) {
+        connect(view, &NNavigationView::paneOpenChanged, d, &NNavigationBarPrivate::_updateBackButton);
+        connect(view, &NNavigationView::displayModeChanged, d, &NNavigationBarPrivate::_updateBackButton);
+    }
+
     d->_searchButton = new NToolButton(this);
     d->_searchButton->setFixedSize(40, 38);
     d->_searchButton->setTransparentBackground(true);
@@ -100,9 +126,11 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     d->_navigationSuggestBox->setPlaceholderText(tr("search"));
     d->_navigationSuggestBox->setVisible(d->_pIsSearchVisible);
 
-    d->_navigationButtonLayout = new QVBoxLayout();
+    d->_navigationButtonLayout = new QBoxLayout(QBoxLayout::LeftToRight);
     d->_navigationButtonLayout->setContentsMargins(0, 0, 0, 0);
     d->_navigationButtonLayout->setSpacing(0);
+    d->_navigationButtonLayout->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    d->_navigationButtonLayout->addWidget(d->_backButton);
     d->_navigationButtonLayout->addWidget(d->_navigationButton);
     d->_navigationButtonLayout->addWidget(d->_searchButton);
 
@@ -197,6 +225,17 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
 }
 
 NNavigationBar::~NNavigationBar() {}
+
+void NNavigationBar::setBackButtonVisible(bool visible) {
+    Q_D(NNavigationBar);
+    if (d->_backButtonVisible == visible) return;
+    d->_backButtonVisible = visible;
+    d->_backButton->setVisible(visible);
+    d->_updateBackButton();
+    if (d->_currentDisplayMode == NNavigationType::Minimal)
+        d->_doNavigationBarWidthAnimation(d->_currentDisplayMode, false);
+}
+bool NNavigationBar::isBackButtonVisible() const { return d_ptr->_backButtonVisible; }
 
 NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);

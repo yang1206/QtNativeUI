@@ -29,6 +29,9 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     void setSearchVisible(bool visible);
     bool isSearchVisible() const;
 
+    void setBackButtonVisible(bool visible);
+    bool isBackButtonVisible() const;
+
     // 导航节点操作
     NNavigationType::NodeOperateReturnType addActionNode(QString title, QString& key, NRegularIconType::Icon icon);
     NNavigationType::NodeOperateReturnType addActionNode(QString title, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon);

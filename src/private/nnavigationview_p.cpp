@@ -40,6 +40,14 @@ void NNavigationViewPrivate::setupUI() {
     connect(escape, &QShortcut::activated, q, [this, q] {
         if (_effectiveDisplayMode != NNavigationType::Maximal) q->setPaneOpen(false);
     });
+    auto* back = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Left), q);
+    back->setContext(Qt::WidgetWithChildrenShortcut);
+    back->setAutoRepeat(false);
+    connect(back, &QShortcut::activated, q, [this, q] {
+        if (_isNavigationBarVisible && _isPaneOpen && _effectiveDisplayMode != NNavigationType::Maximal)
+            q->setPaneOpen(false);
+        else q->navigateBack();
+    });
     setupRouterConnections();
     _isInitialized = true;
     handleNavigationDisplayMode();

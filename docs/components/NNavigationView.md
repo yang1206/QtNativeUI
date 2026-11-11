@@ -272,6 +272,20 @@ connect(navView, &NNavigationView::displayModeChanged,
 });
 ```
 
+### 返回按钮与快捷键
+
+```cpp
+navView->setBackButtonVisible(true);
+```
+
+返回按钮默认隐藏。显示后，按钮随本实例的返回历史自动启用或禁用；点击执行 `navigateBack()`，遵守页面路由守卫。守卫拒绝时，当前页面和历史保持不变。
+
+Compact / Minimal 模式的面板展开时，返回按钮先收起面板，不消耗历史；此时没有历史也能收起面板。完整模式下，返回按钮直接返回上一页。
+
+焦点位于 `NNavigationView` 或其子控件内时，`Alt+Left` 执行相同操作；隐藏返回按钮不关闭快捷键。快捷键不作用于其他导航实例或视图外的控件。返回操作不发出 `itemInvoked`，成功后通过 `routeBack` 等现有路由信号通知。
+
+独立的 `NNavigationBar` 也支持 `setBackButtonVisible()` / `isBackButtonVisible()`，按钮使用其自身路由历史；`Alt+Left` 由 `NNavigationView` 提供。
+
 ### 页面过渡动画
 
 ```cpp
@@ -312,6 +326,8 @@ navView->setPageTransitionDuration(300);
 | `isPaneOpen()` | 获取导航面板是否展开 | - |
 | `setNavigationBarVisible(bool visible)` | 设置导航栏可见性 | `true` / `false` |
 | `isNavigationBarVisible()` | 获取导航栏可见性 | - |
+| `setBackButtonVisible(bool visible)` | 设置内置返回按钮可见性，默认隐藏 | `true` / `false` |
+| `isBackButtonVisible()` | 获取返回按钮的可见性设置 | - |
 
 ### 头部控件
 
