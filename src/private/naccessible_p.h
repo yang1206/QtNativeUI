@@ -7,9 +7,12 @@
 
 class QTableView;
 class QWidget;
+class QPainter;
+class QRectF;
 
 namespace NA11y {
 
+void paintFocusVisual(QPainter* painter, const QRectF& rect, qreal radius);
 bool applyAutomaticAccessibleDescription(QWidget* widget, QString& trackedAutomatic, const QString& nextAutomatic);
 void notifyAccessibleEvent(QWidget* widget, QAccessible::Event type);
 void notifyAccessibleStateChange(QWidget* widget, const QAccessible::State& changed);

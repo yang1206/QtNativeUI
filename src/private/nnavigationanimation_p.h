@@ -11,6 +11,10 @@ class QStackedWidget;
 class QPropertyAnimation;
 class QGraphicsBlurEffect;
 
+namespace NNavigationAnimation {
+bool isEnabled(const QWidget* widget, bool enabled = true);
+}
+
 class NNavigationAnimationManager : public QObject {
     Q_OBJECT
     Q_PROPERTY(qreal progress READ progress WRITE setProgress)

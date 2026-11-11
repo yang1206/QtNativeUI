@@ -69,6 +69,7 @@ class NSelectionIndicatorSession : public QObject {
                                          Style style = Style::Stretch, Qt::Orientation orientation = Qt::Vertical);
 
     void clear();
+    void setAnimationEnabled(bool enabled);
     void showAt(RectFn currentRect);
     void transition(RectFn previousRect, RectFn currentRect,
                     NSelectionIndicatorMotion::Direction direction = NSelectionIndicatorMotion::Direction::None);
@@ -79,6 +80,7 @@ class NSelectionIndicatorSession : public QObject {
     RectFn                    m_previousRect;
     RectFn                    m_currentRect;
     bool                      m_animateFromPrevious{false};
+    bool                      m_animationEnabled{true};
     Style                     m_style;
     Qt::Orientation           m_orientation;
     QRectF                    m_previousMark, m_previousItem;

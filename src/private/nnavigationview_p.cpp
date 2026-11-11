@@ -9,9 +9,13 @@
 #include "QtNativeUI/NNavigationRouter.h"
 #include "QtNativeUI/NNavigationView.h"
 #include "QtNativeUI/NStackedWidget.h"
+#include "nnavigationanimation_p.h"
 
 NNavigationViewPrivate::NNavigationViewPrivate(QObject* parent) : QObject(parent) {}
-NNavigationViewPrivate::~NNavigationViewPrivate() {}
+NNavigationViewPrivate::~NNavigationViewPrivate() {
+    // Release page bindings before the content stack destroys its pages.
+    delete _navigationBar;
+}
 
 void NNavigationViewPrivate::setupUI() {
     Q_Q(NNavigationView);
@@ -31,6 +35,11 @@ void NNavigationViewPrivate::setupUI() {
     _paneScrim->hide();
     _paneScrim->installEventFilter(this);
     _navigationBar = new NNavigationBar(q);
+    connect(_navigationBar, &NNavigationBar::animationEnabledChanged, q, [this, q](bool enabled) {
+        if (!NNavigationAnimation::isEnabled(_navigationBar, enabled))
+            _stackedWidget->doPageSwitch(NNavigationType::NoTransition, _stackedWidget->currentIndex(), false, 0);
+        emit q->animationEnabledChanged(enabled);
+    });
     _navigationBar->installEventFilter(this);
     connect(_navigationBar, &NNavigationBar::navigationNodeAdded, this, &NNavigationViewPrivate::onNavigationNodeAdded);
     connect(_navigationBar, &NNavigationBar::navigationNodeRemoved, this, &NNavigationViewPrivate::onNavigationNodeRemoved);
@@ -111,6 +120,7 @@ bool NNavigationViewPrivate::eventFilter(QObject* watched, QEvent* event) {
 
 void NNavigationViewPrivate::handleNavigationDisplayMode() {
     if (!_isInitialized) return;
+    QPointer<NNavigationViewPrivate> self(this);
     Q_Q(NNavigationView);
     auto mode = _pDisplayMode;
     if (mode == NNavigationType::Auto) {
@@ -123,8 +133,10 @@ void NNavigationViewPrivate::handleNavigationDisplayMode() {
         if (_isPaneOpen != open) {
             _isPaneOpen = open;
             if (_panePosition == NNavigationType::LeftPane) emit q->paneOpenChanged(open);
+            if (!self) return;
         }
         emit q->displayModeChanged(mode);
+        if (!self) return;
     }
     updateLayout();
 }
@@ -150,6 +162,7 @@ void NNavigationViewPrivate::onRouteCommitted(const QString& key, const QVariant
 }
 
 void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
+    QPointer<NNavigationViewPrivate> self(this);
     auto page = _pageMap.value(key);
     if (!page) return;
     const int index = _stackedWidget->indexOf(page);
@@ -159,13 +172,17 @@ void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
     _currentPage = page;
     _currentPageIndex = index;
     if (_stackedWidget->currentIndex() != index) {
-        _stackedWidget->doPageSwitch(_pPageTransitionType, index, back, _pageTransitionDuration);
+        const int duration = NNavigationAnimation::isEnabled(_navigationBar, _navigationBar->isAnimationEnabled())
+            ? _pageTransitionDuration : 0;
+        _stackedWidget->doPageSwitch(_pPageTransitionType, index, back, duration);
     } else {
         page->show();
     }
+    if (!self || !page || _currentPage != page || _currentPageIndex != index) return;
     if (_panePosition == NNavigationType::LeftPane && _effectiveDisplayMode != NNavigationType::Maximal) {
         Q_Q(NNavigationView);
         q->setPaneOpen(false);
+        if (!self) return;
     }
     if (changed) {
         Q_Q(NNavigationView);
@@ -175,40 +192,50 @@ void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
 
 void NNavigationViewPrivate::onNavigationNodeAdded(NNavigationType::NavigationNodeType type, QString key, QWidget* page) {
     Q_Q(NNavigationView);
+    QPointer<NNavigationViewPrivate> self(this);
+    const QPointer<QWidget> addedPage(page);
     if (page) {
         _pageMap.insert(key, page);
         _stackedWidget->addWidget(page);
-        if (!_currentPage) page->hide();
+        if (!self || !addedPage) return;
+        if (!_currentPage) addedPage->hide();
     }
     emit q->navigationNodeAdded(type, key, page);
 }
 
 void NNavigationViewPrivate::onNavigationNodeRemoved(NNavigationType::NavigationNodeType type, QString key) {
     Q_Q(NNavigationView);
+    QPointer<NNavigationViewPrivate> self(this);
     auto page = _pageMap.take(key);
     if (page) {
         _stackedWidget->removeWidget(page);
-        page->hide();
+        if (!self) return;
+        if (page) page->hide();
     }
     if (_currentPage && _navigationBar->router()->containsPage(_navigationBar->router()->currentRouteKey())) {
         const int index = _stackedWidget->indexOf(_currentPage);
         if (index != _currentPageIndex) {
             _currentPageIndex = index;
             emit q->currentChanged(index);
+            if (!self) return;
         }
     }
     emit q->navigationNodeRemoved(type, key);
+    if (!self) return;
     if (_navigationBar->router()->currentRouteKey().isEmpty()) {
         // 优先使用栈选出的相邻页面；整棵子树的路由已先行注销。
         auto* current = _stackedWidget->currentWidget();
         for (int pass = 0; pass < 2; ++pass) {
-            for (auto it = _pageMap.cbegin(); it != _pageMap.cend(); ++it) {
-                if (!it.value() || (pass == 0 && it.value() != current)) continue;
-                if (_navigationBar->router()->containsPage(it.key())) {
-                    if (_navigationBar->router()->navigateTo(it.key()) == NNavigationRouterType::Success) return;
+            const auto keys = _pageMap.keys();
+            for (const auto& candidateKey : keys) {
+                const auto candidate = _pageMap.value(candidateKey);
+                if (!candidate || (pass == 0 && candidate != current)) continue;
+                if (_navigationBar->router()->containsPage(candidateKey)) {
+                    const auto result = _navigationBar->router()->navigateTo(candidateKey);
+                    if (!self || result == NNavigationRouterType::Success) return;
                 }
             }
         }
-        if (auto* page = _stackedWidget->currentWidget()) page->hide();
+        if (auto* remaining = _stackedWidget->currentWidget()) remaining->hide();
     }
 }

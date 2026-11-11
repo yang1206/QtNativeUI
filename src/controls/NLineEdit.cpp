@@ -89,7 +89,8 @@ void NLineEdit::init() {
     setStyleSheet("#QLineEdit{border: none;}");
     setStyleSheet("#NLineEdit{background-color:transparent;}");
 
-    d->_lineEditStyle = new NEditStyle(d, style());
+    d->_lineEditStyle = new NEditStyle(d);
+    d->_lineEditStyle->setParent(this);
     setStyle(d->_lineEditStyle);
 
     setMouseTracking(true);

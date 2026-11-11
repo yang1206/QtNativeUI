@@ -3,9 +3,17 @@
 #include "nnavigationfootermodel_p.h"
 #include "nnavigationnode_p.h"
 #include "nselectionindicator_p.h"
+#include "nnavigationanimation_p.h"
 #include "QtNativeUI/NTheme.h"
 
 #include <QAbstractButton>
+#include <QAccessibleWidget>
+#include <QMenu>
+#include "naccessible_p.h"
+#include "nlogicalitemaccessible_p.h"
+#include "nnavigationaccessible_p.h"
+
+namespace { void installTopItemAccessibility(); }
 #include <QFocusEvent>
 #include <QHideEvent>
 #include <QShowEvent>
@@ -38,13 +46,21 @@ class NNavigationTopIndicator : public QWidget {
 };
 
 class NNavigationTopItem : public QAbstractButton {
+    Q_OBJECT
     bool _keyboardFocus{false};
   public:
     QPointer<NNavigationNode> node;
     explicit NNavigationTopItem(QWidget* parent) : QAbstractButton(parent) {
+        installTopItemAccessibility();
         setFocusPolicy(Qt::StrongFocus);
         setCheckable(true);
         setAttribute(Qt::WA_Hover);
+        connect(this, &QAbstractButton::toggled, this, [this] {
+            QAccessible::State changed;
+            changed.selected = true;
+            NA11y::notifyAccessibleStateChange(this, changed);
+            NA11y::notifyAccessibleEvent(this, QAccessible::Selection);
+        });
     }
     QSize sizeHint() const override {
         if (!node) return QSize(40, 40);
@@ -105,9 +121,7 @@ class NNavigationTopItem : public QAbstractButton {
                        p.fontMetrics().elidedText(text(), Qt::ElideRight, qMax(0, right - left)));
         }
         if (hasFocus() && _keyboardFocus) {
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, theme), 1));
-            p.drawRoundedRect(rect().adjusted(2, 3, -3, -3), 4, 4);
+            NA11y::paintFocusVisual(&p, rect().adjusted(1, 2, -1, -2), 5);
         }
     }
     void keyPressEvent(QKeyEvent* e) override {
@@ -125,6 +139,70 @@ class NNavigationTopItem : public QAbstractButton {
         QAbstractButton::focusInEvent(e); update();
     }
 };
+
+namespace {
+#if QT_CONFIG(accessibility)
+class TopItemAccessible : public QAccessibleWidget {
+  public:
+    explicit TopItemAccessible(NNavigationTopItem* item) : QAccessibleWidget(item, QAccessible::ListItem) {}
+    NNavigationTopItem* item() const { return static_cast<NNavigationTopItem*>(widget()); }
+    QMenu* openMenu() const {
+        const auto node = item()->node;
+        return navigationMenuFor(item(), node ? node->getNodeKey() : QString(), !node);
+    }
+    bool hasMenu() const {
+        const auto node = item()->node;
+        return !node || (node->getIsExpanderNode() && node->hasMenuChild());
+    }
+    QAccessible::Role role() const override {
+        const auto node = item()->node;
+        if (node && node->getNodeType() == NNavigationType::HeaderNode) return QAccessible::Heading;
+        if (node && node->getNodeType() == NNavigationType::SeparatorNode) return QAccessible::Separator;
+        if (hasMenu()) return QAccessible::ButtonMenu;
+        return node && node->hasPage() ? QAccessible::ListItem : QAccessible::Button;
+    }
+    QAccessible::State state() const override {
+        auto result = QAccessibleWidget::state();
+        const auto node = item()->node;
+        const bool decorative = node && node->isDecorative();
+        result.checkable = result.checked = false;
+        result.focusable = !decorative && item()->isEnabled();
+        result.selectable = !decorative && (hasMenu() || (node && node->hasPage()));
+        result.selected = !decorative && item()->isChecked();
+        result.hasPopup = result.expandable = !decorative && hasMenu();
+        result.expanded = result.expandable && openMenu();
+        result.collapsed = result.expandable && !result.expanded;
+        result.readOnly = decorative;
+        if (decorative) result.disabled = false;
+        return result;
+    }
+    QStringList actionNames() const override {
+        if (!widget() || !item()->isEnabled() || !item()->isVisible()) return {};
+        QStringList result{pressAction(), setFocusAction()};
+        if (hasMenu()) result << showMenuAction();
+        return result;
+    }
+    void doAction(const QString& action) override {
+        if (!actionNames().contains(action)) return;
+        if (action == setFocusAction()) item()->setFocus(Qt::TabFocusReason);
+        else if (action == showMenuAction() && openMenu()) openMenu()->close();
+        else item()->click();
+    }
+};
+#endif
+void installTopItemAccessibility() {
+#if QT_CONFIG(accessibility)
+    static const bool installed = [] {
+        QAccessible::installFactory([](const QString& name, QObject* object) -> QAccessibleInterface* {
+            return name == QLatin1String("NNavigationTopItem")
+                ? new TopItemAccessible(qobject_cast<NNavigationTopItem*>(object)) : nullptr;
+        });
+        return true;
+    }();
+    Q_UNUSED(installed);
+#endif
+}
+}
 
 NNavigationTopBar::NNavigationTopBar(NNavigationModel* model, NNavigationFooterModel* footer, QWidget* parent)
     : QWidget(parent), _model(model), _footer(footer), _more(new NNavigationTopItem(this)),
@@ -153,6 +231,26 @@ NNavigationTopBar::NNavigationTopBar(NNavigationModel* model, NNavigationFooterM
         _more->update();
         _indicator->update();
     });
+}
+
+QList<QAbstractButton*> NNavigationTopBar::accessibleItems() const {
+    QList<QAbstractButton*> result;
+    for (auto* item : _mainItems) if (!item->isHidden()) result.append(item);
+    if (!_more->isHidden()) result.append(_more);
+    for (auto* item : _footerItems) if (!item->isHidden()) result.append(item);
+    return result;
+}
+
+void NNavigationTopBar::notifyMenuStateChange(const QString& key, bool overflow) {
+    auto* item = overflow ? _more : _items.value(key);
+    QAccessible::State changed;
+    changed.expanded = changed.collapsed = true;
+    NA11y::notifyAccessibleStateChange(item, changed);
+}
+
+void NNavigationTopBar::setAnimationEnabled(bool enabled) {
+    _animationEnabled = enabled;
+    _selectionIndicator->setAnimationEnabled(NNavigationAnimation::isEnabled(this, enabled));
 }
 
 void NNavigationTopBar::setActive(bool active) {
@@ -220,6 +318,7 @@ void NNavigationTopBar::setSelectedKey(const QString& key) {
 }
 
 void NNavigationTopBar::updateSelection(bool animate, bool settleIndicator) {
+    _selectionIndicator->setAnimationEnabled(NNavigationAnimation::isEnabled(this, _animationEnabled));
     auto* node = _model->getNavigationNode(_selectedKey);
     const QString marker = node ? node->getOriginalNode()->getNodeKey() : _selectedKey;
     for (auto* item : _items) item->setChecked(item->node && item->node->getNodeKey() == marker);
@@ -303,6 +402,7 @@ void NNavigationTopBar::layoutItems(bool settleIndicator) {
     if (ownsFocus && focused && focused->isHidden() && !_focusItems.isEmpty()) {
         (overflow ? _more : _focusItems.first())->setFocus(Qt::TabFocusReason);
     }
+    NA11y::detail::notifyLogicalItemAccessibilityStructure(this);
 }
 
 QPoint NNavigationTopBar::menuAnchor(const QString& key) const {
@@ -330,6 +430,7 @@ void NNavigationTopBar::showEvent(QShowEvent* event) {
 void NNavigationTopBar::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+        setAnimationEnabled(_animationEnabled);
         _settleIndicator = true;
         scheduleRefresh();
     }
@@ -350,3 +451,5 @@ bool NNavigationTopBar::eventFilter(QObject* watched, QEvent* event) {
     }
     return QWidget::eventFilter(watched, event);
 }
+
+#include "nnavigationtopbar_p.moc"

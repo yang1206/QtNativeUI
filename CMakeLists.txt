@@ -179,6 +179,8 @@ set(QtNativeUI_PRIVATE_SOURCES
         src/private/nmainwindow_p.h
         src/private/nmenu_p.cpp
         src/private/nmenu_p.h
+        src/private/nnavigationaccessible_p.cpp
+        src/private/nnavigationaccessible_p.h
         src/private/nnavigationanimation_p.cpp
         src/private/nnavigationanimation_p.h
         src/private/nnavigationbar_p.cpp

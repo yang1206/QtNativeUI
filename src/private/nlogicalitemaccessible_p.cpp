@@ -73,6 +73,9 @@ public:
         result.focused = item.focused;
         result.readOnly = item.readOnly;
         result.hasPopup = item.hasPopup;
+        result.expandable = item.expandable;
+        result.expanded = item.expandable && item.expanded;
+        result.collapsed = item.expandable && !item.expanded;
         result.linked = item.linked;
         result.invisible = item.invisible
             || !root->ownerWidget()
@@ -298,9 +301,10 @@ bool LogicalItemAccessibleAdapter::setLogicalChildSelected(
         logicalChildState(logicalIndex);
     if (!before.valid || !before.enabled || !before.selectable)
         return false;
+    QPointer<QWidget> owner = widget();
     performLogicalChildAction(
         logicalIndex, QAccessibleActionInterface::pressAction());
-    return logicalChildState(logicalIndex).selected;
+    return owner && logicalChildState(logicalIndex).selected;
 }
 
 QRect LogicalItemAccessibleAdapter::toGlobalRect(
@@ -371,6 +375,9 @@ void notifyLogicalItemAccessibilityState(QWidget* widget,
         changed.offscreen = true;
         changed.readOnly = true;
         changed.hasPopup = true;
+        changed.expandable = true;
+        changed.expanded = true;
+        changed.collapsed = true;
         QAccessibleStateChangeEvent event(target, changed);
         QAccessible::updateAccessibility(&event);
     }

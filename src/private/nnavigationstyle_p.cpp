@@ -1,6 +1,7 @@
 #include "nnavigationstyle_p.h"
 
 #include <QPainter>
+#include "naccessible_p.h"
 #include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QStyleOption>
@@ -11,6 +12,7 @@
 #include "nnavigationnode_p.h"
 #include "nnavigationtreeview_p.h"
 #include "nselectionindicator_p.h"
+#include "nnavigationanimation_p.h"
 
 NNavigationStyle::NNavigationStyle(QStyle* style) : QProxyStyle(style) {
     _pRotate     = 0;
@@ -258,6 +260,9 @@ painter->rotate(-180);
                 }
 
                 painter->restore();
+                if ((vopt->state & QStyle::State_HasFocus) && (vopt->state & QStyle::State_KeyboardFocusChange)
+                    && (vopt->state & QStyle::State_Enabled))
+                    NA11y::paintFocusVisual(painter, itemRect, 5);
                 QPen borderPen(NThemeColor(NFluentColorKey::SubtleFillColorTransparent, _themeMode));
                 painter->setPen(borderPen);
 
@@ -292,7 +297,20 @@ QSize NNavigationStyle::sizeFromContents(ContentsType        type,
     return QProxyStyle::sizeFromContents(type, option, size, widget);
 }
 
+void NNavigationStyle::setAnimationEnabled(bool enabled) {
+    _animationEnabled = enabled;
+    const bool animate = NNavigationAnimation::isEnabled(_pNavigationView, enabled);
+    _selectionIndicator->setAnimationEnabled(animate);
+    if (!animate) {
+        _expandAnimation->stop();
+        _expandAnimationTargetNode.clear();
+        if (_pNavigationView) _pNavigationView->viewport()->update();
+    }
+}
+
 void NNavigationStyle::navigationNodeStateChange(QVariantMap data) {
+    const bool animate = NNavigationAnimation::isEnabled(_pNavigationView, _animationEnabled);
+    _selectionIndicator->setAnimationEnabled(animate);
     if (data.contains("Expand") || data.contains("Collapse")) {
         const bool expanding = data.contains("Expand");
         auto* node = data.value(expanding ? "Expand" : "Collapse").value<NNavigationNode*>();
@@ -302,6 +320,11 @@ void NNavigationStyle::navigationNodeStateChange(QVariantMap data) {
         // 子项的滑动与裁剪由导航树管理，快照不能再叠加透明遮蔽。
         // 反向操作从当前角度接续，旧动画不能在完成时清掉新目标。
         _expandAnimation->stop();
+        if (!animate) {
+            _expandAnimationTargetNode.clear();
+            if (_pNavigationView) _pNavigationView->viewport()->update();
+            return;
+        }
         _expandAnimationTargetNode = node;
         _expandAnimation->setStartValue(start);
         _expandAnimation->setEndValue(end);

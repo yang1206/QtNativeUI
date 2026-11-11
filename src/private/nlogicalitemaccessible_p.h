@@ -24,6 +24,8 @@ struct LogicalItemAccessibleState {
     bool offscreen = false;
     bool readOnly = false;
     bool hasPopup = false;
+    bool expandable = false;
+    bool expanded = false;
     bool linked = false;
 };
 

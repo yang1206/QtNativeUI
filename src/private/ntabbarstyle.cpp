@@ -1,6 +1,7 @@
 ﻿#include "ntabbarstyle.h"
 
 #include <QAbstractButton>
+#include "naccessible_p.h"
 #include <QIcon>
 #include <QImage>
 #include <QPainter>
@@ -101,14 +102,7 @@ void paintGlyph(QPainter* painter, const QRectF& rect, NRegularIconType::Icon gl
     painter->setPen(color);
     painter->drawText(rect, Qt::AlignCenter, nIcon->getIconText(static_cast<uint32_t>(glyph)));
 }
-void paintFocusVisual(QPainter* painter, const QRectF& rect, qreal radius) {
-    const auto theme = nTheme->isDarkMode() ? NThemeType::Dark : NThemeType::Light;
-    painter->setBrush(Qt::NoBrush);
-    painter->setPen(QPen(NThemeColor(NFluentColorKey::FocusStrokeColorOuter, theme), 2));
-    painter->drawRoundedRect(rect.adjusted(1, 1, -1, -1), qMax(0.0, radius - 1), qMax(0.0, radius - 1));
-    painter->setPen(QPen(NThemeColor(NFluentColorKey::FocusStrokeColorInner, theme), 1));
-    painter->drawRoundedRect(rect.adjusted(2.5, 2.5, -2.5, -2.5), qMax(0.0, radius - 2.5), qMax(0.0, radius - 2.5));
-}
+using NA11y::paintFocusVisual;
 QPixmap tabIcon(const QIcon& icon, const QSize& size, qreal dpr, const QColor& color, bool enabled) {
     const QString key = QStringLiteral("QtNativeUI/tab/%1/%2/%3/%4/%5/%6")
                             .arg(icon.cacheKey())

@@ -1,12 +1,14 @@
 #include "nnavigationfooterdelegate_p.h"
 
 #include <QPainter>
+#include "naccessible_p.h"
 #include <QPainterPath>
 
 #include "QtNativeUI/NTheme.h"
 #include "nnavigationfootermodel_p.h"
 #include "nnavigationnode_p.h"
 #include "nselectionindicator_p.h"
+#include "nnavigationanimation_p.h"
 
 NNavigationFooterDelegate::NNavigationFooterDelegate(QObject* parent) : QStyledItemDelegate{parent} {
     _pListView = nullptr;
@@ -21,7 +23,13 @@ NNavigationFooterDelegate::NNavigationFooterDelegate(QObject* parent) : QStyledI
 
 NNavigationFooterDelegate::~NNavigationFooterDelegate() {}
 
+void NNavigationFooterDelegate::setAnimationEnabled(bool enabled) {
+    _animationEnabled = enabled;
+    _selectionIndicator->setAnimationEnabled(NNavigationAnimation::isEnabled(_pListView, enabled));
+}
+
 void NNavigationFooterDelegate::navigationNodeStateChange(QVariantMap data) {
+    _selectionIndicator->setAnimationEnabled(NNavigationAnimation::isEnabled(_pListView, _animationEnabled));
     if (data.contains("SelectMarkChanged")) {
         auto rectFor = [this](QPointer<NNavigationNode> node) {
             return [this, node]() -> QRectF {
@@ -170,6 +178,8 @@ void NNavigationFooterDelegate::paint(QPainter*                   painter,
     QColor accentColor = nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light();
 
     NSelectionIndicator::paintMark(painter, _selectionIndicator->currentRect(), accentColor);
+    if ((option.state & QStyle::State_HasFocus) && (option.state & QStyle::State_KeyboardFocusChange) && enabled)
+        NA11y::paintFocusVisual(painter, itemRect, 5);
     painter->restore();
     painter->restore();
 }

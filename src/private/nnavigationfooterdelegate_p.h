@@ -22,6 +22,7 @@ class NNavigationFooterDelegate : public QStyledItemDelegate {
     ~NNavigationFooterDelegate();
 
     void navigationNodeStateChange(QVariantMap data);
+    void setAnimationEnabled(bool enabled);
     void setPaneExpansionProgress(qreal progress, int compactIconAreaWidth) {
         _paneExpansionProgress = progress;
         _compactIconAreaWidth = compactIconAreaWidth;
@@ -34,6 +35,7 @@ class NNavigationFooterDelegate : public QStyledItemDelegate {
 
   private:
     int                   _leftPadding{11};
+    bool _animationEnabled{true};
     int                   _iconAreaWidth{40};
     int                   _textRightSpacing{3};
     int                   _indicatorIconAreaWidth{24};

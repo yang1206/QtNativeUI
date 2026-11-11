@@ -355,6 +355,9 @@ navView->setPageTransitionType(NNavigationType::ScaleTransition);
 // 设置动画时长
 navView->setPageTransitionDuration(300);
 
+// 关闭该导航视图的全部导航动画
+navView->setAnimationEnabled(false);
+
 // 可用的过渡类型：
 // - NoTransition: 无动画
 // - PopupTransition: 弹出效果
@@ -364,6 +367,16 @@ navView->setPageTransitionDuration(300);
 // - CubeTransition: 立方体翻转
 // - RippleTransition: 波纹扩散
 ```
+
+`setAnimationEnabled()` 同时控制页面过渡、面板宽度、分组展开与收起、箭头旋转、分组及溢出菜单的淡入，以及左侧、底部、顶部的选中指示条，默认开启。关闭时，正在运行的导航动画立即到达最终状态，已打开的菜单保持可用。重新开启只影响后续操作，不重播已完成的切换。独立的 `NNavigationBar` 提供相同开关。
+
+`isAnimationEnabled()` 返回配置值；样式将动画时长设为零或 Windows 关闭客户端区域动画时，导航直接显示最终状态。`setPageTransitionDuration()` 只设置页面过渡时长，`NoTransition` 只关闭页面过渡。
+
+### 键盘与辅助功能
+
+Tab 可在导航、搜索、返回按钮和页面内容之间移动焦点。左侧导航使用上下方向键移动行焦点，左右方向键展开或收起分组，Enter / Space 激活入口；底部使用上下方向键和 Enter / Space。顶部使用左右方向键、Home / End 移动焦点，Enter / Space 激活，下方向键打开分组菜单。键盘焦点以主题焦点边框显示，与当前页面的选中指示条分别表示。
+
+辅助功能提供页面、分组、操作项、标题和分隔线的名称与角色，以及选中、焦点、禁用、展开和弹出菜单状态。辅助功能激活与鼠标、键盘共用路由守卫和节点状态限制。禁用项不提供激活动作，标题和分隔线不参与选择。
 
 ## API
 
@@ -489,6 +502,8 @@ navView->setPageTransitionDuration(300);
 
 | 方法 | 说明 | 参数 |
 |------|------|------|
+| `setAnimationEnabled(bool enabled)` | 设置全部导航动画是否启用 | 默认 `true` |
+| `isAnimationEnabled()` | 获取动画配置值 | - |
 | `setPageTransitionType(NNavigationType::PageTransitionType type)` | 设置过渡动画类型 | 动画类型枚举 |
 | `getPageTransitionType()` | 获取过渡动画类型 | - |
 | `setPageTransitionDuration(int duration)` | 设置动画时长 | 毫秒数 |
@@ -510,6 +525,7 @@ navView->setPageTransitionDuration(300);
 | `routeBack(const QString&, const QString&, const QVariantMap&)` | 路由返回 | 来源页面、目标页面、参数 |
 | `navigationStateChanged(bool)` | 导航状态改变 | 是否有历史记录 |
 | `paneOpenChanged(bool)` | 导航面板展开状态改变 | 是否展开 |
+| `animationEnabledChanged(bool)` | 动画配置改变 | 是否启用导航动画 |
 
 `itemInvoked` 包括分组、操作项和无页面页脚动作；重复触发当前项、路由被守卫拒绝时仍会发出。禁用、隐藏的项不会发出，程序导航也不会发出。可以在回调中禁用、隐藏或移除该项，阻止这次入口操作。
 
@@ -604,7 +620,9 @@ connect(nTheme, &NTheme::themeModeChanged, [](NThemeType::ThemeMode mode) {
 
 `router()` 返回本实例的路由器，查询、返回、清空历史和历史容量配置都只作用于该实例。`NPageComponent::router()` 返回页面所属的路由器，未注册时返回 `nullptr`；其导航方法在未注册时返回 `ObjectInvalid`。页面的 `routeKey()` 由注册过程分配，注销后清空。
 
-导航视图通过节点 API 注册和移除页面。独立使用 `NNavigationRouter` 时，`registerPage(key, page)` 成功返回 `true`，空键、空页面、重复键或页面已有所属路由器时返回 `false`。不同路由器可使用相同键；同一个页面对象同时只能注册一次。注销或销毁路由器后，页面可注册到其它路由器。
+导航视图和导航栏通过节点 API 注册和移除页面；从它们取得的托管路由器不能直接修改页面注册，`registerPage()` 返回 `false`，`unregisterPage()` / `unregisterPages()` 不执行操作。使用 `addPageNode()` 等节点入口添加页面，使用 `removeNavigationNode()` 移除。
+
+独立使用 `NNavigationRouter` 时，`registerPage(key, page)` 成功返回 `true`，空键、空页面、重复键或页面已有所属路由器时返回 `false`。不同路由器可使用相同键；同一个页面对象同时只能注册一次。注销或销毁路由器后，页面可注册到其它路由器。
 
 移除分组会同时移除其所有子节点，并按各节点的实际类型发出 `navigationNodeRemoved`。移除当前页面后，优先显示相邻页面。
 

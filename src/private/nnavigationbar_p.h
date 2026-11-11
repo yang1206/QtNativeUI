@@ -68,6 +68,7 @@ class NNavigationBarPrivate : public QObject {
     NToolButton*               _navigationButton{nullptr};
     NToolButton*               _backButton{nullptr};
     bool _backButtonVisible{false};
+    bool _animationEnabled{true};
     int _expandedPaneWidth{300};
     int _compactPaneWidth{47};
     NToolButton*               _searchButton{nullptr};

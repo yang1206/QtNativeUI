@@ -14,11 +14,15 @@ class NNavigationRouter;
 
 class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     Q_OBJECT
+    Q_PROPERTY(bool animationEnabled READ isAnimationEnabled WRITE setAnimationEnabled NOTIFY animationEnabledChanged)
     Q_Q_CREATE(NNavigationBar)
     Q_PROPERTY_CREATE_Q_H(bool, IsTransparent)
   public:
     explicit NNavigationBar(QWidget* parent = nullptr);
     ~NNavigationBar();
+
+    void setAnimationEnabled(bool enabled);
+    bool isAnimationEnabled() const;
 
     void     setHeaderWidget(QWidget* widget);
     QWidget* headerWidget() const;
@@ -130,6 +134,7 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     NNavigationType::NavigationDisplayMode displayMode() const;
 
   signals:
+    void animationEnabledChanged(bool enabled);
     void panePositionChanged(NNavigationType::NavigationPanePosition position);
     void itemInvoked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void selectionChanged(QString nodeKey);
@@ -140,6 +145,7 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     void paneToggleRequested();
 
   protected:
+    void changeEvent(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 

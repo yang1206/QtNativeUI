@@ -3,6 +3,7 @@
 
 #include <QModelIndex>
 #include <QObject>
+#include <QPointer>
 #include <QVector>
 
 #include "QtNativeUI/NAutoSuggestBox.h"
@@ -75,7 +76,7 @@ class NAutoSuggestBoxPrivate : public QObject {
     NThemeType::ThemeMode _themeMode{NThemeType::Light};
     QString               _placeholderText;
     NLineEdit*            _lineEdit{nullptr};
-    NAutoSuggestPopup*    _popup{nullptr};
+    QPointer<NAutoSuggestPopup> _popup;
     NBaseListView*        _listView{nullptr};
     NAutoSuggestModel*    _model{nullptr};
     NAutoSuggestDelegate* _delegate{nullptr};

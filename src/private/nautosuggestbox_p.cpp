@@ -56,7 +56,13 @@ void NAutoSuggestPopup::paintEvent(QPaintEvent* event) {
 
 NAutoSuggestBoxPrivate::NAutoSuggestBoxPrivate(QObject* parent) : QObject(parent) { _themeMode = nTheme->themeMode(); }
 
-NAutoSuggestBoxPrivate::~NAutoSuggestBoxPrivate() {}
+NAutoSuggestBoxPrivate::~NAutoSuggestBoxPrivate() {
+    if (_lineEdit) disconnect(_lineEdit, nullptr, this, nullptr);
+    if (_popup) {
+        _listView->removeEventFilter(this);
+        delete _popup.data();
+    }
+}
 
 void NAutoSuggestBoxPrivate::setupLineEdit() {
     Q_Q(NAutoSuggestBox);
@@ -194,10 +200,13 @@ void NAutoSuggestBoxPrivate::onSuggestionSelected(const QModelIndex& index) {
         return;
     }
 
-    if (_lineEdit)
-        _lineEdit->setText(suggestion->getText());
-    Q_EMIT q->suggestionClicked(suggestion->getText(), suggestion->getData());
-    _startCloseAnimation();
+    const auto text = suggestion->getText();
+    const auto data = suggestion->getData();
+    QPointer<NAutoSuggestBox> self(q);
+    if (_lineEdit) _lineEdit->setText(text);
+    if (!self) return;
+    Q_EMIT q->suggestionClicked(text, data);
+    if (self) _startCloseAnimation();
 }
 
 void NAutoSuggestBoxPrivate::_startSizeAnimation(QSize oldSize, QSize newSize) {

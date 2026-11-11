@@ -30,11 +30,15 @@ void NNavigationRouter::setMaxHistorySize(int size) {
 int NNavigationRouter::maxHistorySize() const { return m_maxHistorySize; }
 
 bool NNavigationRouter::registerPage(const QString& pageKey, QWidget* page) {
+    return !m_managed && attachPage(pageKey, page);
+}
+
+bool NNavigationRouter::attachPage(const QString& pageKey, QWidget* page) {
     if (pageKey.isEmpty() || !page || m_pages.contains(pageKey) || pageRouter(page)) return false;
     pageOwners.insert(page, this);
     auto destroyed = connect(page, &QObject::destroyed, this, [this, pageKey, page] {
         pageOwners.remove(page);
-        unregisterPage(pageKey);
+        detachPages({pageKey});
     });
     m_pages.insert(pageKey, {page, destroyed});
     if (auto* component = qobject_cast<NPageComponent*>(page)) component->_routeKey = pageKey;
@@ -46,6 +50,10 @@ bool NNavigationRouter::containsPage(const QString& pageKey) const { return !m_p
 void NNavigationRouter::unregisterPage(const QString& pageKey) { unregisterPages({pageKey}); }
 
 void NNavigationRouter::unregisterPages(const QStringList& keys) {
+    if (!m_managed) detachPages(keys);
+}
+
+void NNavigationRouter::detachPages(const QStringList& keys) {
     QPointer<NNavigationRouter> self(this);
     const bool wasNavigating = m_isNavigating;
     m_isNavigating = true;

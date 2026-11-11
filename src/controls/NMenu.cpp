@@ -70,7 +70,8 @@ void NMenu::init() {
     d->_pLightSeparatorColor  = NThemeColor(NFluentColorKey::DividerStrokeColorDefault, NThemeType::Light);
     d->_pDarkSeparatorColor   = NThemeColor(NFluentColorKey::DividerStrokeColorDefault, NThemeType::Dark);
 
-    d->_menuStyle = new NMenuPrivate::Style(d, style());
+    d->_menuStyle = new NMenuPrivate::Style(d);
+    d->_menuStyle->setParent(this);
 
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);

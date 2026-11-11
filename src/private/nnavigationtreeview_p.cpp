@@ -19,6 +19,7 @@
 #include "nnavigationmodel_p.h"
 #include "nnavigationnode_p.h"
 #include "nnavigationstyle_p.h"
+#include "nnavigationanimation_p.h"
 
 NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
     setObjectName("NNavigationTreeView");
@@ -105,10 +106,27 @@ NNavigationTreeView::~NNavigationTreeView() {
     for (const auto& connection : _animationModelConnections) disconnect(connection);
 }
 
+void NNavigationTreeView::currentChanged(const QModelIndex& current, const QModelIndex& previous) {
+    // NavigationAccessible sends notifications for visible logical items;
+    // QTreeView's native accessibility indices also include the hidden header.
+    QAbstractItemView::currentChanged(current, previous);
+}
+
+void NNavigationTreeView::selectionChanged(const QItemSelection& selected, const QItemSelection& deselected) {
+    QAbstractItemView::selectionChanged(selected, deselected);
+}
+
+void NNavigationTreeView::setAnimationEnabled(bool enabled) {
+    _animationEnabled = enabled;
+    if (!NNavigationAnimation::isEnabled(this, enabled)) finishGroupAnimation();
+    _navigationStyle->setAnimationEnabled(enabled);
+}
+
 void NNavigationTreeView::setCompactMode(bool compact) {
     if (_compactMode == compact) return;
     finishGroupAnimation();
     _compactMode = compact;
+    emit presentationChanged();
     if (_compactToolTip) _compactToolTip->hide();
     viewport()->update();
 }
@@ -166,6 +184,11 @@ int NNavigationTreeView::expandedChildrenHeight(const QModelIndex& index) const 
 
 void NNavigationTreeView::setNodeExpanded(const QModelIndex& index, bool expanded) {
     if (!index.isValid() || isExpanded(index) == expanded) return;
+    if (!NNavigationAnimation::isEnabled(this, _animationEnabled)) {
+        finishGroupAnimation();
+        QTreeView::setExpanded(index, expanded);
+        return;
+    }
     const QPersistentModelIndex group(index);
     const bool reversing = _animatedGroup == group && _groupAnimation->state() == QAbstractAnimation::Running;
     if (!reversing) finishGroupAnimation();
@@ -262,6 +285,7 @@ void NNavigationTreeView::hideEvent(QHideEvent* event) {
 }
 
 void NNavigationTreeView::changeEvent(QEvent* event) {
+    if (_navigationStyle && event->type() == QEvent::StyleChange) setAnimationEnabled(_animationEnabled);
     if (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange
         || event->type() == QEvent::StyleChange) finishGroupAnimation();
     QTreeView::changeEvent(event);

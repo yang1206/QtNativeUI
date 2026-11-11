@@ -14,6 +14,7 @@ class QWidget;
 
 class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     Q_OBJECT
+    Q_PROPERTY(bool animationEnabled READ isAnimationEnabled WRITE setAnimationEnabled NOTIFY animationEnabledChanged)
     Q_Q_CREATE(NNavigationView)
     Q_PROPERTY_CREATE_Q_H(NNavigationType::NavigationDisplayMode, DisplayMode)
     Q_PROPERTY_CREATE_Q_H(NNavigationType::PageTransitionType, PageTransitionType)
@@ -145,6 +146,8 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     bool isPaneOpen() const;
 
     // 动画设置
+    void setAnimationEnabled(bool enabled);
+    bool isAnimationEnabled() const;
     void setPageTransitionDuration(int duration);
     int  pageTransitionDuration() const;
 
@@ -154,6 +157,7 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     int      count() const;
 
   signals:
+    void animationEnabledChanged(bool enabled);
     void panePositionChanged(NNavigationType::NavigationPanePosition position);
     void itemInvoked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void selectionChanged(QString nodeKey);
@@ -168,6 +172,7 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     void paneOpenChanged(bool open);
 
   protected:
+    void changeEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 };
 

@@ -2,8 +2,21 @@
 
 #include <QVariant>
 #include <QWidget>
+#include <QPainter>
+#include "QtNativeUI/NTheme.h"
 
 namespace NA11y {
+
+void paintFocusVisual(QPainter* painter, const QRectF& rect, qreal radius) {
+    const auto theme = nTheme->isDarkMode() ? NThemeType::Dark : NThemeType::Light;
+    painter->save();
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QPen(NThemeColor(NFluentColorKey::FocusStrokeColorOuter, theme), 2));
+    painter->drawRoundedRect(rect.adjusted(1, 1, -1, -1), qMax(0.0, radius - 1), qMax(0.0, radius - 1));
+    painter->setPen(QPen(NThemeColor(NFluentColorKey::FocusStrokeColorInner, theme), 1));
+    painter->drawRoundedRect(rect.adjusted(2.5, 2.5, -2.5, -2.5), qMax(0.0, radius - 2.5), qMax(0.0, radius - 2.5));
+    painter->restore();
+}
 
 bool applyAutomaticAccessibleDescription(QWidget* widget, QString& trackedAutomatic, const QString& nextAutomatic) {
     if (!widget)

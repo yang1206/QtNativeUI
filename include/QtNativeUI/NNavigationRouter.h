@@ -13,6 +13,7 @@
 class NPageComponent;
 class QWidget;
 class NNavigationBar;
+class NNavigationBarPrivate;
 class NNavigationViewPrivate;
 
 class QTNATIVEUI_EXPORT NNavigationRouter : public QObject {
@@ -53,6 +54,7 @@ class QTNATIVEUI_EXPORT NNavigationRouter : public QObject {
 
   private:
     friend class NNavigationBar;
+    friend class NNavigationBarPrivate;
     friend class NNavigationViewPrivate;
     friend class NPageComponent;
 
@@ -72,7 +74,10 @@ class QTNATIVEUI_EXPORT NNavigationRouter : public QObject {
     RouteInfo         m_currentRoute;
     QMap<QString, PageEntry> m_pages;
     bool m_isNavigating{false};
+    bool m_managed{false};
 
+    bool attachPage(const QString& pageKey, QWidget* page);
+    void detachPages(const QStringList& pageKeys);
     bool executePageLifecycle(const QString& pageKey, const QVariantMap& params);
     NNavigationRouterType::NavigationRouteType navigateToImpl(const QString& pageKey, const QVariantMap& params, bool recordHistory);
     NNavigationRouterType::NavigationRouteType commitRoute(RouteInfo route, bool back, const QString& fromKey = {});

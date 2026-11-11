@@ -78,7 +78,8 @@ void NScrollBarPrivate::updateStyle() {
 
 void NScrollBarPrivate::initScrollBarStyle() {
     if (!style) {
-        style = new NScrollBarStyle(q_ptr->style());
+        style = new NScrollBarStyle;
+        style->setParent(q_ptr);
         q_ptr->setStyle(style);
     }
     updateStyle();

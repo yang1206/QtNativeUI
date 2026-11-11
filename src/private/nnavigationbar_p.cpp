@@ -4,6 +4,7 @@
 #include <QBoxLayout>
 #include <QHBoxLayout>
 #include <QPropertyAnimation>
+#include "nnavigationanimation_p.h"
 
 #include <QMenu>
 #include <QTimer>
@@ -24,6 +25,24 @@
 #include "nnavigationnode_p.h"
 #include "nnavigationtreeview_p.h"
 #include "nnavigationtopbar_p.h"
+
+namespace {
+class NavigationMenu : public NMenu {
+  public:
+    using NMenu::NMenu;
+  protected:
+    void showEvent(QShowEvent* event) override {
+        for (auto* owner = parentWidget(); owner; owner = owner->parentWidget()) {
+            auto* bar = qobject_cast<NNavigationBar*>(owner);
+            if (bar && !NNavigationAnimation::isEnabled(bar, bar->isAnimationEnabled())) {
+                QMenu::showEvent(event);
+                return;
+            }
+        }
+        NMenu::showEvent(event);
+    }
+};
+}
 
 NNavigationBarPrivate::NNavigationBarPrivate(QObject* parent) : QObject{parent} {
     _pNavigationViewWidth = 295;
@@ -365,37 +384,49 @@ void NNavigationBarPrivate::_expandOrCollpaseExpanderNode(NNavigationNode* node,
 
 void NNavigationBarPrivate::_addStackedPage(QWidget* page, QString pageKey) {
     Q_Q(NNavigationBar);
+    QPointer<NNavigationBarPrivate> self(this);
     NNavigationNode* node = _navigationModel->getNavigationNode(pageKey);
     if (node) node->setHasPage(true);
     page->setProperty("NPageKey", pageKey);
-    _router->registerPage(pageKey, page);
+    _router->attachPage(pageKey, page);
 
     if (node) _syncSuggestion(node);
     connect(page, &QObject::destroyed, this, [q, pageKey] { q->removeNavigationNode(pageKey); });
     Q_EMIT q->navigationNodeAdded(node ? node->getNodeType() : NNavigationType::PageNode, pageKey, page);
+    if (!self) return;
     if (_router->currentRouteKey().isEmpty()) _router->navigateTo(pageKey);
+    if (self) _resetNodeSelected();
 }
 
 void NNavigationBarPrivate::_addFooterPage(QWidget* page, QString footerKey) {
     Q_Q(NNavigationBar);
+    QPointer<NNavigationBarPrivate> self(this);
     if (page) {
         page->setProperty("NPageKey", footerKey);
-        _router->registerPage(footerKey, page);
+        _router->attachPage(footerKey, page);
         connect(page, &QObject::destroyed, this, [q, footerKey] { q->removeNavigationNode(footerKey); });
     }
     NNavigationNode* node = _footerModel->getNavigationNode(footerKey);
     if (node) _syncSuggestion(node);
     _updateFooterLayout();
     Q_EMIT q->navigationNodeAdded(NNavigationType::FooterNode, footerKey, page);
+    if (!self) return;
     if (page && _router->currentRouteKey().isEmpty()) _router->navigateTo(footerKey);
 }
 
 void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
     Q_Q(NNavigationBar);
     if (_compactMenu) _compactMenu->close();
-    auto* menu = new NMenu(q);
+    auto* menu = new NavigationMenu(q);
     _compactMenu = menu;
     menu->setProperty("navigationNodeKey", node->getNodeKey());
+    const QString key = node->getNodeKey();
+    auto notify = [this, key] {
+        _topBar->notifyMenuStateChange(key, false);
+        emit _navigationView->menuStateChanged(key);
+    };
+    connect(menu, &QMenu::aboutToShow, this, [this, notify] { QTimer::singleShot(0, this, notify); });
+    connect(menu, &QMenu::aboutToHide, this, [this, notify] { QTimer::singleShot(0, this, notify); });
     menu->setAttribute(Qt::WA_DeleteOnClose);
     _appendMenuChildren(menu, node);
     _updateCompactMenu();
@@ -409,7 +440,7 @@ void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
 
 void NNavigationBarPrivate::_appendMenuNode(NMenu* menu, NNavigationNode* node) {
     if (node->getIsExpanderNode()) {
-        auto* submenu = new NMenu(node->getNodeTitle(), menu);
+        auto* submenu = new NavigationMenu(node->getNodeTitle(), menu);
         menu->addMenu(submenu)->setData(node->getNodeKey());
         _appendMenuChildren(submenu, node);
     } else if (node->getNodeType() == NNavigationType::SeparatorNode) {
@@ -459,9 +490,12 @@ void NNavigationBarPrivate::_appendMenuChildren(NMenu* menu, NNavigationNode* no
 void NNavigationBarPrivate::_showOverflowMenu(const QStringList& keys, const QPoint& anchor) {
     Q_Q(NNavigationBar);
     if (_compactMenu) _compactMenu->close();
-    auto* menu = new NMenu(q);
+    auto* menu = new NavigationMenu(q);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->setProperty("navigationOverflow", true);
+    auto notify = [this] { _topBar->notifyMenuStateChange({}, true); };
+    connect(menu, &QMenu::aboutToShow, this, [this, notify] { QTimer::singleShot(0, this, notify); });
+    connect(menu, &QMenu::aboutToHide, this, [this, notify] { QTimer::singleShot(0, this, notify); });
     _compactMenu = menu;
     bool mainSection = false, footerSection = false;
     for (const auto& key : keys) if (auto* node = _findNode(key)) {
@@ -542,6 +576,7 @@ void NNavigationBarPrivate::_showSearchAndFocus() {
 
 void NNavigationBarPrivate::_doNavigationBarWidthAnimation(NNavigationType::NavigationDisplayMode mode, bool animate) {
     Q_Q(NNavigationBar);
+    animate = animate && NNavigationAnimation::isEnabled(q, _animationEnabled);
     if (_panePosition == NNavigationType::TopPane) return;
     if (!_widthAnimation) {
         _widthAnimation = new QPropertyAnimation(this, "pPaneAnimatedWidth", this);
@@ -562,6 +597,8 @@ void NNavigationBarPrivate::_doNavigationBarWidthAnimation(NNavigationType::Navi
 }
 
 void NNavigationBarPrivate::_doNavigationViewWidthAnimation(bool animate) {
+    Q_Q(NNavigationBar);
+    animate = animate && NNavigationAnimation::isEnabled(q, _animationEnabled);
     if (_panePosition == NNavigationType::TopPane) return;
     if (!_viewWidthAnimation) {
         _viewWidthAnimation = new QPropertyAnimation(this, "pNavigationViewWidth", this);

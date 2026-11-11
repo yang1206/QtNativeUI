@@ -6,13 +6,38 @@
 #include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QStackedWidget>
+#include <QStyle>
+#include "QtNativeUI/NTheme.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <cmath>
+
+bool NNavigationAnimation::isEnabled(const QWidget* widget, bool enabled) {
+    if (!enabled || !widget) return false;
+    // Query the navigation surface: Qt's default tree hint disables native
+    // QTreeView animation independently of the application's motion policy.
+    bool navigationSurface = false;
+    for (auto* owner = widget; owner; owner = owner->parentWidget()) {
+        if (!owner->inherits("NNavigationBar") && !owner->inherits("NNavigationView")) continue;
+        navigationSurface = true;
+        if (owner->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, owner) == 0) return false;
+    }
+    if (!navigationSurface && widget->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, widget) == 0)
+        return false;
+#ifdef Q_OS_WIN
+    BOOL animate = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) && !animate) return false;
+#endif
+    return true;
+}
 
 NNavigationAnimationManager::NNavigationAnimationManager(QStackedWidget* stackedWidget, QObject* parent)
     : QObject(parent), m_stackedWidget(stackedWidget) {
     m_animation = new QPropertyAnimation(this, "progress", this);
     m_animation->setEasingCurve(QEasingCurve::Linear);
     connect(m_animation, &QPropertyAnimation::finished, this, &NNavigationAnimationManager::cancelTransition);
+    connect(nTheme, &NTheme::themeModeChanged, this, &NNavigationAnimationManager::cancelTransition);
     connect(m_stackedWidget, &QStackedWidget::widgetRemoved, this, [this] { cancelTransition(); });
     connect(m_stackedWidget, &QStackedWidget::currentChanged, this, [this] {
         if (m_hiddenPage && m_hiddenPage != m_stackedWidget->currentWidget()) cancelTransition();
@@ -35,7 +60,13 @@ void NNavigationAnimationManager::cancelTransition() {
 }
 
 bool NNavigationAnimationManager::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == m_stackedWidget && (event->type() == QEvent::Resize || event->type() == QEvent::Hide)
+    if (watched == m_stackedWidget && (event->type() == QEvent::Resize || event->type() == QEvent::Hide
+        || event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange
+        || event->type() == QEvent::StyleChange || event->type() == QEvent::ThemeChange
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        || event->type() == QEvent::DevicePixelRatioChange
+#endif
+        )
         && m_hiddenPage) {
         // 页面布局变化后旧快照已经失效，立即交还实时绘制。
         cancelTransition();
@@ -57,7 +88,11 @@ void NNavigationAnimationManager::executeTransition(NNavigationType::PageTransit
     QPointer<NNavigationAnimationManager> guard(this);
     // 连续切换从当前可见帧接续，避免突然显示尚未进入完毕的页面。
     QPixmap interruptedFrame;
-    if (!m_targetStackPix.isNull() && m_stackedWidget->isVisible()) interruptedFrame = m_stackedWidget->grab();
+    const bool usesSource = type != NNavigationType::NoTransition && type != NNavigationType::PopupTransition
+        && type != NNavigationType::BlurTransition;
+    if (duration > 0 && usesSource && target != m_stackedWidget->currentWidget()
+        && !m_targetStackPix.isNull() && m_stackedWidget->isVisible())
+        interruptedFrame = m_stackedWidget->grab();
     if (!guard) return;
     cancelTransition();
     if (!guard || !target || m_stackedWidget->indexOf(target) < 0) return;

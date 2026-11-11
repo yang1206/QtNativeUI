@@ -11,6 +11,7 @@ class NNavigationFooterModel;
 class NNavigationTopItem;
 class NNavigationTopIndicator;
 class NSelectionIndicatorSession;
+class QAbstractButton;
 
 class NNavigationTopBar : public QWidget {
     Q_OBJECT
@@ -18,6 +19,9 @@ class NNavigationTopBar : public QWidget {
     NNavigationTopBar(NNavigationModel* model, NNavigationFooterModel* footer, QWidget* parent);
     void refresh();
     void setActive(bool active);
+    void setAnimationEnabled(bool enabled);
+    QList<QAbstractButton*> accessibleItems() const;
+    void notifyMenuStateChange(const QString& key, bool overflow);
     void setSelectedKey(const QString& key);
     QPoint menuAnchor(const QString& key) const;
     QSize minimumSizeHint() const override { return QSize(40, 40); }
@@ -47,6 +51,7 @@ class NNavigationTopBar : public QWidget {
     QString _selectedKey;
     bool _refreshPending{false};
     bool _active{false};
+    bool _animationEnabled{true};
     bool _settleIndicator{false};
     void scheduleRefresh();
     void layoutItems(bool settleIndicator = false);

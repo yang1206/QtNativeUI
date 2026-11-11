@@ -20,6 +20,8 @@ class NNavigationTreeView : public QTreeView {
     void setNodeExpanded(const QModelIndex& index, bool expanded);
     void setModel(QAbstractItemModel* model) override;
     void setCompactMode(bool compact);
+    bool isCompactMode() const { return _compactMode; }
+    void setAnimationEnabled(bool enabled);
     void setPaneExpansionProgress(qreal progress, int compactIconAreaWidth);
 
   public slots:
@@ -28,8 +30,12 @@ class NNavigationTreeView : public QTreeView {
   signals:
     void navigationClicked(const QModelIndex& index);
     void expansionRequested(const QModelIndex& index, bool expanded);
+    void presentationChanged();
+    void menuStateChanged(const QString& key);
 
   protected:
+    void currentChanged(const QModelIndex& current, const QModelIndex& previous) override;
+    void selectionChanged(const QItemSelection& selected, const QItemSelection& deselected) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void hideEvent(QHideEvent* event) override;
@@ -59,6 +65,7 @@ class NNavigationTreeView : public QTreeView {
     QList<QMetaObject::Connection> _animationModelConnections;
     bool _arrowClick{false};
     bool _compactMode{false};
+    bool _animationEnabled{true};
 };
 
 #endif // NNavigationTreeView_H

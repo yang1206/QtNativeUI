@@ -1,4 +1,6 @@
 #include <functional>
+#include <QAccessible>
+#include <QProxyStyle>
 #include <QAbstractItemModelTester>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -23,9 +25,14 @@
 #include <QtNativeUI/NPageComponent.h>
 #include <QtNativeUI/NStackedWidget.h>
 #include <QtNativeUI/NLineEdit.h>
+#include <QtNativeUI/NScrollBar.h>
 #include <QtNativeUI/NTheme.h>
 
 namespace {
+std::function<void(QAccessibleEvent*)> accessibilityObserver;
+void captureNavigationAccessibilityEvent(QAccessibleEvent* event) {
+    if (accessibilityObserver) accessibilityObserver(event);
+}
 constexpr auto icon = NRegularIconType::Home16Regular;
 QString key(QWidget* page) { return page->property("NPageKey").toString(); }
 QRectF indicatorBounds(QWidget* indicator) {
@@ -123,6 +130,35 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void managedRouterCannotBypassNodes();
+    void navigationFocusVisuals_data();
+    void navigationFocusVisuals();
+    void accessibleNavigation_data();
+    void accessibleNavigation();
+    void accessibleTopRolesAndActions();
+    void animationPolicyControlsAllTransitions();
+    void animationPolicyInterruptions_data();
+    void animationPolicyInterruptions();
+    void styleDisablesNavigationMotion();
+    void accessibleNavigationStructure();
+    void accessibleCollapseClosesNestedMenu_data();
+    void accessibleCollapseClosesNestedMenu();
+    void accessibleEventsUseLogicalItems_data();
+    void accessibleEventsUseLogicalItems();
+    void accessibleSelectionAndLifetime_data();
+    void accessibleSelectionAndLifetime();
+    void callbacksCanDestroyNavigation();
+    void publicCallbacksCanDestroyNavigation_data();
+    void publicCallbacksCanDestroyNavigation();
+    void pageSnapshotInvalidation_data();
+    void pageSnapshotInvalidation();
+    void repeatedCreationReleasesAccessibility();
+    void embeddedNavigationReleasesPopup();
+    void navigationDependenciesReleaseStyles();
+    void animationPolicyControlsPopupMenus_data();
+    void animationPolicyControlsPopupMenus();
+    void targetOnlyTransitionsSkipSourceCapture_data();
+    void targetOnlyTransitionsSkipSourceCapture();
     void detachedPageCannotNavigateOtherInstances();
     void componentRoutingUsesPageOwnership();
     void routerRejectsSharedPageObjects();
@@ -215,6 +251,711 @@ class TestNNavigation : public QObject {
     void disabledFooterUsesDisabledText_data();
     void disabledFooterUsesDisabledText();
 };
+
+void TestNNavigation::managedRouterCannotBypassNodes() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QWidget external;
+    QVERIFY(!view.router()->registerPage("external", &external));
+    QCOMPARE(view.navigateTo("external"), NNavigationRouterType::PageNotFound);
+    view.router()->unregisterPage(key(home));
+    QVERIFY(view.router()->containsPage(key(home)));
+    QCOMPARE(view.currentWidget(), home);
+    view.removeNavigationNode(key(home));
+    QVERIFY(view.currentRouteKey().isEmpty());
+    QVERIFY(!view.currentWidget());
+    NNavigationRouter standalone;
+    QVERIFY(standalone.registerPage("external", &external));
+    QCOMPARE(standalone.navigateTo("external"), NNavigationRouterType::Success);
+    standalone.unregisterPage("external");
+    QVERIFY(!standalone.containsPage("external"));
+}
+
+void TestNNavigation::navigationFocusVisuals_data() {
+    QTest::addColumn<bool>("footer");
+    QTest::addColumn<bool>("dark");
+    for (bool footer : {false, true}) for (bool dark : {false, true})
+        QTest::newRow(qPrintable(QString("%1-%2").arg(footer ? "footer" : "tree", dark ? "dark" : "light"))) << footer << dark;
+}
+
+void TestNNavigation::navigationFocusVisuals() {
+    QFETCH(bool, footer); QFETCH(bool, dark);
+    const auto original = nTheme->themeMode();
+    const auto restore = qScopeGuard([original] { nTheme->setThemeMode(original); });
+    nTheme->setThemeMode(dark ? NThemeType::Dark : NThemeType::Light);
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    view.addPageNode("Reports", new QWidget, icon);
+    QString action;
+    view.addFooterNode("Action", action, 0, icon);
+    view.show();
+    QTest::qWait(20);
+    auto* items = footer
+        ? static_cast<QAbstractItemView*>(view.findChild<QListView*>("navigationFooterView"))
+        : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
+    const auto index = items->model()->index(footer ? 0 : 1, 0);
+    const auto row = items->visualRect(index);
+    auto draw = [&](bool focus) {
+        QImage image(row.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image); painter.setFont(items->font()); painter.translate(-row.topLeft());
+        QStyleOptionViewItem option;
+        option.initFrom(items); option.index = index; option.rect = row;
+        option.state = QStyle::State_Enabled | QStyle::State_Active;
+        if (focus) option.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+        if (footer) items->itemDelegate()->paint(&painter, option, index);
+        else items->style()->drawControl(QStyle::CE_ItemViewItem, &option, &painter, items);
+        return image;
+    };
+    QVERIFY(draw(false) != draw(true));
+}
+
+void TestNNavigation::accessibleNavigation_data() {
+    QTest::addColumn<bool>("footer");
+    QTest::newRow("tree") << false;
+    QTest::newRow("footer") << true;
+}
+
+void TestNNavigation::accessibleNavigation() {
+    QFETCH(bool, footer);
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    auto* guarded = new GuardedPage;
+    view.addPageNode("Home", home, icon);
+    QString target;
+    if (footer) view.addFooterNode("Target", guarded, target, 0, icon);
+    else { view.addPageNode("Target", guarded, icon); target = key(guarded); }
+    view.show();
+    QTest::qWait(20);
+    QWidget* surface = footer ? static_cast<QWidget*>(view.findChild<QListView*>("navigationFooterView"))
+                              : static_cast<QWidget*>(view.findChild<QTreeView*>());
+    auto* root = QAccessible::queryAccessibleInterface(surface);
+    QVERIFY(root);
+    QAccessibleInterface* item = nullptr;
+    for (int i = 0; i < root->childCount(); ++i)
+        if (root->child(i) && root->child(i)->text(QAccessible::Name) == "Target") item = root->child(i);
+    QVERIFY(item && item->actionInterface());
+    QVERIFY(item->actionInterface()->actionNames().contains(QAccessibleActionInterface::pressAction()));
+    guarded->enterAllowed = false;
+    item->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    QCOMPARE(view.currentWidget(), home);
+    QVERIFY(!item->state().selected);
+    guarded->enterAllowed = true;
+    item->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    QCOMPARE(view.currentWidget(), guarded);
+    QVERIFY(item->state().selected);
+    QVERIFY(view.setNodeEnabled(target, false));
+    QVERIFY(item->state().disabled);
+    QVERIFY(item->actionInterface()->actionNames().isEmpty());
+}
+
+void TestNNavigation::accessibleTopRolesAndActions() {
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QString group, action, header, separator;
+    view.addExpanderNode("Group", group, icon);
+    auto* child = new QWidget;
+    view.addPageNode("Child", child, group, icon);
+    view.addActionNode("Refresh", action, icon);
+    view.addHeaderNode("Section", header);
+    view.addSeparatorNode(separator);
+    view.setPanePosition(NNavigationType::TopPane);
+    view.show(); QTest::qWait(20);
+    auto accessible = [&](const QString& key) {
+        return QAccessible::queryAccessibleInterface(view.findChild<QWidget*>("topNavigationItem_" + key));
+    };
+    QCOMPARE(accessible(header)->role(), QAccessible::Heading);
+    QCOMPARE(accessible(separator)->role(), QAccessible::Separator);
+    QVERIFY(!accessible(header)->state().disabled);
+    QVERIFY(!accessible(header)->state().focusable);
+    QCOMPARE(accessible(action)->role(), QAccessible::Button);
+    QVERIFY(!accessible(action)->state().checkable);
+    auto* groupItem = accessible(group);
+    QVERIFY(groupItem->state().hasPopup);
+    QVERIFY(groupItem->state().expandable);
+    groupItem->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QVERIFY(groupItem->state().expanded);
+    menu->close();
+    view.navigateTo(key(child));
+    QVERIFY(groupItem->state().selected);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    accessible(action)->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    QCOMPARE(invoked.size(), 1);
+    QCOMPARE(view.currentWidget(), child);
+}
+
+void TestNNavigation::animationPolicyControlsAllTransitions() {
+    NNavigationView view;
+    configure(view);
+    view.setPageTransitionType(NNavigationType::ScaleTransition);
+    auto* home = new QWidget;
+    auto* other = new QWidget;
+    view.addPageNode("Home", home, icon);
+    view.addPageNode("Other", other, icon);
+    QString group;
+    view.addExpanderNode("Group", group, icon);
+    view.addPageNode("Child", new QWidget, group, icon);
+    view.show(); QTest::qWait(20);
+    QVERIFY(view.setProperty("animationEnabled", false));
+    view.navigateTo(key(other));
+    QVERIFY(other->isVisible());
+    view.expandNavigationNode(group);
+    view.setDisplayMode(NNavigationType::Compact);
+    auto* bar = view.findChild<NNavigationBar*>();
+    QCOMPARE(bar->width(), view.compactPaneWidth());
+    view.setPaneOpen(true);
+    QCOMPARE(bar->width(), view.expandedPaneWidth());
+    for (auto* animation : view.findChildren<QAbstractAnimation*>()) {
+        auto* property = qobject_cast<QPropertyAnimation*>(animation);
+        const auto name = property ? property->propertyName() : QByteArray();
+        if (animation->objectName() == "selectionIndicatorAnimation" || name == "pRotate"
+            || name == "pPaneAnimatedWidth" || name == "pNavigationViewWidth"
+            || (name == "progress" && animation->parent()->inherits("NNavigationAnimationManager"))
+            || animation->parent()->inherits("NNavigationTreeView"))
+            QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+    }
+    QVERIFY(view.setProperty("animationEnabled", true));
+    view.navigateTo(key(home));
+    QVERIFY(!home->isVisible());
+    QVERIFY(view.setProperty("animationEnabled", false));
+    QVERIFY(home->isVisible());
+    auto* pageAnimation = transitionAnimation(*view.findChild<NStackedWidget*>());
+    QCOMPARE(pageAnimation->state(), QAbstractAnimation::Stopped);
+}
+
+void TestNNavigation::animationPolicyInterruptions_data() {
+    QTest::addColumn<int>("surface");
+    QTest::newRow("left") << 0;
+    QTest::newRow("footer") << 1;
+    QTest::newRow("top") << 2;
+    QTest::newRow("group") << 3;
+    QTest::newRow("pane") << 4;
+}
+
+void TestNNavigation::animationPolicyInterruptions() {
+    QFETCH(int, surface);
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    if (surface == 1) {
+        QString a, b;
+        view.addFooterNode("First", first, a, 0, icon);
+        view.addFooterNode("Second", second, b, 0, icon);
+    } else {
+        view.addPageNode("First", first, icon);
+        view.addPageNode("Second", second, icon);
+    }
+    QString group;
+    view.addExpanderNode("Group", group, icon);
+    view.addPageNode("Child", new QWidget, group, icon);
+    if (surface == 2) view.setPanePosition(NNavigationType::TopPane);
+    view.show(); QTest::qWait(20);
+    if (surface < 3) view.navigateTo(key(second));
+    else if (surface == 3) view.expandNavigationNode(group);
+    else view.setDisplayMode(NNavigationType::Compact);
+    QAbstractAnimation* running = nullptr;
+    for (auto* animation : view.findChildren<QAbstractAnimation*>()) {
+        if (animation->state() == QAbstractAnimation::Running &&
+            (animation->objectName() == "selectionIndicatorAnimation"
+                || animation->parent()->inherits("NNavigationTreeView")
+                || animation->parent()->inherits("NNavigationBarPrivate"))) running = animation;
+    }
+    if (surface == 4) {
+        QTest::qWait(60);
+        const int width = view.findChild<NNavigationBar*>()->width();
+        QVERIFY(width > view.compactPaneWidth() && width < view.expandedPaneWidth());
+    } else {
+        QVERIFY(running);
+        running->setCurrentTime(running->duration() / 3);
+    }
+    QSignalSpy changed(&view, &NNavigationView::animationEnabledChanged);
+    view.setAnimationEnabled(false);
+    if (running) QCOMPARE(running->state(), QAbstractAnimation::Stopped);
+    QCOMPARE(changed.size(), 1);
+    view.setAnimationEnabled(false);
+    QCOMPARE(changed.size(), 1);
+    if (surface == 4) QCOMPARE(view.findChild<NNavigationBar*>()->width(), view.compactPaneWidth());
+    if (surface == 3) QVERIFY(view.getNavigationNodeIsExpanded(group));
+}
+
+void TestNNavigation::styleDisablesNavigationMotion() {
+    class NoMotionStyle : public QProxyStyle {
+      public:
+        int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* data) const override {
+            return hint == QStyle::SH_Widget_Animation_Duration ? 0 : QProxyStyle::styleHint(hint, option, widget, data);
+        }
+    };
+    NNavigationView view;
+    configure(view);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    view.addPageNode("First", first, icon);
+    view.addPageNode("Second", second, icon);
+    QString group;
+    view.addExpanderNode("Group", group, icon);
+    view.addPageNode("Child", new QWidget, group, icon);
+    view.show(); QTest::qWait(20);
+    view.setPageTransitionType(NNavigationType::ScaleTransition);
+    view.navigateTo(key(second));
+    view.expandNavigationNode(group);
+    auto* policy = new NoMotionStyle;
+    policy->setParent(&view);
+    view.setStyle(policy);
+    QVERIFY(second->isVisible());
+    auto* tree = view.findChild<QTreeView*>();
+    for (auto* animation : tree->findChildren<QAbstractAnimation*>())
+        if (animation->parent() == tree || animation->objectName() == "selectionIndicatorAnimation")
+            QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+    view.setDisplayMode(NNavigationType::Compact);
+    QCOMPARE(view.findChild<NNavigationBar*>()->width(), view.compactPaneWidth());
+    view.navigateTo(key(first));
+    QVERIFY(first->isVisible());
+    QVERIFY(view.isAnimationEnabled());
+}
+
+void TestNNavigation::accessibleNavigationStructure() {
+    NNavigationView view;
+    configure(view); view.setAnimationEnabled(false);
+    view.addPageNode("Home", new QWidget, icon);
+    QString group, header;
+    view.addHeaderNode("Section", header);
+    view.addExpanderNode("Group", group, icon);
+    auto* child = new QWidget;
+    view.addPageNode("Child", child, group, icon);
+    view.show(); QTest::qWait(20);
+    auto* tree = view.findChild<QTreeView*>();
+    auto* root = QAccessible::queryAccessibleInterface(tree);
+    auto find = [&](const QString& name) -> QAccessibleInterface* {
+        for (int i = 0; i < root->childCount(); ++i)
+            if (root->child(i)->text(QAccessible::Name) == name) return root->child(i);
+        return nullptr;
+    };
+    QCOMPARE(root->childCount(), 3);
+    QCOMPARE(find("Section")->role(), QAccessible::Heading);
+    auto* item = find("Group");
+    QVERIFY(item->state().collapsed);
+    item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    QVERIFY(item->state().expanded);
+    QCOMPARE(root->childCount(), 4);
+    auto* target = find("Child");
+    target->actionInterface()->doAction(QAccessibleActionInterface::setFocusAction());
+    QCOMPARE(root->focusChild(), target);
+    QVERIFY(target->state().focused);
+    QVERIFY(!target->state().selected);
+    target->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    QCOMPARE(view.currentWidget(), child);
+    QVERIFY(target->state().selected);
+    view.setNodeTitle(key(child), "Renamed");
+    QVERIFY(find("Renamed"));
+    view.setNodeVisible(key(child), false);
+    QCOMPARE(root->childCount(), 3);
+    view.setNodeVisible(key(child), true);
+    view.setDisplayMode(NNavigationType::Compact);
+    QCOMPARE(root->childCount(), 2);
+    item = find("Group");
+    QVERIFY(item->state().hasPopup);
+    item->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    QVERIFY(QApplication::activePopupWidget());
+    QVERIFY(item->state().expanded);
+    item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    QVERIFY(!item->state().expanded);
+    view.removeNavigationNode(group);
+    QCOMPARE(root->childCount(), 1);
+}
+
+void TestNNavigation::accessibleCollapseClosesNestedMenu_data() {
+    QTest::addColumn<bool>("top");
+    QTest::newRow("compact") << false;
+    QTest::newRow("top") << true;
+}
+
+void TestNNavigation::accessibleCollapseClosesNestedMenu() {
+    QFETCH(bool, top);
+    NNavigationView view;
+    configure(view); view.setAnimationEnabled(false); view.setSearchVisible(false);
+    view.addPageNode("Home", new QWidget, icon);
+    QString group, nested;
+    view.addExpanderNode("Group", group, icon);
+    view.addExpanderNode("Nested", nested, group, icon);
+    view.addPageNode("Child", new QWidget, nested, icon);
+    if (top) view.setPanePosition(NNavigationType::TopPane);
+    else view.setDisplayMode(NNavigationType::Compact);
+    view.show(); QTest::qWait(20);
+    auto* item = top
+        ? QAccessible::queryAccessibleInterface(view.findChild<QWidget*>("topNavigationItem_" + group))
+        : QAccessible::queryAccessibleInterface(view.findChild<QTreeView*>())->child(1);
+    item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    auto* submenu = menu->actions().first()->menu();
+    QVERIFY(submenu);
+    menu->setActiveAction(menu->actions().first());
+    QTest::keyClick(menu, Qt::Key_Right);
+    QTRY_COMPARE(QApplication::activePopupWidget(), submenu);
+    QVERIFY(item->state().expanded);
+    item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    QVERIFY(!menu->isVisible());
+    QVERIFY(!submenu->isVisible());
+    QVERIFY(!item->state().expanded);
+}
+
+void TestNNavigation::accessibleEventsUseLogicalItems_data() {
+    QTest::addColumn<bool>("footer");
+    QTest::newRow("tree") << false;
+    QTest::newRow("footer") << true;
+}
+
+void TestNNavigation::accessibleEventsUseLogicalItems() {
+    QFETCH(bool, footer);
+    const bool wasActive = QAccessible::isActive();
+    const auto previous = QAccessible::installUpdateHandler(captureNavigationAccessibilityEvent);
+    const auto restore = qScopeGuard([=] {
+        accessibilityObserver = {};
+        QAccessible::installUpdateHandler(previous);
+        QAccessible::setActive(wasActive);
+    });
+    QAccessible::setActive(true);
+    NNavigationView view;
+    configure(view); view.setAnimationEnabled(false);
+    auto* first = new QWidget;
+    auto* target = new QWidget;
+    QString firstKey, targetKey;
+    if (footer) {
+        view.addFooterNode("First", first, firstKey, 0, icon);
+        view.addFooterNode("Target", target, targetKey, 0, icon);
+    } else {
+        view.addPageNode("First", first, icon); firstKey = key(first);
+        view.addPageNode("Target", target, icon); targetKey = key(target);
+    }
+    auto* items = footer ? static_cast<QAbstractItemView*>(view.findChild<QListView*>("navigationFooterView"))
+                        : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
+    auto* root = QAccessible::queryAccessibleInterface(items);
+    QVERIFY(root);
+    view.show(); QTest::qWait(20);
+    int indexedEvents = 0;
+    bool selection = false, focus = false;
+    accessibilityObserver = [&, items](QAccessibleEvent* event) {
+        if (event->object() == items && event->child() >= 0
+            && (event->type() == QAccessible::Focus || event->type() == QAccessible::SelectionAdd
+                || event->type() == QAccessible::SelectionRemove)) ++indexedEvents;
+        if (event->type() == QAccessible::Selection || event->type() == QAccessible::Focus) {
+            auto* interface = event->accessibleInterface();
+            if (interface && interface->text(QAccessible::Name) == "Target") {
+                selection |= event->type() == QAccessible::Selection;
+                focus |= event->type() == QAccessible::Focus;
+            }
+        }
+    };
+    const auto clearObserver = qScopeGuard([] { accessibilityObserver = {}; });
+    view.navigateTo(targetKey);
+    items->setFocus(Qt::TabFocusReason);
+    items->setCurrentIndex(items->model()->index(0, 0));
+    items->setCurrentIndex(items->model()->index(1, 0));
+    view.setNodeVisible(firstKey, false);
+    view.navigateTo(targetKey, {{"id", 1}});
+    QCOMPARE(indexedEvents, 0);
+    QVERIFY(selection);
+    QVERIFY(focus);
+}
+
+void TestNNavigation::accessibleSelectionAndLifetime_data() {
+    QTest::addColumn<int>("surface");
+    QTest::newRow("tree") << 0;
+    QTest::newRow("footer") << 1;
+    QTest::newRow("top") << 2;
+}
+
+void TestNNavigation::accessibleSelectionAndLifetime() {
+    QFETCH(int, surface);
+    QPointer<NNavigationView> view = new NNavigationView;
+    configure(*view); view->setAnimationEnabled(false); view->setSearchVisible(false);
+    view->addPageNode("Home", new QWidget, icon);
+    auto* target = new QWidget;
+    QString pageKey;
+    if (surface == 1) view->addFooterNode("Target", target, pageKey, 0, icon);
+    else { view->addPageNode("Target", target, icon); pageKey = key(target); }
+    if (surface == 2) view->setPanePosition(NNavigationType::TopPane);
+    view->show(); QTest::qWait(20);
+    QWidget* owner = surface == 0 ? static_cast<QWidget*>(view->findChild<QTreeView*>())
+        : surface == 1 ? static_cast<QWidget*>(view->findChild<QListView*>("navigationFooterView"))
+        : view->findChild<QWidget*>("navigationTopItems");
+    auto* root = QAccessible::queryAccessibleInterface(owner);
+    QAccessibleInterface* item = nullptr;
+    for (int i = 0; i < root->childCount(); ++i)
+        if (root->child(i)->text(QAccessible::Name) == "Target") item = root->child(i);
+    QVERIFY(item);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    auto* selection = root->selectionInterface();
+    QVERIFY(selection);
+    QVERIFY(selection->select(item));
+    QCOMPARE(view->currentWidget(), target);
+    QCOMPARE(selection->selectedItemCount(), 1);
+    QObject observer;
+    connect(view, &NNavigationView::itemInvoked, &observer, [&] { delete view.data(); });
+    QVERIFY(!selection->select(item));
+#else
+    item->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+    delete view.data();
+#endif
+    QVERIFY(!view);
+}
+
+void TestNNavigation::callbacksCanDestroyNavigation() {
+    QPointer<NNavigationView> view = new NNavigationView;
+    configure(*view); view->setAnimationEnabled(false);
+    view->setDisplayMode(NNavigationType::Compact);
+    view->addPageNode("Home", new QWidget, icon);
+    auto* target = new QWidget;
+    view->addPageNode("Target", target, icon);
+    view->show(); view->setPaneOpen(true);
+    QObject observer;
+    connect(view, &NNavigationView::paneOpenChanged, &observer, [&](bool open) { if (!open) delete view.data(); });
+    QCOMPARE(view->navigateTo(key(target)), NNavigationRouterType::ObjectInvalid);
+    QVERIFY(!view);
+
+    view = new NNavigationView;
+    configure(*view);
+    QString group;
+    view->addExpanderNode("Group", group, icon);
+    view->addPageNode("One", new QWidget, group, icon);
+    view->addPageNode("Two", new QWidget, group, icon);
+    connect(view, &NNavigationView::navigationNodeRemoved, &observer, [&] { delete view.data(); });
+    view->removeNavigationNode(group);
+    QVERIFY(!view);
+}
+
+void TestNNavigation::publicCallbacksCanDestroyNavigation_data() {
+    QTest::addColumn<int>("signal");
+    QTest::newRow("invoked") << 0;
+    QTest::newRow("selection") << 1;
+    QTest::newRow("current") << 2;
+    QTest::newRow("route") << 3;
+    QTest::newRow("display") << 4;
+    QTest::newRow("position") << 5;
+    QTest::newRow("added") << 6;
+    QTest::newRow("removed") << 7;
+    QTest::newRow("search-invoked") << 8;
+    QTest::newRow("search-route") << 9;
+}
+
+void TestNNavigation::publicCallbacksCanDestroyNavigation() {
+    QFETCH(int, signal);
+    QPointer<NNavigationView> view = new NNavigationView;
+    configure(*view); view->setAnimationEnabled(false);
+    view->addPageNode("Home", new QWidget, icon);
+    auto* target = new QWidget;
+    view->addPageNode("Target", target, icon);
+    const auto targetKey = key(target);
+    QObject observer;
+    auto dispose = [&] { delete view.data(); };
+    if (signal == 0 || signal == 8) connect(view, &NNavigationView::itemInvoked, &observer, dispose);
+    if (signal == 1) connect(view, &NNavigationView::selectionChanged, &observer, dispose);
+    if (signal == 2) connect(view, &NNavigationView::currentChanged, &observer, dispose);
+    if (signal == 3 || signal == 9) connect(view, &NNavigationView::routeChanged, &observer, dispose);
+    if (signal == 4) connect(view, &NNavigationView::displayModeChanged, &observer, dispose);
+    if (signal == 5) connect(view, &NNavigationView::panePositionChanged, &observer, dispose);
+    if (signal == 6) connect(view, &NNavigationView::navigationNodeAdded, &observer, dispose);
+    if (signal == 7) connect(view, &NNavigationView::navigationNodeRemoved, &observer, dispose);
+    if (signal >= 8) {
+        view->show(); QTest::qWait(20);
+        auto* query = view->findChild<NAutoSuggestBox*>();
+        auto* input = query->findChild<NLineEdit*>();
+        input->setFocus(); input->setText("Tar");
+        auto* popup = view->findChild<QWidget*>("NAutoSuggestPopup");
+        auto* results = popup->findChild<QListView*>();
+        QTRY_COMPARE(results->model()->rowCount(), 1);
+        emit results->pressed(results->model()->index(0, 0));
+    } else if (signal == 0) {
+        auto* tree = view->findChild<QTreeView*>();
+        emit tree->clicked(tree->model()->index(1, 0));
+    } else if (signal < 4) QCOMPARE(view->navigateTo(targetKey), NNavigationRouterType::ObjectInvalid);
+    else if (signal == 4) view->setDisplayMode(NNavigationType::Compact);
+    else if (signal == 5) view->setPanePosition(NNavigationType::TopPane);
+    else if (signal == 6) view->addPageNode("Third", new QWidget, icon);
+    else view->removeNavigationNode(targetKey);
+    QVERIFY(!view);
+}
+
+void TestNNavigation::pageSnapshotInvalidation_data() {
+    QTest::addColumn<int>("cause");
+    QTest::newRow("theme") << 0;
+    QTest::newRow("font") << 1;
+    QTest::newRow("palette") << 2;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    QTest::newRow("dpr") << 3;
+#endif
+}
+
+void TestNNavigation::pageSnapshotInvalidation() {
+    QFETCH(int, cause);
+    const auto theme = nTheme->themeMode();
+    const auto restore = qScopeGuard([theme] { nTheme->setThemeMode(theme); });
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("First", new QWidget, icon);
+    auto* target = new QWidget;
+    view.addPageNode("Target", target, icon);
+    view.setPageTransitionType(NNavigationType::ScaleTransition);
+    view.show(); QTest::qWait(20);
+    view.navigateTo(key(target));
+    QVERIFY(!target->isVisible());
+    auto* stack = view.findChild<NStackedWidget*>();
+    if (cause == 0) nTheme->setThemeMode(theme == NThemeType::Dark ? NThemeType::Light : NThemeType::Dark);
+    else {
+        auto type = cause == 1 ? QEvent::FontChange : QEvent::PaletteChange;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        if (cause == 3) type = QEvent::DevicePixelRatioChange;
+#endif
+        QEvent change(type);
+        QApplication::sendEvent(stack, &change);
+    }
+    QVERIFY(target->isVisible());
+    QCOMPARE(transitionAnimation(*stack)->state(), QAbstractAnimation::Stopped);
+    QCOMPARE(view.currentWidget(), target);
+}
+
+void TestNNavigation::repeatedCreationReleasesAccessibility() {
+    for (int cycle = 0; cycle < 30; ++cycle) {
+        auto* view = new NNavigationView;
+        configure(*view);
+        view->setSearchVisible(false);
+        QPointer<NNavigationRouter> router = view->router();
+        QPointer<QWidget> page = new QWidget;
+        view->addPageNode("First", new QWidget, icon);
+        view->addPageNode("Target", page, icon);
+        QString footer;
+        view->addFooterNode("Settings", new QWidget, footer, 0, icon);
+        auto* surface = cycle % 3 == 0 ? static_cast<QWidget*>(view->findChild<QTreeView*>())
+            : cycle % 3 == 1 ? static_cast<QWidget*>(view->findChild<QListView*>("navigationFooterView"))
+            : view->findChild<QWidget*>("navigationTopItems");
+        if (cycle % 3 == 2) view->setPanePosition(NNavigationType::TopPane);
+        view->show(); QTest::qWait(1);
+        auto* root = QAccessible::queryAccessibleInterface(surface);
+        QVERIFY(root && root->childCount() > 0);
+        const auto rootId = QAccessible::uniqueId(root);
+        const auto childId = QAccessible::uniqueId(root->child(0));
+        view->setPageTransitionType(NNavigationType::ScaleTransition);
+        view->navigateTo(key(page));
+        delete view;
+        QVERIFY(!router && !page);
+        QVERIFY(!QAccessible::accessibleInterface(rootId));
+        QVERIFY(!QAccessible::accessibleInterface(childId));
+    }
+}
+
+void TestNNavigation::embeddedNavigationReleasesPopup() {
+    QWidget host;
+    for (int cycle = 0; cycle < 10; ++cycle) {
+        auto* view = new NNavigationView(&host);
+        configure(*view);
+        view->addPageNode("Page", new QWidget, icon);
+        QPointer<QWidget> popup = host.findChild<QWidget*>("NAutoSuggestPopup");
+        QVERIFY(popup);
+        delete view;
+        QVERIFY(!popup);
+        QVERIFY(host.findChildren<QWidget*>().isEmpty());
+    }
+    auto* reorderedHost = new QWidget;
+    QPointer<NNavigationView> child = new NNavigationView(reorderedHost);
+    child->raise(); // The window-owned popup can be destroyed before the input.
+    delete reorderedHost;
+    QVERIFY(!child);
+}
+
+void TestNNavigation::navigationDependenciesReleaseStyles() {
+    QPointer<QStyle> applicationStyle = QApplication::style();
+    auto* scroll = new NScrollBar;
+    QPointer<QStyle> scrollStyle = scroll->style();
+    QVERIFY(scrollStyle && scrollStyle != applicationStyle);
+    delete scroll;
+    QVERIFY2(!scrollStyle, "The scroll bar must release its private style");
+    QVERIFY(applicationStyle);
+    QCOMPARE(QApplication::style(), applicationStyle.data());
+
+    auto* input = new NLineEdit;
+    QPointer<QStyle> inputStyle = input->findChild<QStyle*>();
+    QVERIFY2(inputStyle, "The line edit must own its private style");
+    delete input;
+    QVERIFY(!inputStyle);
+    QVERIFY(applicationStyle);
+
+    auto* menu = new NMenu;
+    QPointer<QStyle> menuStyle = menu->style();
+    delete menu;
+    QVERIFY(!menuStyle);
+    QVERIFY(applicationStyle);
+}
+
+void TestNNavigation::animationPolicyControlsPopupMenus_data() {
+    QTest::addColumn<bool>("top");
+    QTest::newRow("compact") << false;
+    QTest::newRow("top") << true;
+}
+
+void TestNNavigation::animationPolicyControlsPopupMenus() {
+    QFETCH(bool, top);
+    NNavigationView view;
+    configure(view); view.setAnimationEnabled(false); view.setSearchVisible(false);
+    QString group;
+    view.addExpanderNode("Group", group, icon);
+    view.addPageNode("Child", new QWidget, group, icon);
+    if (top) view.setPanePosition(NNavigationType::TopPane);
+    else view.setDisplayMode(NNavigationType::Compact);
+    view.show(); QTest::qWait(20);
+    auto* item = top
+        ? QAccessible::queryAccessibleInterface(view.findChild<QWidget*>("topNavigationItem_" + group))
+        : QAccessible::queryAccessibleInterface(view.findChild<QTreeView*>())->child(0);
+    item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QVERIFY(!menu->graphicsEffect());
+    menu->close();
+    view.setAnimationEnabled(true);
+    item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
+    menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu && menu->graphicsEffect());
+    view.setAnimationEnabled(false);
+    QVERIFY(menu->isVisible());
+    QVERIFY(!menu->graphicsEffect());
+    menu->close();
+}
+
+void TestNNavigation::targetOnlyTransitionsSkipSourceCapture_data() {
+    QTest::addColumn<int>("type");
+    QTest::newRow("no-transition") << int(NNavigationType::NoTransition);
+    QTest::newRow("popup") << int(NNavigationType::PopupTransition);
+    QTest::newRow("blur") << int(NNavigationType::BlurTransition);
+}
+
+void TestNNavigation::targetOnlyTransitionsSkipSourceCapture() {
+    QFETCH(int, type);
+    class PaintCounter : public NStackedWidget {
+      public:
+        int paints{0};
+        void paintEvent(QPaintEvent* event) override { ++paints; NStackedWidget::paintEvent(event); }
+    } stack;
+    stack.resize(500, 400);
+    for (int i = 0; i < 3; ++i) stack.addWidget(new QWidget);
+    stack.show(); QTest::qWait(20);
+    stack.doPageSwitch(NNavigationType::ScaleTransition, 1, false, 1000);
+    transitionAnimation(stack)->pause();
+    transitionAnimation(stack)->setCurrentTime(200);
+    const int paints = stack.paints;
+    stack.doPageSwitch(static_cast<NNavigationType::PageTransitionType>(type), type ? 2 : 1, false, type ? 1000 : 0);
+    QCOMPARE(stack.paints, paints);
+    QCOMPARE(stack.currentIndex(), type ? 2 : 1);
+}
 
 void TestNNavigation::detachedPageCannotNavigateOtherInstances() {
     NNavigationView view;
@@ -462,7 +1203,7 @@ void TestNNavigation::unregisterRouteClearsIndicators() {
         ? static_cast<QAbstractItemView*>(view.findChild<QListView*>("navigationFooterView"))
         : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
     QVERIFY(!indicatorBounds(items->viewport()).isEmpty());
-    view.router()->unregisterPage(pageKey);
+    view.removeNavigationNode(pageKey);
     QVERIFY(view.currentRouteKey().isEmpty());
     QVERIFY(!view.currentWidget());
     QCOMPARE(view.currentIndex(), -1);

@@ -4,6 +4,7 @@
 #include "QtNativeUI/NStackedWidget.h"
 
 #include <QResizeEvent>
+#include "nnavigationanimation_p.h"
 
 #include "QtNativeUI/NNavigationRouter.h"
 
@@ -28,11 +29,14 @@ NNavigationView::~NNavigationView() {}
 
 void NNavigationView::setPanePosition(NNavigationType::NavigationPanePosition position) {
     Q_D(NNavigationView);
+    QPointer<NNavigationView> self(this);
     if ((position != NNavigationType::LeftPane && position != NNavigationType::TopPane) || d->_panePosition == position) return;
     const bool wasOpen = isPaneOpen();
     d->_panePosition = position;
     d->updateLayout();
+    if (!self) return;
     if (wasOpen != isPaneOpen()) emit paneOpenChanged(isPaneOpen());
+    if (!self) return;
     emit panePositionChanged(position);
 }
 NNavigationType::NavigationPanePosition NNavigationView::panePosition() const { return d_ptr->_panePosition; }
@@ -402,6 +406,16 @@ bool NNavigationView::isNavigationBarVisible() const {
     return d->_isNavigationBarVisible;
 }
 
+void NNavigationView::setAnimationEnabled(bool enabled) {
+    Q_D(NNavigationView);
+    d->_navigationBar->setAnimationEnabled(enabled);
+}
+
+bool NNavigationView::isAnimationEnabled() const {
+    Q_D(const NNavigationView);
+    return d->_navigationBar->isAnimationEnabled();
+}
+
 void NNavigationView::setPageTransitionDuration(int duration) {
     Q_D(NNavigationView);
     d->_pageTransitionDuration = qMax(0, duration);
@@ -434,8 +448,10 @@ NNavigationType::NavigationDisplayMode NNavigationView::getDisplayMode() const {
 
 void NNavigationView::setDisplayMode(NNavigationType::NavigationDisplayMode mode) {
     Q_D(NNavigationView);
+    QPointer<NNavigationView> self(this);
     if (d->_pDisplayMode != mode) {
         d->setDisplayMode(mode);
+        if (!self) return;
         emit pDisplayModeChanged();
     }
 }
@@ -450,6 +466,16 @@ void NNavigationView::setPageTransitionType(NNavigationType::PageTransitionType 
     if (d->_pPageTransitionType != type) {
         d->_pPageTransitionType = type;
         emit pPageTransitionTypeChanged();
+    }
+}
+
+void NNavigationView::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    Q_D(NNavigationView);
+    if (event->type() == QEvent::StyleChange && d->_navigationBar && d->_stackedWidget) {
+        d->_navigationBar->setAnimationEnabled(isAnimationEnabled());
+        if (!NNavigationAnimation::isEnabled(d->_navigationBar, isAnimationEnabled()))
+            d->_stackedWidget->doPageSwitch(NNavigationType::NoTransition, d->_stackedWidget->currentIndex(), false, 0);
     }
 }
 

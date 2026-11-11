@@ -204,6 +204,11 @@ void NSelectionIndicatorSession::clear() {
     m_animateFromPrevious  = false;
 }
 
+void NSelectionIndicatorSession::setAnimationEnabled(bool enabled) {
+    m_animationEnabled = enabled;
+    if (!enabled) m_motion.finishImmediately();
+}
+
 void NSelectionIndicatorSession::showAt(RectFn currentRect) {
     m_previousRect        = nullptr;
     m_currentRect         = std::move(currentRect);
@@ -236,7 +241,7 @@ void NSelectionIndicatorSession::transition(RectFn previousRect, RectFn currentR
     m_currentRect         = std::move(currentRect);
     m_animateFromPrevious = direction != NSelectionIndicatorMotion::Direction::None;
     m_motion.setDirection(direction);
-    m_motion.start(m_animateFromPrevious);
+    m_motion.start(m_animationEnabled && m_animateFromPrevious);
     if (m_repaint)
         m_repaint();
 }

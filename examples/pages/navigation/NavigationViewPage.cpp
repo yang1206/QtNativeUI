@@ -114,6 +114,11 @@ void showPaneDemo(QWidget* parent, bool topDemo = false) {
     controls->addWidget(new NLabel("左侧模式", window), 0, 2);
     controls->addWidget(mode, 0, 3);
     controls->addWidget(backVisible, 4, 0, 1, 2);
+    auto* animations = new NToggleSwitch("启用动画", window);
+    animations->setObjectName("paneDemoAnimations");
+    animations->setChecked(nav->isAnimationEnabled());
+    controls->addWidget(animations, 4, 2);
+    QObject::connect(animations, &NToggleSwitch::checkedChanged, nav, &NNavigationView::setAnimationEnabled);
     controls->addWidget(clear, 4, 3);
     auto makeSizeInput = [window](const QString& name, int minimum, int maximum, int value) {
         auto* input = new NSpinBox(window);

@@ -3,6 +3,7 @@
 #include "QtNativeUI/NPageComponent.h"
 
 #include <QPainter>
+#include "nnavigationanimation_p.h"
 #include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
@@ -20,15 +21,41 @@
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NToolButton.h"
 #include "nbaselistview.h"
+#include "nnavigationaccessible_p.h"
 
 #include "QtNativeUI/NLineEdit.h"
 #include "QtNativeUI/NMenu.h"
 
 Q_PROPERTY_CREATE_Q_CPP(NNavigationBar, bool, IsTransparent)
 
+void NNavigationBar::setAnimationEnabled(bool enabled) {
+    Q_D(NNavigationBar);
+    const bool changed = d->_animationEnabled != enabled;
+    d->_animationEnabled = enabled;
+    d->_navigationView->setAnimationEnabled(enabled);
+    d->_footerDelegate->setAnimationEnabled(enabled);
+    d->_topBar->setAnimationEnabled(enabled);
+    if (!NNavigationAnimation::isEnabled(this, enabled)) {
+        d->_doNavigationBarWidthAnimation(d->_currentDisplayMode, false);
+        d->_doNavigationViewWidthAnimation(false);
+        if (d->_compactMenu) {
+            auto menus = d->_compactMenu->findChildren<QMenu*>();
+            menus.prepend(d->_compactMenu);
+            for (auto* menu : menus) menu->setGraphicsEffect(nullptr);
+        }
+    }
+    if (changed) emit animationEnabledChanged(enabled);
+}
+
+bool NNavigationBar::isAnimationEnabled() const {
+    Q_D(const NNavigationBar);
+    return d->_animationEnabled;
+}
+
 NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNavigationBarPrivate()) {
     Q_D(NNavigationBar);
     d->q_ptr      = this;
+    installNavigationAccessibility();
     d->_themeMode = nTheme->themeMode();
     connect(nTheme, &NTheme::themeModeChanged, this, [=](NThemeType::ThemeMode themeMode) {
         d->_themeMode = themeMode;
@@ -36,6 +63,7 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     });
 
     d->_router = new NNavigationRouter(this);
+    d->_router->m_managed = true;
     connect(d->_router, &NNavigationRouter::routeCommitted, d,
             [d](const QString& key, const QVariantMap&, bool) { d->syncSelection(key); });
 
@@ -162,7 +190,7 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
 
     // 页脚视图
 
-    d->_footerView = new NBaseListView(this);
+    d->_footerView = new NNavigationFooterView(this);
     d->_footerView->setObjectName("navigationFooterView");
     d->_footerView->setFocusPolicy(Qt::StrongFocus);
     d->_footerView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -306,7 +334,6 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
     const auto result = d->_navigationModel->addExpanderNode(title, key, icon);
     if (result == NNavigationType::Success) {
         d->_addStackedPage(page, key);
-        d->_resetNodeSelected();
     }
     return result;
 }
@@ -318,7 +345,6 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
     const auto result = d->_navigationModel->addExpanderNode(title, key, parentKey, icon);
     if (result == NNavigationType::Success) {
         d->_addStackedPage(page, key);
-        d->_resetNodeSelected();
     }
     return result;
 }
@@ -330,7 +356,6 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
     const auto result = d->_navigationModel->addExpanderNode(title, key, icon);
     if (result == NNavigationType::Success) {
         d->_addStackedPage(page, key);
-        d->_resetNodeSelected();
     }
     return result;
 }
@@ -342,7 +367,6 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
     const auto result = d->_navigationModel->addExpanderNode(title, key, parentKey, icon);
     if (result == NNavigationType::Success) {
         d->_addStackedPage(page, key);
-        d->_resetNodeSelected();
     }
     return result;
 }
@@ -476,7 +500,6 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, NRegularIconType::
     NNavigationType::NodeOperateReturnType returnType = d->_navigationModel->addPageNode(pageTitle, pageKey, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
     return returnType;
 }
@@ -497,7 +520,6 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, QString targetExpa
         d->_navigationModel->addPageNode(pageTitle, pageKey, targetExpanderKey, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
 
     return returnType;
@@ -515,7 +537,6 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, int keyPoints, NRe
         d->_navigationModel->addPageNode(pageTitle, pageKey, keyPoints, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
 
     return returnType;
@@ -540,7 +561,6 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addPageNode(QString      
         d->_navigationModel->addPageNode(pageTitle, pageKey, targetExpanderKey, keyPoints, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
 
     return returnType;
@@ -602,7 +622,6 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, NFilledIconType::I
     NNavigationType::NodeOperateReturnType returnType = d->_navigationModel->addPageNode(pageTitle, pageKey, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
     return returnType;
 }
@@ -623,7 +642,6 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, QString targetExpa
         d->_navigationModel->addPageNode(pageTitle, pageKey, targetExpanderKey, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
 
     return returnType;
@@ -641,7 +659,6 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, int keyPoints, NFi
         d->_navigationModel->addPageNode(pageTitle, pageKey, keyPoints, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
 
     return returnType;
@@ -666,7 +683,6 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addPageNode(QString      
         d->_navigationModel->addPageNode(pageTitle, pageKey, targetExpanderKey, keyPoints, icon);
     if (returnType == NNavigationType::Success) {
         d->_addStackedPage(page, pageKey);
-        d->_resetNodeSelected();
     }
 
     return returnType;
@@ -742,6 +758,7 @@ void NNavigationBar::collapseNavigationNode(QString expanderKey) {
 
 void NNavigationBar::removeNavigationNode(QString nodeKey) {
     Q_D(NNavigationBar);
+    QPointer<NNavigationBar> self(this);
     auto* node = d->_navigationModel->getNavigationNode(nodeKey);
     if (!node) node = d->_footerModel->getNavigationNode(nodeKey);
     if (!node) return;
@@ -755,10 +772,12 @@ void NNavigationBar::removeNavigationNode(QString nodeKey) {
     const bool footer = node->getIsFooterNode();
     if (footer) d->_footerModel->removeNavigationNode(nodeKey);
     else d->_navigationModel->removeNavigationNode(nodeKey);
+    if (!self) return;
     // 先注销整棵子树，随后发出的移除信号才允许选择剩余页面。
     QStringList routeKeys;
     for (const auto& entry : removed) routeKeys.append(entry.first);
-    d->_router->unregisterPages(routeKeys);
+    d->_router->detachPages(routeKeys);
+    if (!self) return;
     for (const auto& entry : removed) {
         d->_lastExpandedNodeKeys.removeAll(entry.first);
         const QString suggestion = d->_suggestKeyMap.take(entry.first);
@@ -767,7 +786,10 @@ void NNavigationBar::removeNavigationNode(QString nodeKey) {
     d->_updateFooterLayout();
     d->_updateCompactMenu();
     d->_resetNodeSelected();
-    for (const auto& entry : removed) emit navigationNodeRemoved(entry.second, entry.first);
+    for (const auto& entry : removed) {
+        emit navigationNodeRemoved(entry.second, entry.first);
+        if (!self) return;
+    }
 }
 
 void NNavigationBar::setNodeKeyPoints(QString nodeKey, int keyPoints) {
@@ -937,6 +959,7 @@ NNavigationType::NavigationDisplayMode NNavigationBar::displayMode() const { ret
 
 void NNavigationBar::setDisplayMode(NNavigationType::NavigationDisplayMode displayMode, bool isAnimation) {
     Q_D(NNavigationBar);
+    QPointer<NNavigationBar> self(this);
     if (d->_currentDisplayMode == displayMode || displayMode == NNavigationType::Auto) {
         d->_updateBackButton();
         return;
@@ -945,7 +968,13 @@ void NNavigationBar::setDisplayMode(NNavigationType::NavigationDisplayMode displ
     if (d->_panePosition == NNavigationType::TopPane) d->_currentDisplayMode = displayMode;
     else d->_doComponentAnimation(displayMode, isAnimation);
     emit displayModeChanged(displayMode);
-    d->_raiseNavigationBar();
+    if (self) d->_raiseNavigationBar();
+}
+
+void NNavigationBar::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::StyleChange && d_ptr->_topBar)
+        setAnimationEnabled(isAnimationEnabled());
 }
 
 void NNavigationBar::resizeEvent(QResizeEvent* event) {
