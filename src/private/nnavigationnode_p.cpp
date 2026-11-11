@@ -93,6 +93,12 @@ void NNavigationNode::removeChildNode(NNavigationNode* childNode) {
     }
 }
 
+void NNavigationNode::insertChildNode(int index, NNavigationNode* childNode) {
+    _pChildrenNodes.insert(index, childNode);
+    childNode->setParentNode(this);
+    childNode->setParent(this);
+}
+
 bool NNavigationNode::getIsChildHasKeyPoints() const {
     for (auto childNode : _pChildrenNodes) {
         if (childNode->getKeyPoints()) {

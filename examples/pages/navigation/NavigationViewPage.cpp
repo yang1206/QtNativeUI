@@ -11,6 +11,7 @@
 #include <QtNativeUI/NNavigationView.h>
 #include <QtNativeUI/NPlainTextEdit.h>
 #include <QtNativeUI/NPushButton.h>
+#include <QtNativeUI/NSpinBox.h>
 #include <QtNativeUI/NTheme.h>
 #include <QtNativeUI/NToggleSwitch.h>
 
@@ -18,10 +19,10 @@ namespace {
 void showNodeStateDemo(QWidget* parent) {
     auto* window = new QWidget(parent, Qt::Window);
     window->setObjectName("navigationNodeStateDemo");
-    window->setWindowTitle("导航节点状态与事件");
+    window->setWindowTitle("导航节点状态、结构与事件");
     window->setAttribute(Qt::WA_DeleteOnClose);
-    window->resize(1000, 780);
-    window->setMinimumSize(800, 680);
+    window->resize(1000, 840);
+    window->setMinimumSize(800, 740);
     window->setAutoFillBackground(true);
     auto updateTheme = [window] {
         auto palette = window->palette();
@@ -70,14 +71,23 @@ void showNodeStateDemo(QWidget* parent) {
     QString groupKey;
     nav->addExpanderNode("工作区", groupKey, NRegularIconType::Folder16Regular);
     auto* documents = makePage("文档页面", "可在下方修改此入口的标题、图标和状态。隐藏或禁用当前入口时，页面内容仍然保留。");
+    auto* draft = new NLineEdit(documents);
+    draft->setProperty("demoRole", "nodeMoveDraft");
+    draft->setPlaceholderText("输入一些文字，再移动文档入口，检查内容是否保留");
+    qobject_cast<QVBoxLayout*>(documents->layout())->insertWidget(2, draft);
     nav->addPageNode("文档", documents, groupKey, NRegularIconType::Document16Regular);
     auto* reports = makePage("报表页面", "试着禁用或隐藏工作区分组，观察其子项、搜索建议和紧凑模式菜单。");
     nav->addPageNode("报表", reports, groupKey, NRegularIconType::Document16Regular);
+    QString archiveKey;
+    nav->addExpanderNode("归档", archiveKey, NRegularIconType::Folder16Regular);
+    auto* reference = makePage("参考资料", "页面和整组导航都可以移动。移动当前入口时，页面、输入内容和返回历史会保留。");
+    nav->addPageNode("参考资料", reference, archiveKey, NRegularIconType::Document16Regular);
     QString settingsKey, helpKey;
     nav->addFooterNode("设置", makePage("设置页面", "带页面的页脚支持导航、历史返回，以及相同的节点状态操作。"),
                        settingsKey, 0, NRegularIconType::Settings16Regular);
     nav->addFooterNode("帮助", helpKey, 0, NRegularIconType::Info16Regular);
     nav->expandNavigationNode(groupKey);
+    nav->expandNavigationNode(archiveKey);
 
     struct DemoNode {
         QString key;
@@ -93,6 +103,8 @@ void showNodeStateDemo(QWidget* parent) {
         {reports->property("NPageKey").toString(), "报表", "页面", NRegularIconType::Document16Regular, true},
         {settingsKey, "设置", "页脚页面", NRegularIconType::Settings16Regular, true},
         {helpKey, "帮助", "页脚动作", NRegularIconType::Info16Regular, false},
+        {archiveKey, "归档", "分组", NRegularIconType::Folder16Regular, false},
+        {reference->property("NPageKey").toString(), "参考资料", "页面", NRegularIconType::Document16Regular, true},
     };
 
     auto* controls = new QGridLayout;
@@ -134,6 +146,20 @@ void showNodeStateDemo(QWidget* parent) {
     historyLayout->addWidget(back);
     historyLayout->addWidget(reset);
     historyLayout->addStretch();
+    auto* destination = new NComboBox(window);
+    destination->setObjectName("nodeMoveDestination");
+    destination->setAccessibleName("移动目标分组");
+    destination->addItem("保持所属分组");
+    destination->addItem("导航根级", QString());
+    destination->addItem("工作区", groupKey);
+    destination->addItem("归档", archiveKey);
+    auto* position = new NSpinBox(window);
+    position->setProperty("demoRole", "nodeMoveIndex");
+    position->setAccessibleName("移动后的位置，从零开始");
+    position->setRange(-1, nodes.size() - 1);
+    position->setSpecialValueText("末尾");
+    auto* move = new NPushButton("移动节点", window);
+    move->setProperty("demoRole", "nodeMoveApply");
     controls->addWidget(new NLabel("目标节点", window), 0, 0);
     controls->addWidget(target, 0, 1);
     controls->addWidget(new NLabel("标题", window), 0, 2);
@@ -146,9 +172,14 @@ void showNodeStateDemo(QWidget* parent) {
     controls->addWidget(new NLabel("显示模式", window), 2, 0);
     controls->addWidget(mode, 2, 1);
     controls->addLayout(historyLayout, 2, 2, 1, 3);
+    controls->addWidget(new NLabel("移动到", window), 3, 0);
+    controls->addWidget(destination, 3, 1);
+    controls->addWidget(new NLabel("位置（从 0 开始）", window), 3, 2);
+    controls->addWidget(position, 3, 3);
+    controls->addWidget(move, 3, 4);
     layout->addLayout(controls);
 
-    auto* hint = new NLabel("分组状态会影响子项；开关显示节点自身的设置。程序跳转可进入隐藏或禁用的页面。帮助是动作项，不切换页面。",
+    auto* hint = new NLabel("分组状态影响子项；程序跳转可进入隐藏或禁用页面。移动整组会携带子项，页脚只能在页脚内排序。位置包含隐藏节点。",
                             NLabelType::Caption, window);
     hint->setWordWrap(true);
     layout->addWidget(hint);
@@ -183,6 +214,12 @@ void showNodeStateDemo(QWidget* parent) {
         iconMode->setCurrentIndex(filled != NFilledIconType::None ? 2
             : (regular == NRegularIconType::None ? 3 : (regular == node.icon ? 0 : 1)));
         navigate->setEnabled(node.hasPage);
+        const QSignalBlocker destinationBlocker(destination);
+        destination->setCurrentIndex(0);
+        destination->setEnabled(node.key != settingsKey && node.key != helpKey);
+        destination->setItemText(2, nav->getNodeTitle(groupKey));
+        destination->setItemText(3, nav->getNodeTitle(archiveKey));
+        position->setValue(nav->getNodeIndex(node.key));
     };
     QObject::connect(target, QOverload<int>::of(&NComboBox::currentIndexChanged), window, syncControls);
     auto applyTitle = [=] {
@@ -190,6 +227,8 @@ void showNodeStateDemo(QWidget* parent) {
         const auto& node = nodes.at(index);
         nav->setNodeTitle(node.key, titleEdit->text());
         target->setItemText(index, node.kind + " · " + (titleEdit->text().isEmpty() ? "（空标题）" : titleEdit->text()));
+        destination->setItemText(2, nav->getNodeTitle(groupKey));
+        destination->setItemText(3, nav->getNodeTitle(archiveKey));
         updateStatus();
     };
     QObject::connect(apply, &NPushButton::clicked, window, applyTitle);
@@ -214,6 +253,31 @@ void showNodeStateDemo(QWidget* parent) {
     });
     QObject::connect(navigate, &NPushButton::clicked, window, [=] { nav->navigateTo(target->currentData().toString()); });
     QObject::connect(back, &NPushButton::clicked, window, [nav] { nav->navigateBack(); });
+    QObject::connect(destination, QOverload<int>::of(&NComboBox::currentIndexChanged), window,
+                     [=] { position->setValue(-1); });
+    QObject::connect(move, &NPushButton::clicked, window, [=] {
+        const QString key = target->currentData().toString();
+        const auto result = destination->currentIndex() == 0
+            ? nav->moveNavigationNode(key, position->value())
+            : nav->moveNavigationNode(key, destination->currentData().toString(), position->value());
+        if (result == NNavigationType::Success) {
+            position->setValue(nav->getNodeIndex(key));
+            return;
+        }
+        const QString reason = result == NNavigationType::TargetNodeCycleError ? "分组不能移入自身或后代"
+            : (result == NNavigationType::TargetNodeDepthLimit ? "移动后层级超过上限"
+            : (result == NNavigationType::TargetNodeIndexError ? "位置超出目标分组范围，可选择末尾"
+            : "目标分组不可用"));
+        events->appendPlainText("无法移动 · " + reason);
+    });
+    QObject::connect(nav, &NNavigationView::navigationNodeMoved, window,
+                     [=](auto type, const QString& key, const QString& parent, int index) {
+        const QString location = type == NNavigationType::FooterNode ? "页脚"
+            : (parent.isEmpty() ? "导航根级" : nav->getNodeTitle(parent));
+        events->appendPlainText(QString("navigationNodeMoved ·「%1」→ %2，第 %3 项")
+                                   .arg(nav->getNodeTitle(key), location).arg(index + 1));
+        updateStatus();
+    });
     QObject::connect(nav, &NNavigationView::navigationStateChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::itemInvoked, window, [=](auto type, const QString& key) {
         ++counts->invoked;
@@ -228,6 +292,7 @@ void showNodeStateDemo(QWidget* parent) {
         updateStatus();
     });
     QObject::connect(reset, &NPushButton::clicked, window, [=] {
+        draft->clear();
         for (int i = 0; i < nodes.size(); ++i) {
             const auto& node = nodes.at(i);
             nav->setNodeTitle(node.key, node.title);
@@ -238,7 +303,16 @@ void showNodeStateDemo(QWidget* parent) {
         }
         mode->setCurrentIndex(0);
         nav->setPaneOpen(true);
+        nav->moveNavigationNode(nodes.at(0).key, QString(), 0);
+        nav->moveNavigationNode(groupKey, QString(), 1);
+        nav->moveNavigationNode(archiveKey, QString(), 2);
+        nav->moveNavigationNode(nodes.at(2).key, groupKey, 0);
+        nav->moveNavigationNode(nodes.at(3).key, groupKey, 1);
+        nav->moveNavigationNode(nodes.at(7).key, archiveKey, 0);
+        nav->moveNavigationNode(settingsKey, 0);
+        nav->moveNavigationNode(helpKey, 1);
         nav->expandNavigationNode(groupKey);
+        nav->expandNavigationNode(archiveKey);
         nav->navigateTo(nodes.first().key);
         nav->clearNavigationHistory();
         target->setCurrentIndex(2);
@@ -362,16 +436,16 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
 
     auto* stateLayout = new QVBoxLayout;
     stateLayout->setSpacing(12);
-    auto* stateDescription = new NLabel("修改页面、分组和页脚的标题、图标、启用与显示状态，观察用户触发和选中变化事件。",
+    auto* stateDescription = new NLabel("编辑节点状态、调整顺序与所属分组，观察移动、用户触发和选中变化事件。",
                                         NLabelType::Body, this);
     stateDescription->setWordWrap(true);
     stateLayout->addWidget(stateDescription);
-    auto* stateButton = new NPushButton("节点状态与事件演示", this);
+    auto* stateButton = new NPushButton("节点状态与结构演示", this);
     stateButton->setProperty("demoRole", "openNodeStateDemo");
     stateButton->setFixedSize(180, 40);
     connect(stateButton, &NPushButton::clicked, this, [this] { showNodeStateDemo(this); });
     stateLayout->addWidget(stateButton, 0, Qt::AlignLeft);
-    addSection("节点状态与事件", stateLayout);
+    addSection("节点状态与结构", stateLayout);
 
     QHBoxLayout* transitionLayout = new QHBoxLayout();
     transitionLayout->setSpacing(16);

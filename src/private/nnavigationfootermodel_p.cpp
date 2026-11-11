@@ -100,3 +100,29 @@ void NNavigationFooterModel::removeNavigationNode(QString footerKey) {
         return;
     }
 }
+
+NNavigationType::NodeOperateReturnType NNavigationFooterModel::moveNavigationNode(const QString& key, int row) {
+    auto* node = getNavigationNode(key);
+    if (!node) return NNavigationType::TargetNodeInvalid;
+    if (row == -1) row = _footerNodeList.size() - 1;
+    if (row < 0 || row >= _footerNodeList.size()) return NNavigationType::TargetNodeIndexError;
+    const int sourceRow = node->getModelIndex().row();
+    if (sourceRow == row) return NNavigationType::Success;
+    const QString movedKey = key;
+    if (!beginMoveRows({}, sourceRow, sourceRow, {}, row > sourceRow ? row + 1 : row))
+        return NNavigationType::TargetNodeInvalid;
+    _footerNodeList.move(sourceRow, row);
+    endMoveRows();
+    if (getNavigationNode(movedKey)) emit nodeMoved(movedKey);
+    return NNavigationType::Success;
+}
+
+bool NNavigationFooterModel::moveRows(const QModelIndex& sourceParent, int sourceRow, int count,
+                                     const QModelIndex& destinationParent, int destinationChild) {
+    if (sourceParent.isValid() || destinationParent.isValid() || count != 1
+        || sourceRow < 0 || sourceRow >= _footerNodeList.size()
+        || destinationChild < 0 || destinationChild > _footerNodeList.size()
+        || destinationChild == sourceRow || destinationChild == sourceRow + 1) return false;
+    return moveNavigationNode(_footerNodeList.at(sourceRow)->getNodeKey(),
+                              destinationChild - (destinationChild > sourceRow ? 1 : 0)) == NNavigationType::Success;
+}

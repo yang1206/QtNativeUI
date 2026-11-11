@@ -22,9 +22,13 @@ class NNavigationModel : public QAbstractItemModel {
     [[nodiscard]] int         columnCount(const QModelIndex& parent = QModelIndex()) const override;
     [[nodiscard]] QVariant    data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     Qt::ItemFlags flags(const QModelIndex& index) const override;
+    bool moveRows(const QModelIndex& sourceParent, int sourceRow, int count,
+                  const QModelIndex& destinationParent, int destinationChild) override;
+    NNavigationType::NodeOperateReturnType moveNavigationNode(const QString& key, const QString& parentKey, int index);
 
   signals:
     void nodeChanged(const QString& key);
+    void nodeMoved(const QString& key);
 
   public:
 

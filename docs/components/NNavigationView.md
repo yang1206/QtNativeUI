@@ -46,6 +46,27 @@ navView->addPageNode("计算器", new CalculatorPage(), toolsKey, NRegularIconTy
 navView->addPageNode("日历", new CalendarPage(), toolsKey, NRegularIconType::Calendar24Regular);
 ```
 
+### 调整顺序与所属分组
+
+```cpp
+const QString pageKey = documentsPage->property("NPageKey").toString();
+
+navView->moveNavigationNode(pageKey, 0);                   // 移到同级第一项
+navView->moveNavigationNode(pageKey, -1);                  // 移到同级末尾
+navView->moveNavigationNode(pageKey, archiveGroupKey, 0);  // 移入归档分组，放在第一项
+navView->moveNavigationNode(pageKey, QString());           // 移到导航根级末尾
+navView->moveNavigationNode(groupKey, archiveGroupKey);    // 移动整组及其所有子项
+
+const int index = navView->getNodeIndex(pageKey);
+const QString parentKey = navView->getNodeParentKey(pageKey);
+```
+
+位置从 `0` 开始，表示移动完成后的同级位置；`-1` 表示末尾。隐藏节点也计入位置。页脚使用两个参数的重载调整内部顺序，不能与主导航互移。
+
+移动保留节点键、页面实例、徽章、节点自身的启用和显示设置，以及分组展开状态。子项继承目标分组的启用和显示状态；移动当前页面不会切换页面、改变内容栈索引或追加历史。目标分组保持原有展开状态，当前页移入折叠分组时，选中标记显示在可见的祖先分组上。
+
+成功移动发出一次 `navigationNodeMoved`，不发出添加、移除或页面选中变化信号。移动到原位置返回 `Success`，不发出移动信号。结构变化会关闭已打开的紧凑菜单，再次展开时显示新结构。
+
 ### 页面路由系统
 
 ```cpp
@@ -247,9 +268,26 @@ navView->setPageTransitionDuration(300);
 | `addPageNode(QString title, QWidget* page, NRegularIconType::Icon icon)` | 添加页面节点 | 标题、页面、图标 |
 | `addFooterNode(QString title, QWidget* page, QString& key, int keyPoints, NRegularIconType::Icon icon)` | 添加页脚节点 | 标题、页面、键值、徽章、图标 |
 | `removeNavigationNode(QString nodeKey)` | 移除导航节点 | 节点键值 |
+| `moveNavigationNode(QString nodeKey, int index)` | 调整同级顺序，返回 `NodeOperateReturnType` | 节点键值、最终位置（`-1` 为末尾） |
+| `moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index = -1)` | 移入分组或导航根级，返回 `NodeOperateReturnType` | 节点键值、目标分组键（空字符串为根级）、最终位置 |
+| `getNodeIndex(const QString& nodeKey)` | 获取同级位置，无效键返回 `-1` | 节点键值 |
+| `getNodeParentKey(const QString& nodeKey)` | 获取父分组键；根级、页脚和无效键返回空字符串 | 节点键值 |
 | `expandNavigationNode(QString expanderKey)` | 展开节点 | 展开器键值 |
 | `collpaseNavigationNode(QString expanderKey)` | 折叠节点 | 展开器键值 |
 | `getNavigationNodeIsExpanded(QString expanderKey)` | 获取节点展开状态 | 展开器键值 |
+
+以上移动和查询方法也适用于独立的 `NNavigationBar`。移动失败时不改变结构。
+
+| 移动返回值 | 含义 |
+|------------|------|
+| `Success` | 移动成功，或已处于指定位置 |
+| `TargetNodeInvalid` | 源节点或目标分组键无效 |
+| `TargetNodeTypeError` | 目标不是分组，或尝试在页脚与主导航之间移动 |
+| `TargetNodeIndexError` | 位置小于 `-1` 或超出可插入范围 |
+| `TargetNodeCycleError` | 将分组移入自身或其后代 |
+| `TargetNodeDepthLimit` | 移动后任一节点超过 10 层深度 |
+
+同级排序的非负位置范围为 `0` 到同级数量减一；移入另一分组时为 `0` 到目标分组原有子项数量（含末尾位置）。
 
 ### 徽章管理
 
@@ -315,6 +353,7 @@ navView->setPageTransitionDuration(300);
 | `navigationNodeClicked(NNavigationType::NavigationNodeType, QString)` | 页面节点选中变化，或无页面页脚动作被执行；程序导航也可触发 | 节点类型、键值 |
 | `navigationNodeAdded(NNavigationType::NavigationNodeType, QString, QWidget*)` | 导航节点被添加 | 节点类型、键值、页面 |
 | `navigationNodeRemoved(NNavigationType::NavigationNodeType, QString)` | 导航节点被移除 | 节点类型、键值 |
+| `navigationNodeMoved(NNavigationType::NavigationNodeType, QString, QString, int)` | 节点的顺序或父分组改变 | 节点类型、键值、新父分组键、最终位置 |
 | `displayModeChanged(NNavigationType::NavigationDisplayMode)` | 显示模式改变 | 新的显示模式 |
 | `currentChanged(int)` | 当前页面改变 | 新的页面索引 |
 | `routeChanged(const QString&, const QVariantMap&)` | 路由改变 | 页面键值、参数 |

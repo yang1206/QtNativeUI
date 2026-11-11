@@ -129,6 +129,12 @@ class TestNNavigation : public QObject {
     void groupAnimationFramesDoNotOverlap();
     void groupAnimationInvalidation_data();
     void groupAnimationInvalidation();
+    void moveRowsPreservesPagesAndIndexes();
+    void moveNodeValidatesTargets();
+    void moveSubtreePreservesStateAndOwnership();
+    void moveFooterPreservesSelectionAndVisibility();
+    void moveNodeRefreshesCompactMenu();
+    void moveExpandedGroupAcrossCompactMode();
     void standaloneStackDestructionWhileAnimating();
     void invocationIsDistinctFromSelection();
     void nodeTitleUpdatesPresentation();
@@ -175,6 +181,249 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::moveRowsPreservesPagesAndIndexes() {
+    NNavigationView view;
+    configure(view);
+    auto* first = new GuardedPage;
+    auto* second = new GuardedPage;
+    auto* third = new GuardedPage;
+    view.addPageNode("First", first, icon);
+    view.addPageNode("Second", second, icon);
+    view.addPageNode("Third", third, icon);
+    view.navigateTo(key(second));
+    auto* tree = view.findChild<QTreeView*>();
+    auto* model = tree->model();
+    QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    const QPersistentModelIndex moved(model->index(1, 0)), sibling(model->index(2, 0));
+    QSignalSpy reset(model, &QAbstractItemModel::modelReset);
+    QSignalSpy routes(&view, &NNavigationView::routeChanged);
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    const int history = view.historyCount(), enters = second->enters, leaves = second->leaves;
+    QVERIFY(model->moveRow({}, 1, {}, 3));
+    QCOMPARE(moved.row(), 2);
+    QCOMPARE(moved.data().toString(), QString("Second"));
+    QCOMPARE(sibling.row(), 1);
+    QCOMPARE(view.currentWidget(), second);
+    QCOMPARE(view.currentIndex(), 1);
+    QCOMPARE(view.historyCount(), history);
+    QCOMPARE(second->enters, enters);
+    QCOMPARE(second->leaves, leaves);
+    QCOMPARE(reset.size(), 0);
+    QCOMPARE(routes.size(), 0);
+    QCOMPARE(selected.size(), 0);
+    QVERIFY(model->moveRow({}, 2, {}, 0));
+    QCOMPARE(moved.row(), 0);
+    view.navigateBack();
+    QCOMPARE(view.currentWidget(), first);
+}
+
+void TestNNavigation::moveNodeValidatesTargets() {
+    NNavigationView view;
+    configure(view);
+    auto* page = new QWidget;
+    view.addPageNode("Page", page, icon);
+    QString group, nested, footer;
+    view.addExpanderNode("Group", group, icon);
+    view.addExpanderNode("Nested", nested, group, icon);
+    view.addFooterNode("Footer", footer, 0, icon);
+    QSignalSpy moved(&view, &NNavigationView::navigationNodeMoved);
+    QSignalSpy added(&view, &NNavigationView::navigationNodeAdded);
+    QSignalSpy removed(&view, &NNavigationView::navigationNodeRemoved);
+    QCOMPARE(view.moveNavigationNode("missing", 0), NNavigationType::TargetNodeInvalid);
+    QCOMPARE(view.moveNavigationNode(key(page), "missing", 0), NNavigationType::TargetNodeInvalid);
+    QCOMPARE(view.moveNavigationNode(group, key(page)), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(view.moveNavigationNode(group, footer), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(view.moveNavigationNode(footer, group), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(view.moveNavigationNode(group, group), NNavigationType::TargetNodeCycleError);
+    QCOMPARE(view.moveNavigationNode(group, nested), NNavigationType::TargetNodeCycleError);
+    QCOMPARE(view.moveNavigationNode(key(page), -2), NNavigationType::TargetNodeIndexError);
+    QCOMPARE(view.moveNavigationNode(key(page), 2), NNavigationType::TargetNodeIndexError);
+    QCOMPARE(view.moveNavigationNode(key(page), nested, 1), NNavigationType::TargetNodeIndexError);
+    QCOMPARE(view.moveNavigationNode(key(page), 0), NNavigationType::Success);
+    QCOMPARE(moved.size(), 0);
+    QCOMPARE(view.moveNavigationNode(key(page), -1), NNavigationType::Success);
+    QCOMPARE(view.getNodeIndex(key(page)), 1);
+    QVERIFY(view.getNodeParentKey(key(page)).isEmpty());
+    QCOMPARE(moved.size(), 1);
+    QCOMPARE(moved.last().at(1).toString(), key(page));
+    QCOMPARE(moved.last().at(3).toInt(), 1);
+    QCOMPARE(view.moveNavigationNode(key(page), nested), NNavigationType::Success);
+    QCOMPARE(view.getNodeIndex(key(page)), 0);
+    QCOMPARE(view.getNodeParentKey(key(page)), nested);
+    QCOMPARE(moved.last().at(2).toString(), nested);
+    QCOMPARE(added.size(), 0);
+    QCOMPARE(removed.size(), 0);
+    QCOMPARE(view.getNodeIndex("missing"), -1);
+    QVERIFY(view.getNodeParentKey("missing").isEmpty());
+
+    QString deep;
+    view.addExpanderNode("Deep", deep, icon);
+    for (int depth = 2; depth <= 9; ++depth) {
+        QString next;
+        QCOMPARE(view.addExpanderNode(QString::number(depth), next, deep, icon), NNavigationType::Success);
+        deep = next;
+    }
+    const int before = moved.size();
+    QCOMPARE(view.moveNavigationNode(group, deep), NNavigationType::TargetNodeDepthLimit);
+    QCOMPARE(moved.size(), before);
+    QVERIFY(view.getNodeParentKey(group).isEmpty());
+    QCOMPARE(view.moveNavigationNode(key(page), deep), NNavigationType::Success);
+    QCOMPARE(view.getNodeParentKey(key(page)), deep);
+}
+
+void TestNNavigation::moveSubtreePreservesStateAndOwnership() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString source, nested, target;
+    view.addExpanderNode("Source", source, icon);
+    view.addExpanderNode("Nested", nested, source, icon);
+    auto* page = new GuardedPage;
+    auto* hidden = new QWidget;
+    view.addPageNode("Find child", page, nested, icon);
+    view.addPageNode("Hidden", hidden, nested, icon);
+    view.addExpanderNode("Target", target, icon);
+    view.setNodeVisible(key(hidden), false);
+    view.setNodeEnabled(target, false);
+    view.show();
+    view.navigateTo(key(page));
+    QTest::qWait(650);
+    auto* tree = view.findChild<QTreeView*>();
+    auto* model = tree->model();
+    QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    const QPersistentModelIndex groupIndex(model->index(0, 0, model->index(1, 0)));
+    const QPersistentModelIndex childIndex(model->index(0, 0, groupIndex));
+    const QPersistentModelIndex hiddenIndex(model->index(1, 0, groupIndex));
+    const QPersistentModelIndex targetIndex(model->index(2, 0));
+    const int history = view.historyCount(), enters = page->enters, leaves = page->leaves;
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    QSignalSpy routes(&view, &NNavigationView::routeChanged);
+    auto* search = view.findChild<NAutoSuggestBox*>();
+    auto* results = view.findChild<QWidget*>("NAutoSuggestPopup")->findChild<QListView*>();
+    search->setFocus();
+    search->setText("Find");
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+    QCOMPARE(view.moveNavigationNode(nested, target), NNavigationType::Success);
+    QCOMPARE(groupIndex.parent(), QModelIndex(targetIndex));
+    QCOMPARE(childIndex.parent(), QModelIndex(groupIndex));
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(view.historyCount(), history);
+    QCOMPARE(page->enters, enters);
+    QCOMPARE(page->leaves, leaves);
+    QCOMPARE(selected.size(), 0);
+    QCOMPARE(routes.size(), 0);
+    QVERIFY(tree->isExpanded(groupIndex));
+    QVERIFY(!tree->isExpanded(targetIndex));
+    QCOMPARE(tree->currentIndex(), QModelIndex(targetIndex));
+    QVERIFY(!(model->flags(childIndex) & Qt::ItemIsEnabled));
+    QVERIFY(view.isNodeEnabled(key(page)));
+    QVERIFY(tree->isRowHidden(hiddenIndex.row(), hiddenIndex.parent()));
+    QTRY_COMPARE(results->model()->rowCount(), 0);
+    view.setNodeEnabled(target, true);
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+    view.removeNavigationNode(source);
+    QVERIFY(groupIndex.isValid());
+    QVERIFY(childIndex.isValid());
+    QCOMPARE(view.currentWidget(), page);
+    QVERIFY(view.router()->containsPage(key(page)));
+    view.expandNavigationNode(target);
+    QTest::qWait(350);
+    QVERIFY(!tree->visualRect(childIndex).isEmpty());
+    QCOMPARE(tree->currentIndex(), QModelIndex(childIndex));
+    // Moving back to the root keeps descendants and their local visibility.
+    view.setNodeVisible(target, false);
+    search->setFocus();
+    QTRY_COMPARE(results->model()->rowCount(), 0);
+    QCOMPARE(view.moveNavigationNode(nested, QString(), 0), NNavigationType::Success);
+    QCOMPARE(groupIndex.row(), 0);
+    QVERIFY(!groupIndex.parent().isValid());
+    QVERIFY(!view.isNodeVisible(key(hidden)));
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+}
+
+void TestNNavigation::moveFooterPreservesSelectionAndVisibility() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString selected, hidden, action;
+    auto* page = new GuardedPage;
+    view.addFooterNode("Settings", page, selected, 0, icon);
+    view.addFooterNode("Hidden", hidden, 0, icon);
+    view.addFooterNode("Help", action, 0, icon);
+    view.setNodeVisible(hidden, false);
+    view.navigateTo(selected);
+    auto* footer = view.findChild<QListView*>("navigationFooterView");
+    QAbstractItemModelTester tester(footer->model(), QAbstractItemModelTester::FailureReportingMode::QtTest);
+    const QPersistentModelIndex index(footer->model()->index(0, 0));
+    const int history = view.historyCount();
+    QSignalSpy moved(&view, &NNavigationView::navigationNodeMoved);
+    QCOMPARE(view.moveNavigationNode(hidden, 0), NNavigationType::Success);
+    QCOMPARE(view.moveNavigationNode(selected, -1), NNavigationType::Success);
+    QCOMPARE(index.row(), 2);
+    QCOMPARE(footer->currentIndex(), QModelIndex(index));
+    QVERIFY(footer->isRowHidden(0));
+    QVERIFY(!footer->isRowHidden(1));
+    QVERIFY(!footer->isRowHidden(2));
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(view.historyCount(), history);
+    QCOMPARE(moved.size(), 2);
+    QCOMPARE(moved.last().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::FooterNode);
+    QVERIFY(view.getNodeParentKey(selected).isEmpty());
+    QCOMPARE(view.moveNavigationNode(selected, QString()), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(view.moveNavigationNode(selected, 3), NNavigationType::TargetNodeIndexError);
+}
+
+void TestNNavigation::moveNodeRefreshesCompactMenu() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString first, second;
+    view.addExpanderNode("First", first, icon);
+    view.addExpanderNode("Second", second, icon);
+    auto* page = new QWidget;
+    view.addPageNode("Moved", page, first, icon);
+    view.addPageNode("Existing", new QWidget, second, icon);
+    view.setDisplayMode(NNavigationType::Compact);
+    view.show();
+    QTest::qWait(350);
+    auto* tree = view.findChild<QTreeView*>();
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(tree->model()->index(1, 0)).center());
+    QPointer<NMenu> menu = view.findChild<NMenu*>();
+    QVERIFY(menu && menu->isVisible());
+    QCOMPARE(view.moveNavigationNode(key(page), second, 0), NNavigationType::Success);
+    QTRY_VERIFY(menu.isNull());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(tree->model()->index(2, 0)).center());
+    menu = view.findChild<NMenu*>();
+    QVERIFY(menu && menu->isVisible());
+    QCOMPARE(menu->actions().size(), 2);
+    QCOMPARE(menu->actions().first()->text(), QString("Moved"));
+    menu->actions().first()->trigger();
+    QCOMPARE(view.currentWidget(), page);
+    menu->close();
+}
+
+void TestNNavigation::moveExpandedGroupAcrossCompactMode() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString group, nested;
+    view.addExpanderNode("Group", group, icon);
+    view.addExpanderNode("Nested", nested, group, icon);
+    auto* page = new QWidget;
+    view.addPageNode("Child", page, nested, icon);
+    view.navigateTo(key(page));
+    QVERIFY(view.getNavigationNodeIsExpanded(nested));
+    view.setDisplayMode(NNavigationType::Compact);
+    const int history = view.historyCount();
+    QCOMPARE(view.moveNavigationNode(nested, QString()), NNavigationType::Success);
+    QVERIFY(!view.getNavigationNodeIsExpanded(nested));
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(view.historyCount(), history);
+    view.setDisplayMode(NNavigationType::Maximal);
+    QVERIFY(view.getNavigationNodeIsExpanded(nested));
+    QCOMPARE(view.currentWidget(), page);
 }
 
 void TestNNavigation::nodeTitleUpdatesPresentation() {
@@ -599,7 +848,7 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
 
 void TestNNavigation::groupAnimationInvalidation_data() {
     QTest::addColumn<QString>("operation");
-    for (const auto* operation : {"resize", "hide", "remove", "rename", "scroll", "compact"})
+    for (const auto* operation : {"resize", "hide", "remove", "rename", "scroll", "compact", "move"})
         QTest::newRow(operation) << QString::fromLatin1(operation);
 }
 
@@ -625,6 +874,7 @@ void TestNNavigation::groupAnimationInvalidation() {
     else if (operation == "remove") view.removeNavigationNode(key(child));
     else if (operation == "rename") view.setNodeTitle(key(child), "Renamed child");
     else if (operation == "scroll") tree->verticalScrollBar()->setValue(40);
+    else if (operation == "move") QCOMPARE(view.moveNavigationNode(key(child), QString()), NNavigationType::Success);
     else {
         view.setDisplayMode(NNavigationType::Compact);
         QTest::qWait(400); // The pane width has its own transition.

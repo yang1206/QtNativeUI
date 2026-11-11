@@ -81,6 +81,10 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     void expandNavigationNode(QString expanderKey);
     void collpaseNavigationNode(QString expanderKey);
     void removeNavigationNode(QString nodeKey);
+    NNavigationType::NodeOperateReturnType moveNavigationNode(QString nodeKey, int index);
+    NNavigationType::NodeOperateReturnType moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index = -1);
+    int getNodeIndex(const QString& nodeKey) const;
+    QString getNodeParentKey(const QString& nodeKey) const;
 
     void setNodeKeyPoints(QString nodeKey, int keyPoints);
     int  getNodeKeyPoints(QString nodeKey) const;
@@ -130,6 +134,7 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     void navigationNodeClicked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void navigationNodeAdded(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QWidget* page);
     void navigationNodeRemoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
+    void navigationNodeMoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QString parentKey, int index);
     void displayModeChanged(NNavigationType::NavigationDisplayMode displayMode);
     void currentChanged(int index);
     void routeChanged(const QString& pageKey, const QVariantMap& params);

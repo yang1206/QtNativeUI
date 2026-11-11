@@ -30,9 +30,13 @@ class NNavigationFooterModel : public QAbstractListModel {
     NNavigationNode* getNavigationNode(QString footerKey);
     void             removeNavigationNode(QString footerKey);
     Qt::ItemFlags flags(const QModelIndex& index) const override;
+    bool moveRows(const QModelIndex& sourceParent, int sourceRow, int count,
+                  const QModelIndex& destinationParent, int destinationChild) override;
+    NNavigationType::NodeOperateReturnType moveNavigationNode(const QString& key, int index);
 
   signals:
     void nodeChanged(const QString& key);
+    void nodeMoved(const QString& key);
 
   protected:
     int      rowCount(const QModelIndex& parent = QModelIndex()) const override;

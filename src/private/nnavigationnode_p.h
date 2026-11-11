@@ -45,6 +45,7 @@ class NNavigationNode : public QObject {
     bool getIsHasPageChild() const;
 
     void appendChildNode(NNavigationNode* childNode);
+    void insertChildNode(int index, NNavigationNode* childNode);
     void removeChildNode(NNavigationNode* childNode);
 
     bool getIsChildHasKeyPoints() const;

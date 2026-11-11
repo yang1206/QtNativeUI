@@ -13,6 +13,7 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
     d->setupUI();
     connect(d->_navigationBar, &NNavigationBar::itemInvoked, this, &NNavigationView::itemInvoked);
     connect(d->_navigationBar, &NNavigationBar::selectionChanged, this, &NNavigationView::selectionChanged);
+    connect(d->_navigationBar, &NNavigationBar::navigationNodeMoved, this, &NNavigationView::navigationNodeMoved);
 
     setMinimumWidth(300);
     setMinimumHeight(200);
@@ -37,6 +38,22 @@ QWidget* NNavigationView::headerWidget() const {
 
 bool NNavigationView::setNodeTitle(const QString& key, const QString& title) {
     return d_ptr->_navigationBar->setNodeTitle(key, title);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::moveNavigationNode(QString nodeKey, int index) {
+    return d_ptr->_navigationBar->moveNavigationNode(nodeKey, index);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index) {
+    return d_ptr->_navigationBar->moveNavigationNode(nodeKey, targetExpanderKey, index);
+}
+
+int NNavigationView::getNodeIndex(const QString& nodeKey) const {
+    return d_ptr->_navigationBar->getNodeIndex(nodeKey);
+}
+
+QString NNavigationView::getNodeParentKey(const QString& nodeKey) const {
+    return d_ptr->_navigationBar->getNodeParentKey(nodeKey);
 }
 
 QString NNavigationView::getNodeTitle(const QString& key) const {

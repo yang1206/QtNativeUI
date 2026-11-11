@@ -180,6 +180,8 @@ enum NodeOperateReturnType {
     TargetNodeTypeError,  // 目标节点类型错误
     TargetNodeDepthLimit, // 目标节点深度超限
     FooterUpperLimit,
+    TargetNodeIndexError, // 目标位置无效
+    TargetNodeCycleError, // 移动将形成循环层级
 };
 Q_ENUM_CREATE(NodeOperateReturnType)
 

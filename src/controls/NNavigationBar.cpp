@@ -158,6 +158,25 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     connect(d->_searchButton, &NToolButton::clicked, this, [d] { d->_showSearchAndFocus(); });
     connect(d->_navigationModel, &NNavigationModel::nodeChanged, d, &NNavigationBarPrivate::_refreshNode);
     connect(d->_footerModel, &NNavigationFooterModel::nodeChanged, d, &NNavigationBarPrivate::_refreshNode);
+    auto nodeMoved = [this, d](const QString& key) {
+        auto* node = d->_findNode(key);
+        if (!node) return;
+        if (d->_currentDisplayMode != NNavigationType::Maximal && node->getIsExpanderNode()
+            && node->getParentNode()->getIsRootNode() && d->_navigationView->isExpanded(node->getModelIndex())) {
+            if (!d->_lastExpandedNodeKeys.contains(key)) d->_lastExpandedNodeKeys.append(key);
+            node->setIsExpanded(false);
+            d->_navigationView->collapse(node->getModelIndex());
+        }
+        if (d->_compactMenu) d->_compactMenu->close();
+        d->_refreshNode(key);
+        node = d->_findNode(key);
+        if (!node) return;
+        const auto type = node->getIsFooterNode() ? NNavigationType::FooterNode
+            : (node->getIsExpanderNode() ? NNavigationType::ExpanderNode : NNavigationType::PageNode);
+        emit navigationNodeMoved(type, key, getNodeParentKey(key), getNodeIndex(key));
+    };
+    connect(d->_navigationModel, &NNavigationModel::nodeMoved, this, nodeMoved);
+    connect(d->_footerModel, &NNavigationFooterModel::nodeMoved, this, nodeMoved);
 
     // 布局设置
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
@@ -547,6 +566,28 @@ void NNavigationBar::setNodeKeyPoints(QString nodeKey, int keyPoints) {
     } else {
         d->_navigationView->viewport()->update();
     }
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::moveNavigationNode(QString nodeKey, int index) {
+    if (d_ptr->_footerModel->getNavigationNode(nodeKey)) return d_ptr->_footerModel->moveNavigationNode(nodeKey, index);
+    return d_ptr->_navigationModel->moveNavigationNode(nodeKey, getNodeParentKey(nodeKey), index);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index) {
+    if (d_ptr->_footerModel->getNavigationNode(nodeKey)) return NNavigationType::TargetNodeTypeError;
+    if (d_ptr->_footerModel->getNavigationNode(targetExpanderKey)) return NNavigationType::TargetNodeTypeError;
+    return d_ptr->_navigationModel->moveNavigationNode(nodeKey, targetExpanderKey, index);
+}
+
+int NNavigationBar::getNodeIndex(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    return node ? node->getModelIndex().row() : -1;
+}
+
+QString NNavigationBar::getNodeParentKey(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    auto* parent = node ? node->getParentNode() : nullptr;
+    return parent && !parent->getIsRootNode() ? parent->getNodeKey() : QString();
 }
 
 int NNavigationBar::getNodeKeyPoints(QString nodeKey) const {

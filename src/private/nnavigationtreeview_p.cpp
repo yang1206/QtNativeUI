@@ -104,6 +104,7 @@ void NNavigationTreeView::setModel(QAbstractItemModel* model) {
     _animationModelConnections = {
         connect(model, &QAbstractItemModel::dataChanged, this, invalidate),
         connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, this, invalidate),
+        connect(model, &QAbstractItemModel::rowsAboutToBeMoved, this, invalidate),
         connect(model, &QAbstractItemModel::rowsAboutToBeInserted, this, invalidate),
         connect(model, &QAbstractItemModel::layoutAboutToBeChanged, this, invalidate),
         connect(model, &QAbstractItemModel::modelAboutToBeReset, this, invalidate),
