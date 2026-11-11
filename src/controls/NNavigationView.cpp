@@ -26,6 +26,35 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
 
 NNavigationView::~NNavigationView() {}
 
+void NNavigationView::setExpandedPaneWidth(int width) {
+    d_ptr->_navigationBar->setExpandedPaneWidth(width);
+    d_ptr->updateLayout();
+}
+int NNavigationView::expandedPaneWidth() const { return d_ptr->_navigationBar->expandedPaneWidth(); }
+void NNavigationView::setCompactPaneWidth(int width) {
+    d_ptr->_navigationBar->setCompactPaneWidth(width);
+    d_ptr->updateLayout();
+}
+int NNavigationView::compactPaneWidth() const { return d_ptr->_navigationBar->compactPaneWidth(); }
+void NNavigationView::setCompactModeThresholdWidth(int width) {
+    Q_D(NNavigationView);
+    width = qMax(0, width);
+    if (d->_compactModeThresholdWidth == width) return;
+    d->_compactModeThresholdWidth = width;
+    d->_expandedModeThresholdWidth = qMax(d->_expandedModeThresholdWidth, width);
+    d->handleNavigationDisplayMode();
+}
+int NNavigationView::compactModeThresholdWidth() const { return d_ptr->_compactModeThresholdWidth; }
+void NNavigationView::setExpandedModeThresholdWidth(int width) {
+    Q_D(NNavigationView);
+    width = qMax(0, width);
+    if (d->_expandedModeThresholdWidth == width) return;
+    d->_expandedModeThresholdWidth = width;
+    d->_compactModeThresholdWidth = qMin(d->_compactModeThresholdWidth, width);
+    d->handleNavigationDisplayMode();
+}
+int NNavigationView::expandedModeThresholdWidth() const { return d_ptr->_expandedModeThresholdWidth; }
+
 void NNavigationView::setBackButtonVisible(bool visible) { d_ptr->_navigationBar->setBackButtonVisible(visible); }
 bool NNavigationView::isBackButtonVisible() const { return d_ptr->_navigationBar->isBackButtonVisible(); }
 

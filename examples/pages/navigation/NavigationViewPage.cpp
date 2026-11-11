@@ -76,7 +76,39 @@ void showPaneDemo(QWidget* parent) {
     controls->addWidget(mode, 0, 1);
     controls->addWidget(backVisible, 0, 2);
     controls->addWidget(clear, 0, 3);
+    auto makeSizeInput = [window](const QString& name, int minimum, int maximum, int value) {
+        auto* input = new NSpinBox(window);
+        input->setObjectName(name);
+        input->setRange(minimum, maximum);
+        input->setValue(value);
+        return input;
+    };
+    auto* expandedWidth = makeSizeInput("paneDemoExpandedWidth", 160, 600, nav->expandedPaneWidth());
+    auto* compactWidth = makeSizeInput("paneDemoCompactWidth", 47, 600, nav->compactPaneWidth());
+    auto* compactThreshold = makeSizeInput("paneDemoCompactThreshold", 0, 1600, nav->compactModeThresholdWidth());
+    auto* expandedThreshold = makeSizeInput("paneDemoExpandedThreshold", 0, 1600, nav->expandedModeThresholdWidth());
+    expandedWidth->setAccessibleName("展开面板宽度");
+    compactWidth->setAccessibleName("紧凑面板宽度");
+    compactThreshold->setAccessibleName("进入紧凑模式的宽度阈值");
+    expandedThreshold->setAccessibleName("进入完整模式的宽度阈值");
+    controls->addWidget(new NLabel("展开宽度", window), 1, 0);
+    controls->addWidget(expandedWidth, 1, 1);
+    controls->addWidget(new NLabel("紧凑宽度", window), 1, 2);
+    controls->addWidget(compactWidth, 1, 3);
+    controls->addWidget(new NLabel("紧凑阈值", window), 2, 0);
+    controls->addWidget(compactThreshold, 2, 1);
+    controls->addWidget(new NLabel("完整阈值", window), 2, 2);
+    controls->addWidget(expandedThreshold, 2, 3);
+    auto* apply = new NPushButton("应用配置", window);
+    apply->setObjectName("paneDemoApply");
+    auto* reset = new NPushButton("恢复默认", window);
+    reset->setObjectName("paneDemoReset");
+    controls->addWidget(apply, 3, 1);
+    controls->addWidget(reset, 3, 3);
     layout->addLayout(controls);
+    auto* hint = new NLabel("Auto 模式按导航视图宽度切换：小于紧凑阈值为最小模式，达到完整阈值为完整模式，其余为紧凑模式。拖动窗口边缘可观察变化。", NLabelType::Caption, window);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
     auto* status = new NLabel(window);
     status->setObjectName("paneDemoStatus");
     status->setWordWrap(true);
@@ -98,6 +130,25 @@ void showPaneDemo(QWidget* parent) {
     QObject::connect(nav, &NNavigationView::navigationStateChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::displayModeChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::paneOpenChanged, window, updateStatus);
+    auto applySizes = [=] {
+        nav->setExpandedPaneWidth(expandedWidth->value());
+        nav->setCompactPaneWidth(compactWidth->value());
+        nav->setExpandedModeThresholdWidth(expandedThreshold->value());
+        nav->setCompactModeThresholdWidth(compactThreshold->value());
+        expandedWidth->setValue(nav->expandedPaneWidth());
+        compactWidth->setValue(nav->compactPaneWidth());
+        compactThreshold->setValue(nav->compactModeThresholdWidth());
+        expandedThreshold->setValue(nav->expandedModeThresholdWidth());
+        updateStatus();
+    };
+    QObject::connect(apply, &NPushButton::clicked, window, applySizes);
+    QObject::connect(reset, &NPushButton::clicked, window, [=] {
+        expandedWidth->setValue(300);
+        compactWidth->setValue(47);
+        compactThreshold->setValue(550);
+        expandedThreshold->setValue(850);
+        applySizes();
+    });
     updateStatus();
     updateTheme();
     window->show();
@@ -641,7 +692,7 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
     addSection("基本示例", basicLayout);
 
     auto* paneLayout = new QVBoxLayout;
-    auto* paneDescription = new NLabel("体验内置返回按钮、历史状态与 Alt+Left 快捷键，并切换显示模式或调整窗口大小观察面板。", NLabelType::Body, this);
+    auto* paneDescription = new NLabel("体验内置返回按钮与 Alt+Left，配置展开 / 紧凑宽度和自适应阈值，调整窗口大小观察面板、分组与徽章。", NLabelType::Body, this);
     paneDescription->setWordWrap(true);
     paneLayout->addWidget(paneDescription);
     auto* paneButton = new NPushButton("面板与返回演示", this);

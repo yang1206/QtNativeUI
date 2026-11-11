@@ -45,7 +45,7 @@ NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
     setSelectionMode(QAbstractItemView::NoSelection);
     connect(this, &QTreeView::clicked, this, [this](const QModelIndex& index) {
         auto* node = static_cast<NNavigationNode*>(index.internalPointer());
-        if (node->getIsExpanderNode() && node->hasPage() && node->getIsHasChild() && (_arrowClick || width() <= 60)) {
+        if (node->getIsExpanderNode() && node->hasPage() && node->getIsHasChild() && (_arrowClick || _compactMode)) {
             const QPersistentModelIndex current(index);
             QPointer<NNavigationTreeView> self(this);
             emit expansionRequested(index, !isExpanded(index));
@@ -103,6 +103,19 @@ NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
 NNavigationTreeView::~NNavigationTreeView() {
     _groupAnimation->stop();
     for (const auto& connection : _animationModelConnections) disconnect(connection);
+}
+
+void NNavigationTreeView::setCompactMode(bool compact) {
+    if (_compactMode == compact) return;
+    finishGroupAnimation();
+    _compactMode = compact;
+    if (_compactToolTip) _compactToolTip->hide();
+    viewport()->update();
+}
+
+void NNavigationTreeView::setPaneExpansionProgress(qreal progress, int compactIconAreaWidth) {
+    _navigationStyle->setPaneExpansionProgress(progress, compactIconAreaWidth);
+    viewport()->update();
 }
 
 void NNavigationTreeView::setModel(QAbstractItemModel* model) {
@@ -286,7 +299,7 @@ void NNavigationTreeView::onCustomContextMenuRequested(const QPoint& pos) {
 }
 
 void NNavigationTreeView::mouseMoveEvent(QMouseEvent* event) {
-    if (width() <= 60) {
+    if (_compactMode) {
         QModelIndex posIndex = indexAt(event->pos());
         if (!posIndex.isValid()) {
             compactToolTip()->hide();
@@ -337,7 +350,7 @@ void NNavigationTreeView::keyPressEvent(QKeyEvent* event) {
     if (node && node->getIsExpanderNode() && node->getIsHasChild()
         && ((event->key() == Qt::Key_Right && !isExpanded(current))
             || (event->key() == Qt::Key_Left && isExpanded(current))
-            || (activate && width() <= 60 && node->hasPage()))) {
+            || (activate && _compactMode && node->hasPage()))) {
         QPointer<NNavigationTreeView> self(this);
         event->accept();
         emit expansionRequested(current, event->key() != Qt::Key_Left);
@@ -361,7 +374,7 @@ bool NNavigationTreeView::eventFilter(QObject* watched, QEvent* event) {
     switch (event->type()) {
         case QEvent::MouseMove:
         case QEvent::HoverMove: {
-            if (width() <= 60) {
+            if (_compactMode) {
                 QModelIndex posIndex = indexAt(viewport()->mapFromGlobal(QCursor::pos()));
                 if (!posIndex.isValid()) {
                     compactToolTip()->hide();

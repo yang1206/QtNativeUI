@@ -44,10 +44,16 @@ class NNavigationStyle : public QProxyStyle {
                            const QWidget*      widget) const override;
 
     void navigationNodeStateChange(QVariantMap data);
+    void setPaneExpansionProgress(qreal progress, int compactIconAreaWidth) {
+        _paneExpansionProgress = progress;
+        _compactIconAreaWidth = compactIconAreaWidth;
+    }
 
   private:
     NThemeType::ThemeMode _themeMode{NThemeType::Light};
     bool                  _isSelectMarkDisplay{true};
+    qreal _paneExpansionProgress{1.0};
+    int _compactIconAreaWidth{42};
     int                   _leftPadding{11};
     int                   _iconAreaWidth{40};
     int                   _textRightSpacing{3};

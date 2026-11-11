@@ -68,7 +68,7 @@ void NNavigationViewPrivate::updateLayout() {
     const auto mode = _isPaneOpen ? NNavigationType::Maximal : (minimal ? NNavigationType::Minimal : NNavigationType::Compact);
     _navigationBar->setDisplayMode(mode, q->isVisible());
     const int reserved = !_isNavigationBarVisible || minimal ? 0
-        : (_effectiveDisplayMode == NNavigationType::Maximal ? _navigationBar->width() : 47);
+        : (_effectiveDisplayMode == NNavigationType::Maximal ? _navigationBar->width() : _navigationBar->compactPaneWidth());
     _paneSpacer->setFixedWidth(reserved);
     _paneSpacer->setVisible(reserved > 0);
     _mainLayout->setContentsMargins(0, _isNavigationBarVisible && minimal ? 48 : 0, 0, 0);
@@ -103,7 +103,8 @@ void NNavigationViewPrivate::handleNavigationDisplayMode() {
     Q_Q(NNavigationView);
     auto mode = _pDisplayMode;
     if (mode == NNavigationType::Auto) {
-        mode = q->width() >= 850 ? NNavigationType::Maximal : (q->width() >= 550 ? NNavigationType::Compact : NNavigationType::Minimal);
+        mode = q->width() >= _expandedModeThresholdWidth ? NNavigationType::Maximal
+            : (q->width() >= _compactModeThresholdWidth ? NNavigationType::Compact : NNavigationType::Minimal);
     }
     if (mode != _effectiveDisplayMode) {
         _effectiveDisplayMode = mode;

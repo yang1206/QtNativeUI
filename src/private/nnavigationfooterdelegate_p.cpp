@@ -164,28 +164,32 @@ void NNavigationFooterDelegate::paint(QPainter*                   painter,
 
     NRegularIconType::Icon regularIcon = node->getIcon();
     NFilledIconType::Icon  filledIcon  = node->getFilledIcon();
+    const int iconAreaWidth = qRound(_iconAreaWidth * _paneExpansionProgress
+        + _compactIconAreaWidth * (1.0 - _paneExpansionProgress));
     if (regularIcon != NRegularIconType::None) {
         QIcon iconObj = nIcon->fromRegular(regularIcon);
-        QRect iconRect(itemRect.x() + (_iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 15) / 2, 17, 17);
+        QRect iconRect(itemRect.x() + (iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 15) / 2, 17, 17);
         iconObj.paint(
             painter, iconRect, Qt::AlignCenter, option.state & QStyle::State_Enabled ? QIcon::Normal : QIcon::Disabled);
     } else if (filledIcon != NFilledIconType::None) {
         QIcon iconObj = nIcon->fromFilled(filledIcon);
-        QRect iconRect(itemRect.x() + (_iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 15) / 2, 17, 17);
+        QRect iconRect(itemRect.x() + (iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 15) / 2, 17, 17);
         iconObj.paint(
             painter, iconRect, Qt::AlignCenter, option.state & QStyle::State_Enabled ? QIcon::Normal : QIcon::Disabled);
     }
 
     int keyPoints = node->getKeyPoints();
+    painter->save();
+    painter->setOpacity(painter->opacity() * _paneExpansionProgress);
     if (keyPoints) {
         painter->save();
         painter->setPen(Qt::NoPen);
 
         painter->setBrush(Qt::white);
-        painter->drawEllipse(QPoint(255, itemRect.y() + itemRect.height() / 2), 10, 10);
+        painter->drawEllipse(QPoint(itemRect.right() - 26, itemRect.y() + itemRect.height() / 2), 10, 10);
 
         painter->setBrush(NThemeColor(NFluentColorKey::SystemFillColorCritical, _themeMode));
-        painter->drawEllipse(QPoint(255, itemRect.y() + itemRect.height() / 2), 9, 9);
+        painter->drawEllipse(QPoint(itemRect.right() - 26, itemRect.y() + itemRect.height() / 2), 9, 9);
 
         painter->setPen(QPen(Qt::white, 2));
         QFont font = painter->font();
@@ -200,26 +204,28 @@ void NNavigationFooterDelegate::paint(QPainter*                   painter,
         }
         painter->setFont(font);
         painter->drawText(
-            keyPoints > 9 ? 248 : 251, itemRect.y() + itemRect.height() / 2 + 4, QString::number(keyPoints));
+            itemRect.right() - (keyPoints > 9 ? 33 : 30), itemRect.y() + itemRect.height() / 2 + 4, QString::number(keyPoints));
         painter->restore();
     }
 
     painter->setPen(enabled && index == _pPressIndex ? NThemeColor(NFluentColorKey::TextFillColorSecondary, _themeMode)
                                           : textColor);
     QRect textRect;
+    const int trailing = keyPoints ? 44 : _textRightSpacing;
     if (regularIcon != NRegularIconType::None || filledIcon != NFilledIconType::None) {
-        textRect = QRect(itemRect.x() + _iconAreaWidth,
+        textRect = QRect(itemRect.x() + iconAreaWidth,
                          itemRect.y(),
-                         itemRect.width() - _textRightSpacing - _indicatorIconAreaWidth - _iconAreaWidth,
+                         qMax(0, itemRect.width() - trailing - iconAreaWidth),
                          itemRect.height());
     } else {
         textRect = QRect(itemRect.x() + _leftPadding,
                          itemRect.y(),
-                         itemRect.width() - _textRightSpacing - _indicatorIconAreaWidth - _leftPadding,
+                         qMax(0, itemRect.width() - trailing - _leftPadding),
                          itemRect.height());
     }
     QString text = painter->fontMetrics().elidedText(node->getNodeTitle(), Qt::ElideRight, textRect.width());
     painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, text);
+    painter->restore();
 
     QColor accentColor = nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light();
 

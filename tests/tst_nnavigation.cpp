@@ -105,6 +105,12 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void configurablePaneWidths();
+    void paneAnimationSeparatesIconsAndText();
+    void adaptiveThresholds();
+    void wideCompactPaneKeepsCompactBehavior();
+    void narrowPanePaintsIndicators_data();
+    void narrowPanePaintsIndicators();
     void backButtonHistoryAndGuards();
     void backButtonPaneModes();
     void backShortcutIsScoped();
@@ -198,6 +204,223 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::configurablePaneWidths() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    view.show();
+    auto* bar = view.findChild<NNavigationBar*>();
+    auto* stack = view.findChild<NStackedWidget*>();
+    QCOMPARE(view.expandedPaneWidth(), 300);
+    QCOMPARE(view.compactPaneWidth(), 47);
+    view.setExpandedPaneWidth(380);
+    view.setCompactPaneWidth(76);
+    QCOMPARE(view.expandedPaneWidth(), 380);
+    QCOMPARE(bar->expandedPaneWidth(), 380);
+    QTRY_COMPARE(bar->width(), 380);
+    QCOMPARE(stack->x(), bar->width());
+    view.setPaneOpen(false);
+    QTest::qWait(70);
+    view.setCompactPaneWidth(92);
+    QTRY_COMPARE(bar->width(), 92);
+    QTest::qWait(320);
+    QCOMPARE(bar->width(), 92);
+    QCOMPARE(stack->x(), 92);
+    view.setExpandedPaneWidth(210);
+    view.setPaneOpen(true);
+    QTRY_COMPARE(bar->width(), 210);
+    QCOMPARE(stack->x(), 210);
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(view.historyCount(), 0);
+    view.setDisplayMode(NNavigationType::Compact);
+    QTest::qWait(320);
+    QCOMPARE(stack->x(), 92);
+    view.setPaneOpen(true);
+    QTest::qWait(320);
+    QCOMPARE(bar->width(), 210);
+    QCOMPARE(stack->x(), 92);
+    view.setCompactPaneWidth(80);
+    QCOMPARE(stack->x(), 80);
+    QVERIFY(view.isPaneOpen());
+    view.setExpandedPaneWidth(-1);
+    QCOMPARE(view.expandedPaneWidth(), 160);
+    view.setCompactPaneWidth(500);
+    QCOMPARE(view.compactPaneWidth(), 160);
+    view.setCompactPaneWidth(0);
+    QCOMPARE(view.compactPaneWidth(), 47);
+    view.setBackButtonVisible(true);
+    view.clearNavigationHistory();
+    view.setNavigationBarVisible(false);
+    view.setPaneOpen(false);
+    view.setPaneOpen(true);
+    view.setNavigationBarVisible(true);
+    QVERIFY(view.findChild<NToolButton*>("navigationBackButton")->isEnabled());
+    NNavigationBar standalone;
+    standalone.setExpandedPaneWidth(360);
+    QCOMPARE(standalone.width(), 360);
+    standalone.setCompactPaneWidth(88);
+    standalone.setDisplayMode(NNavigationType::Compact, false);
+    QCOMPARE(standalone.width(), 88);
+}
+
+void TestNNavigation::paneAnimationSeparatesIconsAndText() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString action, footer;
+    view.addActionNode("MMMMMMMMMMMM", action, icon);
+    view.addFooterNode("MMMMMMMMMMMM", footer, 0, icon);
+    view.setExpandedPaneWidth(380);
+    view.setCompactPaneWidth(100);
+    view.show();
+    QTest::qWait(350);
+    view.setPaneOpen(false);
+    for (auto* animation : view.findChildren<QPropertyAnimation*>()) {
+        if (animation->propertyName() == "pPaneAnimatedWidth" || animation->propertyName() == "pNavigationViewWidth") {
+            animation->pause();
+            animation->setCurrentTime(80);
+        }
+    }
+    QTest::qWait(30);
+    auto differenceBounds = [](const QImage& a, const QImage& b) {
+        QRect bounds;
+        for (int y = 0; y < a.height(); ++y)
+            for (int x = 0; x < a.width(); ++x)
+                if (a.pixel(x, y) != b.pixel(x, y)) bounds |= QRect(x, y, 1, 1);
+        return bounds;
+    };
+    auto* tree = view.findChild<QTreeView*>();
+    auto* foot = view.findChild<QListView*>("navigationFooterView");
+    for (auto* itemView : QList<QAbstractItemView*>{tree, foot}) {
+        const bool isTree = itemView == tree;
+        const QString nodeKey = isTree ? action : footer;
+        const auto index = itemView->model()->index(isTree ? 1 : 0, 0);
+        const QRect rect = itemView->visualRect(index);
+        const QImage full = itemView->viewport()->grab(rect).toImage();
+        view.setNodeTitle(nodeKey, "");
+        const QImage iconOnly = itemView->viewport()->grab(rect).toImage();
+        view.setNodeIcon(nodeKey, NRegularIconType::None);
+        const QImage blank = itemView->viewport()->grab(rect).toImage();
+        const QRect text = differenceBounds(full, iconOnly);
+        const QRect iconRect = differenceBounds(iconOnly, blank);
+        QVERIFY(!text.isEmpty());
+        QVERIFY(!iconRect.isEmpty());
+        QVERIFY2(text.left() > iconRect.right(), qPrintable(QString("Text begins at %1; icon ends at %2")
+            .arg(text.left()).arg(iconRect.right())));
+    }
+}
+
+void TestNNavigation::adaptiveThresholds() {
+    NNavigationView view;
+    view.resize(700, 500);
+    view.show();
+    QTest::qWait(30);
+    QCOMPARE(view.compactModeThresholdWidth(), 550);
+    QCOMPARE(view.expandedModeThresholdWidth(), 850);
+    QCOMPARE(view.effectiveDisplayMode(), NNavigationType::Compact);
+    view.setExpandedModeThresholdWidth(950);
+    view.setCompactModeThresholdWidth(650);
+    QCOMPARE(view.expandedModeThresholdWidth(), 950);
+    QCOMPARE(view.compactModeThresholdWidth(), 650);
+    for (const auto& entry : QList<QPair<int, NNavigationType::NavigationDisplayMode>>{
+             {650, NNavigationType::Compact}, {949, NNavigationType::Compact},
+             {950, NNavigationType::Maximal}, {649, NNavigationType::Minimal}}) {
+        view.resize(entry.first, 500);
+        QCOMPARE(view.effectiveDisplayMode(), entry.second);
+    }
+    QSignalSpy changed(&view, &NNavigationView::displayModeChanged);
+    view.setExpandedModeThresholdWidth(600);
+    QCOMPARE(view.compactModeThresholdWidth(), 600);
+    QCOMPARE(view.effectiveDisplayMode(), NNavigationType::Maximal);
+    QCOMPARE(changed.size(), 1);
+    view.setCompactModeThresholdWidth(900);
+    QCOMPARE(view.expandedModeThresholdWidth(), 900);
+    QCOMPARE(view.effectiveDisplayMode(), NNavigationType::Minimal);
+    view.setDisplayMode(NNavigationType::Compact);
+    view.setExpandedModeThresholdWidth(0);
+    QCOMPARE(view.compactModeThresholdWidth(), 0);
+    QCOMPARE(view.effectiveDisplayMode(), NNavigationType::Compact);
+    view.setDisplayMode(NNavigationType::Auto);
+    QCOMPARE(view.effectiveDisplayMode(), NNavigationType::Maximal);
+    view.setCompactModeThresholdWidth(-50);
+    QCOMPARE(view.compactModeThresholdWidth(), 0);
+}
+
+void TestNNavigation::wideCompactPaneKeepsCompactBehavior() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QString group, footer;
+    view.addExpanderNode("Overview with children", new QWidget, group, icon);
+    view.addPageNode("Child", new QWidget, group, icon);
+    view.addFooterNode("Footer title", footer, 7, icon);
+    view.setCompactPaneWidth(100);
+    view.setDisplayMode(NNavigationType::Compact);
+    view.show();
+    QTest::qWait(350);
+    auto* tree = view.findChild<QTreeView*>();
+    const auto groupIndex = tree->model()->index(1, 0);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(groupIndex).center());
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(menu->actions().first()->data().toString(), group);
+    menu->close();
+    QTest::mouseMove(&view, QPoint(view.width() - 20, 20));
+    QTest::qWait(350);
+    const QImage treeBefore = tree->viewport()->grab(tree->visualRect(groupIndex)).toImage();
+    auto* footerView = view.findChild<QListView*>("navigationFooterView");
+    const QImage footerBefore = footerView->viewport()->grab().toImage();
+    view.setNodeTitle(group, "A different long overview title");
+    view.setNodeTitle(footer, "Different footer");
+    QTest::qWait(350);
+    QCOMPARE(tree->viewport()->grab(tree->visualRect(groupIndex)).toImage(), treeBefore);
+    QCOMPARE(footerView->viewport()->grab().toImage(), footerBefore);
+    tree->setCurrentIndex(groupIndex);
+    QTest::keyClick(tree, Qt::Key_Return);
+    menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QCOMPARE(view.currentWidget(), home);
+    menu->close();
+}
+
+void TestNNavigation::narrowPanePaintsIndicators_data() {
+    QTest::addColumn<int>("paneWidth");
+    QTest::newRow("narrow") << 180;
+    QTest::newRow("wide") << 380;
+}
+
+void TestNNavigation::narrowPanePaintsIndicators() {
+    QFETCH(int, paneWidth);
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString group, footer;
+    view.addExpanderNode("Group", new QWidget, group, icon);
+    view.addPageNode("Child", new QWidget, group, 8, icon);
+    view.addFooterNode("Notifications", footer, 6, icon);
+    view.setExpandedPaneWidth(paneWidth);
+    view.show();
+    QTest::qWait(350);
+    auto* tree = view.findChild<QTreeView*>();
+    const auto groupIndex = tree->model()->index(1, 0);
+    const QRect row = tree->visualRect(groupIndex);
+    const auto arrowImage = tree->viewport()->grab(row.adjusted(row.width() - 40, 6, -5, -6)).toImage();
+    // Compare the same row with/without children: the chevron must be visible even below 260 px.
+    auto* childPage = view.findChild<NStackedWidget*>()->widget(2);
+    view.removeNavigationNode(key(childPage));
+    QTest::qWait(350);
+    QVERIFY(tree->viewport()->grab(row.adjusted(row.width() - 40, 6, -5, -6)).toImage() != arrowImage);
+    auto* footerView = view.findChild<QListView*>("navigationFooterView");
+    const QRect badgeRect(footerView->viewport()->width() - 42, 5, 28, 30);
+    const QImage withBadge = footerView->viewport()->grab(badgeRect).toImage();
+    view.setNodeKeyPoints(footer, 0);
+    QTest::qWait(30);
+    QVERIFY(footerView->viewport()->grab(badgeRect).toImage() != withBadge);
 }
 
 void TestNNavigation::backButtonHistoryAndGuards() {

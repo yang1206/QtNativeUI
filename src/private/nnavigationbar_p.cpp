@@ -39,6 +39,18 @@ void NNavigationBarPrivate::_updateBackButton() {
     _backButton->setEnabled(overlay || _router->historyCount() > 0);
 }
 
+void NNavigationBarPrivate::_updatePanePresentation() {
+    Q_Q(NNavigationBar);
+    const qreal progress = _expandedPaneWidth == _compactPaneWidth
+        ? (_currentDisplayMode == NNavigationType::Maximal ? 1.0 : 0.0)
+        : qBound(0.0, qreal(q->width() - _compactPaneWidth) / (_expandedPaneWidth - _compactPaneWidth), 1.0);
+    _navigationView->setPaneExpansionProgress(progress, _compactPaneWidth - 5);
+    _footerDelegate->setPaneExpansionProgress(progress, _compactPaneWidth - 5);
+    const int buttonOffset = _currentDisplayMode == NNavigationType::Minimal ? 0
+        : qRound((_compactPaneWidth - 45) * (1.0 - progress) / 2);
+    _navigationButtonLayout->setContentsMargins(buttonOffset, 0, 0, 0);
+}
+
 void NNavigationBarPrivate::syncSelection(const QString& key) {
     Q_Q(NNavigationBar);
     QPointer<NNavigationBar> self(q);
@@ -401,6 +413,7 @@ void NNavigationBarPrivate::_doComponentAnimation(NNavigationType::NavigationDis
     if (previous == NNavigationType::Maximal && mode != previous) _handleNavigationExpandState(true);
     _currentDisplayMode = mode;
     _navigationButtonLayout->setDirection(mode == NNavigationType::Compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    _navigationView->setCompactMode(mode != NNavigationType::Maximal);
     _updateBackButton();
     for (auto* header : _navigationModel->getHeaderNodes()) _syncNodeVisibility(header);
     _navigationSuggestBox->setVisible(mode == NNavigationType::Maximal && _pIsSearchVisible);
@@ -457,16 +470,18 @@ void NNavigationBarPrivate::_doNavigationBarWidthAnimation(NNavigationType::Navi
     if (!_widthAnimation) {
         _widthAnimation = new QPropertyAnimation(this, "pPaneAnimatedWidth", this);
         _widthAnimation->setEasingCurve(QEasingCurve::OutCubic);
-        connect(_widthAnimation, &QPropertyAnimation::valueChanged, this, [q](const QVariant& value) {
+        connect(_widthAnimation, &QPropertyAnimation::valueChanged, this, [this, q](const QVariant& value) {
             q->setFixedWidth(value.toInt());
+            _updatePanePresentation();
         });
     }
     _widthAnimation->stop();
     _widthAnimation->setStartValue(q->width());
-    _widthAnimation->setEndValue(mode == NNavigationType::Maximal ? 300
-        : (mode == NNavigationType::Minimal && _backButtonVisible ? 87 : 47));
+    _widthAnimation->setEndValue(mode == NNavigationType::Maximal ? _expandedPaneWidth
+        : (mode == NNavigationType::Minimal && _backButtonVisible ? qMax(87, _compactPaneWidth) : _compactPaneWidth));
     _widthAnimation->setDuration(animate ? 285 : 0);
     _widthAnimation->start();
+    _updatePanePresentation();
 }
 
 void NNavigationBarPrivate::_doNavigationViewWidthAnimation(bool animate) {
@@ -479,7 +494,7 @@ void NNavigationBarPrivate::_doNavigationViewWidthAnimation(bool animate) {
     }
     _viewWidthAnimation->stop();
     _viewWidthAnimation->setStartValue(_navigationView->columnWidth(0));
-    _viewWidthAnimation->setEndValue(_currentDisplayMode == NNavigationType::Maximal ? 295 : 40);
+    _viewWidthAnimation->setEndValue((_currentDisplayMode == NNavigationType::Maximal ? _expandedPaneWidth : _compactPaneWidth) - 5);
     _viewWidthAnimation->setDuration(animate ? 285 : 0);
     _viewWidthAnimation->start();
 }

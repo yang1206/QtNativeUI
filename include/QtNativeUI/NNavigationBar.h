@@ -26,6 +26,11 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     void setBackButtonVisible(bool visible);
     bool isBackButtonVisible() const;
 
+    void setExpandedPaneWidth(int width);
+    int expandedPaneWidth() const;
+    void setCompactPaneWidth(int width);
+    int compactPaneWidth() const;
+
     // 导航节点操作函数
     NNavigationType::NodeOperateReturnType addActionNode(QString title, QString& key, NRegularIconType::Icon icon);
     NNavigationType::NodeOperateReturnType addActionNode(QString title, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon);

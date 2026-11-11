@@ -155,7 +155,7 @@ void NNavigationStyle::drawControl(ControlElement      element,
                     painter->setClipRect(vopt->rect, Qt::IntersectClip);
                     if (node->getNodeType() == NNavigationType::SeparatorNode) {
                         painter->setPen(QPen(NThemeColor(NFluentColorKey::DividerStrokeColorDefault, _themeMode), 1));
-                        const int inset = widget && widget->width() <= 60 ? 8 : 12;
+                        const int inset = qRound(8 + 4 * _paneExpansionProgress);
                         painter->drawLine(vopt->rect.left() + inset, vopt->rect.center().y(),
                                           vopt->rect.right() - inset, vopt->rect.center().y());
                     } else {
@@ -215,10 +215,12 @@ void NNavigationStyle::drawControl(ControlElement      element,
  painter->save();
                 NRegularIconType::Icon regularIcon = node->getIcon();
                 NFilledIconType::Icon  filledIcon  = node->getFilledIcon();
+                const int iconAreaWidth = qRound(_iconAreaWidth * _paneExpansionProgress
+                    + _compactIconAreaWidth * (1.0 - _paneExpansionProgress));
                 if (regularIcon != NRegularIconType::None) {
                     QIcon iconObj = nIcon->fromRegular(regularIcon);
                     QRect iconRect(
-                        itemRect.x() + (_iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 17) / 2, 17, 17);
+                        itemRect.x() + (iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 17) / 2, 17, 17);
                     iconObj.paint(painter,
                                   iconRect,
                                   Qt::AlignCenter,
@@ -226,7 +228,7 @@ void NNavigationStyle::drawControl(ControlElement      element,
                 } else if (filledIcon != NFilledIconType::None) {
                     QIcon iconObj = nIcon->fromFilled(filledIcon);
                     QRect iconRect(
-                        itemRect.x() + (_iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 17) / 2, 17, 17);
+                        itemRect.x() + (iconAreaWidth - 17) / 2, itemRect.y() + (itemRect.height() - 17) / 2, 17, 17);
                     iconObj.paint(painter,
                                   iconRect,
                                   Qt::AlignCenter,
@@ -235,12 +237,14 @@ void NNavigationStyle::drawControl(ControlElement      element,
                 painter->restore();
 
                 int viewWidth = widget->width();
+                painter->save();
+                painter->setOpacity(painter->opacity() * _paneExpansionProgress);
                 painter->setPen(vopt->index == _pPressIndex ? textColor.darker(120) : textColor);
                 QRect textRect;
                 if (icon != NRegularIconType::None || filledIcon != NFilledIconType::None) {
-                    textRect = QRect(itemRect.x() + _iconAreaWidth,
+                    textRect = QRect(itemRect.x() + iconAreaWidth,
                                      itemRect.y(),
-                                     itemRect.width() - _textRightSpacing - _indicatorIconAreaWidth - _iconAreaWidth,
+                                     qMax(0, itemRect.width() - _textRightSpacing - _indicatorIconAreaWidth - iconAreaWidth),
                                      itemRect.height());
                 } else {
                     textRect = QRect(itemRect.x() + _leftPadding,
@@ -252,7 +256,7 @@ void NNavigationStyle::drawControl(ControlElement      element,
                     painter->fontMetrics().elidedText(node->getNodeTitle(), Qt::ElideRight, textRect.width());
                 painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, text);
 
-                if (viewWidth > 260) {
+                if (viewWidth > 80 && _paneExpansionProgress > 0) {
                     if (node->getIsExpanderNode()) {
                         if (node->getIsHasChild()) {
                             QRect expandIconRect(
@@ -318,6 +322,7 @@ painter->rotate(-180);
                     }
                 }
 
+                painter->restore();
                 QPen borderPen(NThemeColor(NFluentColorKey::SubtleFillColorTransparent, _themeMode));
                 painter->setPen(borderPen);
 

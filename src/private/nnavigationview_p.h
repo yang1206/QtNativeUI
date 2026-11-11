@@ -49,6 +49,8 @@ class NNavigationViewPrivate : public QObject {
     QWidget* _paneScrim{nullptr};
     NNavigationType::NavigationDisplayMode _effectiveDisplayMode{NNavigationType::Maximal};
     bool _isPaneOpen{true};
+    int _compactModeThresholdWidth{550};
+    int _expandedModeThresholdWidth{850};
     int                     _pageTransitionDuration{250};
     bool                    _isNavigationBarVisible{true};
     bool                    _isInitialized{false};

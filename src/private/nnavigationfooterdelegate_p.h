@@ -22,6 +22,11 @@ class NNavigationFooterDelegate : public QStyledItemDelegate {
     ~NNavigationFooterDelegate();
 
     void navigationNodeStateChange(QVariantMap data);
+    void setPaneExpansionProgress(qreal progress, int compactIconAreaWidth) {
+        _paneExpansionProgress = progress;
+        _compactIconAreaWidth = compactIconAreaWidth;
+        if (_pListView) _pListView->viewport()->update();
+    }
 
   protected:
     void  paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
@@ -37,6 +42,8 @@ class NNavigationFooterDelegate : public QStyledItemDelegate {
     qreal                 _selectMarkTop{10};
     qreal                 _selectMarkBottom{10};
     bool                  _isSelectMarkDisplay{true};
+    qreal _paneExpansionProgress{1.0};
+    int _compactIconAreaWidth{42};
     QPointer<NNavigationNode> _lastSelectedNode{nullptr};
     NThemeType::ThemeMode _themeMode{NThemeType::Light};
     QPropertyAnimation*   _lastSelectMarkTopAnimation{nullptr};

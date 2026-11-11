@@ -272,6 +272,32 @@ connect(navView, &NNavigationView::displayModeChanged,
 });
 ```
 
+### 面板尺寸与自适应阈值
+
+```cpp
+navView->setExpandedPaneWidth(360);
+navView->setCompactPaneWidth(64);
+navView->setExpandedModeThresholdWidth(1000);
+navView->setCompactModeThresholdWidth(640);
+navView->setDisplayMode(NNavigationType::Auto);
+```
+
+尺寸和阈值均使用 Qt 逻辑像素，无需自行乘以屏幕缩放比例。默认展开宽度为 `300`，紧凑宽度为 `47`。配置变更立即更新当前布局；面板展开与收起仍使用宽度动画。
+
+`setExpandedPaneWidth()` 的最小值为 `160`；展开宽度减小到紧凑宽度以下时，紧凑宽度同步减小。`setCompactPaneWidth()` 将输入限制在 `47` 到展开宽度之间。getter 返回实际采用的值。独立的 `NNavigationBar` 提供同名宽度接口。
+
+Auto 模式按 **NNavigationView 自身宽度** 判断：
+
+| 宽度范围 | 实际模式 |
+|---|---|
+| 小于 `compactModeThresholdWidth()` | Minimal |
+| 达到紧凑阈值、低于 `expandedModeThresholdWidth()` | Compact |
+| 达到完整阈值 | Maximal |
+
+紧凑阈值默认 `550`，完整阈值默认 `850`。负值按 `0` 处理；提高紧凑阈值超过完整阈值时，完整阈值同步提高；降低完整阈值低于紧凑阈值时，紧凑阈值同步降低。两个阈值相等时跳过 Compact 区间，均为 `0` 时 Auto 始终采用 Maximal。
+
+阈值修改会立即重新计算 Auto 模式，显式指定的 Maximal / Compact / Minimal 不受阈值影响。配置本身不改变当前页面或返回历史；只有实际模式改变时才发出 `displayModeChanged`。
+
 ### 返回按钮与快捷键
 
 ```cpp
@@ -328,6 +354,10 @@ navView->setPageTransitionDuration(300);
 | `isNavigationBarVisible()` | 获取导航栏可见性 | - |
 | `setBackButtonVisible(bool visible)` | 设置内置返回按钮可见性，默认隐藏 | `true` / `false` |
 | `isBackButtonVisible()` | 获取返回按钮的可见性设置 | - |
+| `setExpandedPaneWidth(int width)` / `expandedPaneWidth()` | 设置 / 获取展开面板宽度，默认 `300` | 逻辑像素 |
+| `setCompactPaneWidth(int width)` / `compactPaneWidth()` | 设置 / 获取紧凑面板宽度，默认 `47` | 逻辑像素 |
+| `setCompactModeThresholdWidth(int width)` / `compactModeThresholdWidth()` | 设置 / 获取进入 Compact 的宽度阈值，默认 `550` | 逻辑像素 |
+| `setExpandedModeThresholdWidth(int width)` / `expandedModeThresholdWidth()` | 设置 / 获取进入 Maximal 的宽度阈值，默认 `850` | 逻辑像素 |
 
 ### 头部控件
 

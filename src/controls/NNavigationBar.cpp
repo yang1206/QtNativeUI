@@ -226,6 +226,26 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
 
 NNavigationBar::~NNavigationBar() {}
 
+void NNavigationBar::setExpandedPaneWidth(int width) {
+    Q_D(NNavigationBar);
+    width = qMax(160, width);
+    if (d->_expandedPaneWidth == width) return;
+    d->_expandedPaneWidth = width;
+    d->_compactPaneWidth = qMin(d->_compactPaneWidth, width);
+    d->_doNavigationBarWidthAnimation(d->_currentDisplayMode, false);
+    d->_doNavigationViewWidthAnimation(false);
+}
+int NNavigationBar::expandedPaneWidth() const { return d_ptr->_expandedPaneWidth; }
+void NNavigationBar::setCompactPaneWidth(int width) {
+    Q_D(NNavigationBar);
+    width = qBound(47, width, d->_expandedPaneWidth);
+    if (d->_compactPaneWidth == width) return;
+    d->_compactPaneWidth = width;
+    d->_doNavigationBarWidthAnimation(d->_currentDisplayMode, false);
+    d->_doNavigationViewWidthAnimation(false);
+}
+int NNavigationBar::compactPaneWidth() const { return d_ptr->_compactPaneWidth; }
+
 void NNavigationBar::setBackButtonVisible(bool visible) {
     Q_D(NNavigationBar);
     if (d->_backButtonVisible == visible) return;
@@ -878,6 +898,7 @@ NNavigationType::NavigationDisplayMode NNavigationBar::displayMode() const { ret
 void NNavigationBar::setDisplayMode(NNavigationType::NavigationDisplayMode displayMode, bool isAnimation) {
     Q_D(NNavigationBar);
     if (d->_currentDisplayMode == displayMode || displayMode == NNavigationType::Auto) {
+        d->_updateBackButton();
         return;
     }
 

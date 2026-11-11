@@ -19,6 +19,8 @@ class NNavigationTreeView : public QTreeView {
     void navigationNodeStateChange(QVariantMap data);
     void setNodeExpanded(const QModelIndex& index, bool expanded);
     void setModel(QAbstractItemModel* model) override;
+    void setCompactMode(bool compact);
+    void setPaneExpansionProgress(qreal progress, int compactIconAreaWidth);
 
   public slots:
     void onCustomContextMenuRequested(const QPoint& pos);
@@ -56,6 +58,7 @@ class NNavigationTreeView : public QTreeView {
     qreal _visibleGroupHeight{0};
     QList<QMetaObject::Connection> _animationModelConnections;
     bool _arrowClick{false};
+    bool _compactMode{false};
 };
 
 #endif // NNavigationTreeView_H

@@ -61,6 +61,8 @@ class NNavigationBarPrivate : public QObject {
     NToolButton*               _navigationButton{nullptr};
     NToolButton*               _backButton{nullptr};
     bool _backButtonVisible{false};
+    int _expandedPaneWidth{300};
+    int _compactPaneWidth{47};
     NToolButton*               _searchButton{nullptr};
     NNavigationModel*          _navigationModel{nullptr};
     NNavigationTreeView*       _navigationView{nullptr};
@@ -84,6 +86,7 @@ class NNavigationBarPrivate : public QObject {
 
     void _resetNodeSelected();
     void _updateBackButton();
+    void _updatePanePresentation();
     NNavigationNode* _findNode(const QString& key) const;
     void _invokeNode(const QString& key);
     void _refreshNode(const QString& key);
