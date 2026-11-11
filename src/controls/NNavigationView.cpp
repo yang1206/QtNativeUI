@@ -373,6 +373,7 @@ bool NNavigationView::isPaneOpen() const { return d_ptr->_isPaneOpen; }
 
 void NNavigationView::setPaneOpen(bool open) {
     Q_D(NNavigationView);
+    if (d->_effectiveDisplayMode == NNavigationType::Top) return;
     if (d->_isPaneOpen == open) return;
     d->_isPaneOpen = open;
     d->updateLayout();

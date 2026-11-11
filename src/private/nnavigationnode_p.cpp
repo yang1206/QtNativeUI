@@ -70,6 +70,7 @@ bool NNavigationNode::hasMenuChild() const {
         return false;
     }
     for (auto childNode : _pChildrenNodes) {
+        if (!childNode->isEffectivelyVisible()) continue;
         if (childNode->hasPage() || childNode->getNodeType() == NNavigationType::ActionNode) {
             return true;
         }

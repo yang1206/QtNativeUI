@@ -4,6 +4,7 @@
 #include <QMap>
 #include <QObject>
 #include <QPointer>
+#include <QWidget>
 #include "nnavigationnode_p.h"
 #include "QtNativeUI/NEnums.h"
 #include "QtNativeUI/stdafx.h"
@@ -21,6 +22,7 @@ class NNavigationBar;
 class NNavigationNode;
 class NNavigationModel;
 class NNavigationTreeView;
+class NNavigationTopBar;
 
 class QListView;
 class NNavigationFooterModel;
@@ -55,6 +57,12 @@ class NNavigationBarPrivate : public QObject {
     QMap<QString, QString>            _suggestKeyMap;
     NNavigationRouter* _router{nullptr};
     QVBoxLayout*                      _navigationLayout{nullptr};
+    QWidget* _leftPane{nullptr};
+    QWidget* _topPane{nullptr};
+    QHBoxLayout* _topLayout{nullptr};
+    NNavigationTopBar* _topBar{nullptr};
+    int _leftPaneHeight{480};
+    int _headerMaximumWidth{QWIDGETSIZE_MAX};
 
     QPointer<QWidget>          _headerWidget{nullptr};
     QVBoxLayout*               _headerLayout{nullptr};
@@ -87,8 +95,10 @@ class NNavigationBarPrivate : public QObject {
     void _resetNodeSelected();
     void _updateBackButton();
     void _updatePanePresentation();
+    void _setTopMode(bool top);
+    void _updateTopGeometry();
     NNavigationNode* _findNode(const QString& key) const;
-    void _invokeNode(const QString& key);
+    void _invokeNode(const QString& key, bool openChildren = false);
     void _refreshNode(const QString& key);
     void _syncNodeVisibility(NNavigationNode* node);
     void _syncSuggestion(NNavigationNode* node);
@@ -102,6 +112,9 @@ class NNavigationBarPrivate : public QObject {
     void _raiseNavigationBar();
     void _showSearchAndFocus();
     void _showCompactMenu(NNavigationNode* node);
+    void _showOverflowMenu(const QStringList& keys, const QPoint& anchor);
+    void _appendMenuNode(NMenu* menu, NNavigationNode* node);
+    void _appendMenuChildren(NMenu* menu, NNavigationNode* node);
 
     void _doComponentAnimation(NNavigationType::NavigationDisplayMode displayMode, bool isAnimation);
     void _handleNavigationExpandState(bool isSave);

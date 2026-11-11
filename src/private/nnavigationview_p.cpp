@@ -64,6 +64,19 @@ void NNavigationViewPrivate::setupRouterConnections() {
 void NNavigationViewPrivate::updateLayout() {
     if (!_isInitialized) return;
     Q_Q(NNavigationView);
+    if (_effectiveDisplayMode == NNavigationType::Top) {
+        _navigationBar->setDisplayMode(NNavigationType::Top, false);
+        _paneSpacer->hide();
+        _paneSpacer->setFixedWidth(0);
+        _mainLayout->setContentsMargins(0, _isNavigationBarVisible ? 48 : 0, 0, 0);
+        _mainLayout->activate();
+        _paneScrim->hide();
+        _navigationBar->setGeometry(0, 0, q->width(), 48);
+        _navigationBar->setVisible(_isNavigationBarVisible);
+        _navigationBar->setIsTransparent(true);
+        _navigationBar->raise();
+        return;
+    }
     const bool minimal = _effectiveDisplayMode == NNavigationType::Minimal;
     const auto mode = _isPaneOpen ? NNavigationType::Maximal : (minimal ? NNavigationType::Minimal : NNavigationType::Compact);
     _navigationBar->setDisplayMode(mode, q->isVisible());

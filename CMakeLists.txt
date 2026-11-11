@@ -197,6 +197,8 @@ set(QtNativeUI_PRIVATE_SOURCES
         src/private/nnavigationstyle_p.h
         src/private/nnavigationtreeview_p.cpp
         src/private/nnavigationtreeview_p.h
+        src/private/nnavigationtopbar_p.cpp
+        src/private/nnavigationtopbar_p.h
         src/private/nnavigationview_p.cpp
         src/private/nnavigationview_p.h
         src/private/noverlay_p.cpp

@@ -105,6 +105,13 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void topModeLayoutAndRouting();
+    void topModeGroupsAndActions();
+    void topModeOverflowAndMutations();
+    void topModeHeaderSearchAndLifetime();
+    void topModeEmptyGroupAndCallback();
+    void standaloneTopBarAndKeyboard();
+    void topFontAndOverflowFocus();
     void configurablePaneWidths();
     void paneAnimationSeparatesIconsAndText();
     void adaptiveThresholds();
@@ -204,6 +211,309 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::topModeLayoutAndRouting() {
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    view.setBackButtonVisible(true);
+    auto* home = new QWidget;
+    auto* page = new GuardedPage;
+    view.addPageNode("Home", home, icon);
+    view.addPageNode("Editor", page, icon);
+    view.setDisplayMode(NNavigationType::Top);
+    view.show();
+    QTest::qWait(30);
+    auto* bar = view.findChild<NNavigationBar*>();
+    auto* stack = view.findChild<NStackedWidget*>();
+    QCOMPARE(view.effectiveDisplayMode(), NNavigationType::Top);
+    QCOMPARE(bar->displayMode(), NNavigationType::Top);
+    QCOMPARE(bar->geometry(), QRect(0, 0, view.width(), 48));
+    QCOMPARE(stack->x(), 0);
+    QCOMPARE(stack->y(), 48);
+    QVERIFY(!view.isPaneOpen());
+    view.setPaneOpen(true);
+    QVERIFY(!view.isPaneOpen());
+    auto* editor = view.findChild<QAbstractButton*>("topNavigationItem_" + key(page));
+    QVERIFY(editor);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QTest::mouseClick(editor, Qt::LeftButton);
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(view.historyCount(), 1);
+    QVERIFY(editor->isChecked());
+    page->leaveAllowed = false;
+    auto* homeButton = view.findChild<QAbstractButton*>("topNavigationItem_" + key(home));
+    QTest::mouseClick(homeButton, Qt::LeftButton);
+    QCOMPARE(view.currentWidget(), page);
+    QVERIFY(editor->isChecked());
+    QVERIFY(!homeButton->isChecked());
+    QCOMPARE(invoked.size(), 2);
+    page->leaveAllowed = true;
+    view.findChild<NToolButton*>("navigationBackButton")->click();
+    QCOMPARE(view.currentWidget(), home);
+    const int history = view.historyCount();
+    for (auto mode : {NNavigationType::Maximal, NNavigationType::Compact, NNavigationType::Top}) {
+        view.setDisplayMode(mode);
+        QTest::qWait(320);
+        QCOMPARE(view.currentWidget(), home);
+        QCOMPARE(view.historyCount(), history);
+    }
+    view.resize(500, 400);
+    QCOMPARE(bar->width(), view.width());
+    view.setNavigationBarVisible(false);
+    QCOMPARE(stack->y(), 0);
+    view.setNavigationBarVisible(true);
+    QCOMPARE(stack->y(), 48);
+}
+
+void TestNNavigation::topModeGroupsAndActions() {
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    auto* overview = new QWidget;
+    QString group, action, footer;
+    view.addExpanderNode("Workspace", overview, group, icon);
+    auto* document = new GuardedPage;
+    view.addPageNode("Document", document, group, icon);
+    view.addActionNode("Refresh", action, group, icon);
+    view.addFooterNode("Help", footer, 0, icon);
+    view.expandNavigationNode(group);
+    view.setDisplayMode(NNavigationType::Top);
+    view.show();
+    QTest::qWait(30);
+    auto* button = view.findChild<QAbstractButton*>("topNavigationItem_" + group);
+    QVERIFY(button);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    button->click();
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().first()->data().toString(), group);
+    QCOMPARE(view.currentWidget(), home);
+    menu->actions().last()->trigger();
+    QCOMPARE(invoked.size(), 2);
+    QCOMPARE(selected.size(), 0);
+    menu->actions().at(2)->trigger();
+    QCOMPARE(view.currentWidget(), document);
+    QVERIFY(button->isChecked());
+    document->leaveAllowed = false;
+    menu->actions().first()->trigger();
+    QCOMPARE(view.currentWidget(), document);
+    QVERIFY(menu->actions().at(2)->isChecked());
+    QVERIFY(!menu->actions().first()->isChecked());
+    document->leaveAllowed = true;
+    menu->close();
+    view.navigation(group);
+    QCOMPARE(view.currentWidget(), overview);
+    view.findChild<QAbstractButton*>("topNavigationItem_" + footer)->click();
+    QCOMPARE(view.currentWidget(), overview);
+    view.setDisplayMode(NNavigationType::Maximal);
+    QTest::qWait(320);
+    QVERIFY(view.getNavigationNodeIsExpanded(group));
+}
+
+void TestNNavigation::topModeOverflowAndMutations() {
+    NNavigationView view;
+    configure(view);
+    view.resize(360, 500);
+    view.setSearchVisible(false);
+    QList<QWidget*> pages;
+    for (int i = 0; i < 8; ++i) {
+        pages << new QWidget;
+        view.addPageNode(QString("Page number %1").arg(i), pages.last(), icon);
+    }
+    view.setDisplayMode(NNavigationType::Top);
+    view.show();
+    QTest::qWait(30);
+    auto* more = view.findChild<QAbstractButton*>("topNavigationOverflow");
+    QVERIFY(more);
+    QVERIFY(more->isVisible());
+    more->click();
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QAction* last = menu->actions().last();
+    QCOMPARE(last->data().toString(), key(pages.last()));
+    last->trigger();
+    QCOMPARE(view.currentWidget(), pages.last());
+    QVERIFY(more->isChecked());
+    QVERIFY(last->isChecked());
+    const QString removed = key(pages.last());
+    view.setNodeTitle(removed, "Renamed");
+    QCOMPARE(last->text(), QString("Renamed"));
+    view.setNodeEnabled(removed, false);
+    QVERIFY(!last->isEnabled());
+    menu->close();
+    view.setNodeVisible(removed, false);
+    view.moveNavigationNode(key(pages.at(6)), 0);
+    view.removeNavigationNode(key(pages.at(5)));
+    QTest::qWait(30);
+    QVERIFY(view.findChild<QAbstractButton*>("topNavigationItem_" + removed)->isHidden());
+    view.resize(1800, 500);
+    QTest::qWait(30);
+    QVERIFY(more->isHidden());
+    auto* first = view.findChild<QAbstractButton*>("topNavigationItem_" + key(pages.at(6)));
+    QVERIFY(first->isVisible());
+    view.activateWindow();
+    first->setFocus();
+    QTRY_COMPARE(QApplication::focusWidget(), first);
+    QTest::keyClick(first, Qt::Key_Right);
+    QVERIFY(QApplication::focusWidget());
+    QCOMPARE(QApplication::focusWidget()->objectName(), "topNavigationItem_" + key(pages.at(0)));
+}
+
+void TestNNavigation::topModeHeaderSearchAndLifetime() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QString group;
+    auto* overview = new QWidget;
+    view.addExpanderNode("Workspace", overview, group, icon);
+    auto* header = new QLabel("Application");
+    header->setMaximumWidth(450);
+    view.setHeaderWidget(header);
+    view.setDisplayMode(NNavigationType::Top);
+    view.show();
+    view.activateWindow();
+    QTest::qWait(30);
+    QVERIFY(header->isVisible());
+    auto* search = view.findChild<NAutoSuggestBox*>();
+    QVERIFY(search->isVisible());
+    search->setFocus();
+    search->setText("Workspace");
+    auto* popup = view.findChild<QWidget*>("NAutoSuggestPopup");
+    QVERIFY(popup);
+    auto* results = popup->findChild<QListView*>();
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+    auto* input = search->findChild<NLineEdit*>();
+    QTest::keyClick(input, Qt::Key_Down);
+    QTest::keyClick(input, Qt::Key_Return);
+    QCOMPARE(view.currentWidget(), overview);
+    view.setSearchVisible(false);
+    QVERIFY(search->isHidden());
+    auto* replacement = new QLabel("Replacement");
+    view.setHeaderWidget(replacement);
+    QVERIFY(!header->parentWidget());
+    QCOMPARE(header->maximumWidth(), 450);
+    delete header;
+    view.setDisplayMode(NNavigationType::Maximal);
+    QTest::qWait(320);
+    QCOMPARE(replacement->maximumWidth(), QWIDGETSIZE_MAX);
+    QVERIFY(replacement->isVisible());
+    view.setDisplayMode(NNavigationType::Top);
+    view.setSearchVisible(true);
+    QVERIFY(search->isVisible());
+    delete overview;
+    QTest::qWait(30);
+    QCOMPARE(view.currentWidget(), home);
+    QVERIFY(!view.router()->containsPage(group));
+}
+
+void TestNNavigation::topModeEmptyGroupAndCallback() {
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QString group, action;
+    view.addExpanderNode("Tools", group, icon);
+    view.addActionNode("Refresh", action, group, icon);
+    view.setNodeVisible(action, false);
+    view.setDisplayMode(NNavigationType::Top);
+    view.show();
+    QTest::qWait(30);
+    auto* button = view.findChild<QAbstractButton*>("topNavigationItem_" + group);
+    QVERIFY(button);
+    QVERIFY(!button->isEnabled());
+    view.setNodeVisible(action, true);
+    QVERIFY(button->isEnabled());
+    button->setFocus();
+    QTest::keyClick(button, Qt::Key_Down);
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
+    connect(&view, &NNavigationView::itemInvoked, &view, [&](auto, const QString& key) {
+        if (key == action) view.removeNavigationNode(group);
+    });
+    menu->actions().first()->trigger();
+    QTest::qWait(30);
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(clicked.size(), 0);
+    QVERIFY(!view.isNodeVisible(group));
+    QVERIFY(!QApplication::activePopupWidget());
+}
+
+void TestNNavigation::standaloneTopBarAndKeyboard() {
+    NNavigationBar bar;
+    QWidget firstPage, secondPage;
+    bar.addPageNode("Home", &firstPage, icon);
+    bar.addPageNode("Editor", &secondPage, icon);
+    QString action;
+    bar.addActionNode("Refresh", action, icon);
+    bar.setSearchVisible(false);
+    bar.setDisplayMode(NNavigationType::Top, false);
+    bar.resize(700, 48);
+    bar.show();
+    bar.activateWindow();
+    QTest::qWait(30);
+    auto* first = bar.findChild<QAbstractButton*>("topNavigationItem_" + key(&firstPage));
+    auto* second = bar.findChild<QAbstractButton*>("topNavigationItem_" + key(&secondPage));
+    QVERIFY(first && second);
+    first->setFocus();
+    QTest::keyClick(first, Qt::Key_Right);
+    QTRY_COMPARE(QApplication::focusWidget(), second);
+    QTest::keyClick(second, Qt::Key_Return);
+    QCOMPARE(bar.router()->currentRouteKey(), key(&secondPage));
+    QSignalSpy selected(&bar, &NNavigationBar::selectionChanged);
+    auto* refresh = bar.findChild<QAbstractButton*>("topNavigationItem_" + action);
+    refresh->setFocus();
+    QTest::keyClick(refresh, Qt::Key_Space);
+    QCOMPARE(selected.size(), 0);
+    QCOMPARE(bar.router()->historyCount(), 1);
+    bar.setExpandedPaneWidth(340);
+    QCOMPARE(bar.width(), 700);
+    bar.setDisplayMode(NNavigationType::Maximal, false);
+    QCOMPARE(bar.width(), 340);
+    QVERIFY(bar.height() > 48);
+    bar.setDisplayMode(NNavigationType::Top, false);
+    QCOMPARE(bar.height(), 48);
+    QCOMPARE(bar.router()->currentRouteKey(), key(&secondPage));
+}
+
+void TestNNavigation::topFontAndOverflowFocus() {
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    QList<QWidget*> pages;
+    for (int i = 0; i < 8; ++i) {
+        pages.append(new QWidget);
+        view.addPageNode(QString("Page %1").arg(i), pages.last(), icon);
+    }
+    view.setDisplayMode(NNavigationType::Top);
+    view.show();
+    view.activateWindow();
+    QTest::qWait(30);
+    auto* first = view.findChild<QAbstractButton*>("topNavigationItem_" + key(pages.first()));
+    const int initialWidth = first->width();
+    auto font = view.font();
+    font.setPixelSize(24);
+    view.setFont(font);
+    QTRY_VERIFY(first->width() > initialWidth);
+    QAbstractButton* lastVisible = nullptr;
+    for (auto* page : pages) {
+        auto* item = view.findChild<QAbstractButton*>("topNavigationItem_" + key(page));
+        if (item->isVisible()) lastVisible = item;
+    }
+    QVERIFY(lastVisible && lastVisible != first);
+    lastVisible->setFocus();
+    view.resize(300, 500);
+    QTest::qWait(30);
+    auto* more = view.findChild<QAbstractButton*>("topNavigationOverflow");
+    QVERIFY(lastVisible->isHidden());
+    QCOMPARE(QApplication::focusWidget(), more);
 }
 
 void TestNNavigation::configurablePaneWidths() {

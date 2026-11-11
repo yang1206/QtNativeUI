@@ -14,6 +14,7 @@
 #include "../private/nnavigationmodel_p.h"
 #include "../private/nnavigationnode_p.h"
 #include "../private/nnavigationtreeview_p.h"
+#include "../private/nnavigationtopbar_p.h"
 #include "QtNativeUI/NAutoSuggestBox.h"
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NToolButton.h"
@@ -211,9 +212,18 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     };
     connect(d->_navigationModel, &NNavigationModel::nodeMoved, this, nodeMoved);
     connect(d->_footerModel, &NNavigationFooterModel::nodeMoved, this, nodeMoved);
+    for (auto* model : QList<QAbstractItemModel*>{d->_navigationModel, d->_footerModel}) {
+        auto closeTopMenu = [d] {
+            if (d->_currentDisplayMode == NNavigationType::Top && d->_compactMenu) d->_compactMenu->close();
+        };
+        connect(model, &QAbstractItemModel::rowsInserted, this, closeTopMenu);
+        connect(model, &QAbstractItemModel::rowsRemoved, this, closeTopMenu);
+        connect(model, &QAbstractItemModel::rowsMoved, this, closeTopMenu);
+    }
 
     // 布局设置
-    QVBoxLayout* mainLayout = new QVBoxLayout(this);
+    d->_leftPane = new QWidget(this);
+    QVBoxLayout* mainLayout = new QVBoxLayout(d->_leftPane);
     mainLayout->setAlignment(Qt::AlignLeft);
     mainLayout->setSpacing(0);
     mainLayout->setContentsMargins(0, 10, 5, 0);
@@ -222,6 +232,25 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     mainLayout->addSpacing(4);
     mainLayout->addWidget(d->_navigationView);
     mainLayout->addWidget(d->_footerView);
+    d->_topPane = new QWidget(this);
+    d->_topPane->setObjectName("navigationTopPane");
+    d->_topLayout = new QHBoxLayout(d->_topPane);
+    d->_topLayout->setContentsMargins(4, 4, 4, 4);
+    d->_topLayout->setSpacing(4);
+    d->_topLayout->setSizeConstraint(QLayout::SetNoConstraint);
+    d->_topBar = new NNavigationTopBar(d->_navigationModel, d->_footerModel, d->_topPane);
+    d->_topLayout->addWidget(d->_topBar, 1);
+    connect(d->_topBar, &NNavigationTopBar::itemTriggered, this, [d](const QString& key, bool openChildren) {
+        d->_invokeNode(key, openChildren);
+    });
+    connect(d->_topBar, &NNavigationTopBar::overflowRequested, d, &NNavigationBarPrivate::_showOverflowMenu);
+    auto* rootLayout = new QVBoxLayout(this);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
+    rootLayout->setSpacing(0);
+    rootLayout->setSizeConstraint(QLayout::SetNoConstraint);
+    rootLayout->addWidget(d->_leftPane);
+    rootLayout->addWidget(d->_topPane);
+    d->_topPane->hide();
 }
 
 NNavigationBar::~NNavigationBar() {}
@@ -373,14 +402,22 @@ void NNavigationBar::setHeaderWidget(QWidget* widget) {
     Q_D(NNavigationBar);
     if (d->_headerWidget == widget) return;
     if (d->_headerWidget) {
+        if (d->_currentDisplayMode == NNavigationType::Top) {
+            d->_topLayout->removeWidget(d->_headerWidget);
+            d->_headerWidget->setMaximumWidth(d->_headerMaximumWidth);
+        }
         d->_headerLayout->removeWidget(d->_headerWidget);
         d->_headerWidget->setParent(nullptr);
     }
     d->_headerWidget = widget;
 
     if (widget) {
-        d->_headerLayout->addWidget(widget);
-        widget->setVisible(d->_currentDisplayMode == NNavigationType::Maximal);
+        if (d->_currentDisplayMode == NNavigationType::Top) {
+            d->_headerMaximumWidth = widget->maximumWidth();
+            d->_topLayout->insertWidget(1, widget);
+            d->_updateTopGeometry();
+        } else d->_headerLayout->addWidget(widget);
+        widget->setVisible(d->_currentDisplayMode == NNavigationType::Maximal || d->_currentDisplayMode == NNavigationType::Top);
     }
 }
 
@@ -859,7 +896,7 @@ void NNavigationBar::setSearchVisible(bool visible) {
     if (d->_pIsSearchVisible != visible) {
         d->_pIsSearchVisible = visible;
 
-        d->_navigationSuggestBox->setVisible(visible && d->_currentDisplayMode == NNavigationType::Maximal);
+        d->_navigationSuggestBox->setVisible(visible && (d->_currentDisplayMode == NNavigationType::Maximal || d->_currentDisplayMode == NNavigationType::Top));
         d->_searchButton->setVisible(visible && d->_currentDisplayMode == NNavigationType::Compact);
     }
 }
@@ -915,6 +952,14 @@ void NNavigationBar::handleRouteBack(const QString& fromPageKey, const QString& 
     Q_UNUSED(fromPageKey);
     Q_UNUSED(params);
     d_ptr->syncSelection(toPageKey);
+}
+
+void NNavigationBar::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    if (d_ptr->_currentDisplayMode == NNavigationType::Top && d_ptr->_topLayout) {
+        if (d_ptr->_compactMenu) d_ptr->_compactMenu->close();
+        d_ptr->_updateTopGeometry();
+    }
 }
 
 void NNavigationBar::paintEvent(QPaintEvent* event) {

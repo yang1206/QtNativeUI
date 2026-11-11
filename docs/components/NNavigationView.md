@@ -2,7 +2,7 @@
 
 ### 介绍
 
-导航视图是一个完整的导航容器，提供了侧边导航栏和内容区域。支持多级导航、页面路由、自适应显示模式和丰富的页面管理功能。
+导航视图是一个完整的导航容器，提供顶部或侧边导航栏和内容区域。支持多级导航、页面路由、自适应显示模式和页面管理。
 
 ### 基本用法
 
@@ -272,6 +272,28 @@ connect(navView, &NNavigationView::displayModeChanged,
 });
 ```
 
+### 顶部导航
+
+```cpp
+navView->setDisplayMode(NNavigationType::Top);
+navView->setBackButtonVisible(true);
+navView->setSearchVisible(true);
+```
+
+Top 模式将导航置于内容区上方，高度为 `48` 个逻辑像素。主导航根节点从左到右排列，页脚入口位于右侧；标题、图标和数字徽章与左侧布局使用相同的节点设置。自定义头部位于返回按钮后，搜索框位于末尾。
+
+点击页面或操作项遵守相同的 `itemInvoked`、路由守卫与选中规则。点击有子项的分组打开下拉菜单；带分类首页的分组在菜单首项提供首页入口，随后是子项。搜索建议及程序导航可直接进入分类首页。所有可用子项均隐藏、且没有首页的分组不可展开。
+
+空间不足时，未显示的根节点和页脚入口进入“更多”菜单，顺序保持不变。当前页面属于下拉分组时标记该分组；当前入口位于溢出菜单时标记“更多”，菜单内同时标记当前页面。放大窗口后，入口会重新显示在横向导航中。
+
+横向入口支持 Tab、左右方向键、Home / End 移动焦点，Enter / Space 触发入口，下方向键打开分组或“更多”菜单。焦点所在入口因窗口缩窄而进入溢出菜单时，焦点移至“更多”。禁用入口和静态标题、分隔线不参与键盘触发。
+
+Top 没有可展开的左侧面板：`isPaneOpen()` 返回 `false`，`setPaneOpen()` 不执行操作。返回按钮与 Alt+Left 直接执行历史返回。左侧展开 / 紧凑宽度配置在 Top 下保留，切回左侧布局后生效。
+
+切换 Top 与左侧布局不重建页面、不改变历史；左侧分组的展开状态在返回左侧时恢复。Auto 仍按宽度在左侧 Minimal / Compact / Maximal 之间选择。需要在窄窗口切换到左侧布局时，由应用调用 `setDisplayMode()`。
+
+独立使用 `NNavigationBar` 时，也可通过 `setDisplayMode(NNavigationType::Top)` 显示横向导航，再设置控件宽度。页面导航继续使用该导航栏自身的路由。
+
 ### 面板尺寸与自适应阈值
 
 ```cpp
@@ -296,7 +318,7 @@ Auto 模式按 **NNavigationView 自身宽度** 判断：
 
 紧凑阈值默认 `550`，完整阈值默认 `850`。负值按 `0` 处理；提高紧凑阈值超过完整阈值时，完整阈值同步提高；降低完整阈值低于紧凑阈值时，紧凑阈值同步降低。两个阈值相等时跳过 Compact 区间，均为 `0` 时 Auto 始终采用 Maximal。
 
-阈值修改会立即重新计算 Auto 模式，显式指定的 Maximal / Compact / Minimal 不受阈值影响。配置本身不改变当前页面或返回历史；只有实际模式改变时才发出 `displayModeChanged`。
+阈值修改会立即重新计算 Auto 模式，显式指定的 Maximal / Compact / Minimal / Top 不受阈值影响。配置本身不改变当前页面或返回历史；只有实际模式改变时才发出 `displayModeChanged`。
 
 ### 返回按钮与快捷键
 
@@ -502,6 +524,7 @@ navView->setPageTransitionDuration(300);
 | `Minimal` | 最小模式（保留菜单按钮，展开后覆盖内容） |
 | `Compact` | 紧凑模式（只显示图标） |
 | `Maximal` | 完整模式（显示完整导航栏） |
+| `Top` | 顶部模式（横向入口、分组下拉和溢出菜单） |
 
 #### NNavigationType::PageTransitionType
 

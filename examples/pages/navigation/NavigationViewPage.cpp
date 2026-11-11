@@ -16,10 +16,10 @@
 #include <QtNativeUI/NToggleSwitch.h>
 
 namespace {
-void showPaneDemo(QWidget* parent) {
+void showPaneDemo(QWidget* parent, bool topDemo = false) {
     auto* window = new QWidget(parent, Qt::Window);
-    window->setObjectName("navigationPaneDemo");
-    window->setWindowTitle("导航面板与返回");
+    window->setObjectName(topDemo ? "navigationTopDemo" : "navigationPaneDemo");
+    window->setWindowTitle(topDemo ? "顶部导航" : "导航面板与返回");
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->resize(1000, 680);
     window->setAutoFillBackground(true);
@@ -41,14 +41,16 @@ void showPaneDemo(QWidget* parent) {
     auto* nav = new NNavigationView(window);
     nav->setObjectName("paneDemoNavigation");
     nav->setBackButtonVisible(true);
-    nav->setDisplayMode(NNavigationType::Auto);
+    nav->setDisplayMode(topDemo ? NNavigationType::Maximal : NNavigationType::Auto);
     layout->addWidget(nav, 1);
-    auto makePage = [](const QString& title) {
+    auto makePage = [topDemo](const QString& title) {
         auto* page = new QWidget;
         auto* content = new QVBoxLayout(page);
         content->setContentsMargins(24, 24, 24, 24);
         content->addWidget(new NLabel(title, NLabelType::Title, page));
-        auto* description = new NLabel("切换导航页面后，点击左上角返回按钮或按 Alt+Left 返回。紧凑与最小模式下，返回操作会先收起已展开的面板。", NLabelType::Body, page);
+        auto* description = new NLabel(topDemo
+            ? "点击工作区可打开分类首页与子页面菜单。缩窄窗口后，其余入口会收进“更多”。切换顶部与左侧布局后，当前页面、输入内容和历史会保留。"
+            : "切换导航页面后，点击左上角返回按钮或按 Alt+Left 返回。紧凑与最小模式下，返回操作会先收起已展开的面板。", NLabelType::Body, page);
         description->setWordWrap(true);
         content->addWidget(description);
         auto* input = new NLineEdit(page);
@@ -64,9 +66,21 @@ void showPaneDemo(QWidget* parent) {
     nav->expandNavigationNode(group);
     QString footer;
     nav->addFooterNode("消息通知", makePage("消息通知"), footer, 6, NRegularIconType::Info16Regular);
+    QString refreshKey;
+    if (topDemo) {
+        nav->addPageNode("项目概览", makePage("项目概览"), NRegularIconType::Document16Regular);
+        nav->addPageNode("数据统计", makePage("数据统计"), NRegularIconType::Document16Regular);
+        nav->addPageNode("任务管理", makePage("任务管理"), NRegularIconType::Document16Regular);
+        nav->addPageNode("资源归档", makePage("资源归档"), NRegularIconType::Document16Regular);
+        nav->addActionNode("刷新", refreshKey, NRegularIconType::ArrowClockwise16Regular);
+        auto* title = new NLabel("工作台", NLabelType::BodyStrong, window);
+        nav->setHeaderWidget(title);
+        nav->setDisplayMode(NNavigationType::Top);
+    }
     auto* controls = new QGridLayout;
-    auto* mode = new NComboBox({"自动 Auto", "完整 Maximal", "紧凑 Compact", "最小 Minimal"}, window);
+    auto* mode = new NComboBox({"自动 Auto", "完整 Maximal", "紧凑 Compact", "最小 Minimal", "顶部 Top"}, window);
     mode->setObjectName("paneDemoMode");
+    if (topDemo) mode->setCurrentIndex(4);
     auto* backVisible = new NToggleSwitch("显示返回按钮", window);
     backVisible->setObjectName("paneDemoBackVisible");
     backVisible->setChecked(true);
@@ -105,24 +119,37 @@ void showPaneDemo(QWidget* parent) {
     reset->setObjectName("paneDemoReset");
     controls->addWidget(apply, 3, 1);
     controls->addWidget(reset, 3, 3);
+    if (topDemo) {
+        for (int i = 0; i < controls->count(); ++i) {
+            int row, column, rowSpan, columnSpan;
+            controls->getItemPosition(i, &row, &column, &rowSpan, &columnSpan);
+            if (row > 0 && controls->itemAt(i)->widget()) controls->itemAt(i)->widget()->hide();
+        }
+    }
     layout->addLayout(controls);
-    auto* hint = new NLabel("Auto 模式按导航视图宽度切换：小于紧凑阈值为最小模式，达到完整阈值为完整模式，其余为紧凑模式。拖动窗口边缘可观察变化。", NLabelType::Caption, window);
+    auto* hint = new NLabel(topDemo
+        ? "调整窗口宽度观察“更多”菜单；左右方向键移动焦点，Enter / Space 触发入口，下方向键打开分组。刷新操作只累计执行次数。"
+        : "Auto 模式按导航视图宽度切换：小于紧凑阈值为最小模式，达到完整阈值为完整模式，其余为紧凑模式。拖动窗口边缘可观察变化。", NLabelType::Caption, window);
     hint->setWordWrap(true);
     layout->addWidget(hint);
     auto* status = new NLabel(window);
     status->setObjectName("paneDemoStatus");
     status->setWordWrap(true);
     layout->addWidget(status);
+    auto actionCount = std::make_shared<int>(0);
     auto updateStatus = [=] {
         const QString modeName = nav->effectiveDisplayMode() == NNavigationType::Maximal ? "完整"
-            : (nav->effectiveDisplayMode() == NNavigationType::Compact ? "紧凑" : "最小");
-        status->setText(QString("当前模式：%1 · 面板%2 · 历史：%3 条")
+            : (nav->effectiveDisplayMode() == NNavigationType::Compact ? "紧凑"
+               : (nav->effectiveDisplayMode() == NNavigationType::Top ? "顶部" : "最小"));
+        status->setText(topDemo ? QString("当前模式：%1 · 历史：%2 条 · 操作执行：%3 次")
+            .arg(modeName).arg(nav->historyCount()).arg(*actionCount)
+            : QString("当前模式：%1 · 面板%2 · 历史：%3 条")
             .arg(modeName, nav->isPaneOpen() ? "展开" : "收起").arg(nav->historyCount()));
         clear->setEnabled(nav->hasNavigationHistory());
     };
     QObject::connect(mode, QOverload<int>::of(&NComboBox::currentIndexChanged), window, [=](int index) {
         const NNavigationType::NavigationDisplayMode modes[]{NNavigationType::Auto, NNavigationType::Maximal,
-            NNavigationType::Compact, NNavigationType::Minimal};
+            NNavigationType::Compact, NNavigationType::Minimal, NNavigationType::Top};
         nav->setDisplayMode(modes[index]);
     });
     QObject::connect(backVisible, &NToggleSwitch::checkedChanged, nav, &NNavigationView::setBackButtonVisible);
@@ -130,6 +157,9 @@ void showPaneDemo(QWidget* parent) {
     QObject::connect(nav, &NNavigationView::navigationStateChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::displayModeChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::paneOpenChanged, window, updateStatus);
+    QObject::connect(nav, &NNavigationView::itemInvoked, window, [=](auto type, const QString&) {
+        if (type == NNavigationType::ActionNode) { ++*actionCount; updateStatus(); }
+    });
     auto applySizes = [=] {
         nav->setExpandedPaneWidth(expandedWidth->value());
         nav->setCompactPaneWidth(compactWidth->value());
@@ -700,6 +730,16 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
     connect(paneButton, &NPushButton::clicked, this, [this] { showPaneDemo(this); });
     paneLayout->addWidget(paneButton, 0, Qt::AlignLeft);
     addSection("面板与返回", paneLayout);
+
+    auto* topLayout = new QVBoxLayout;
+    auto* topDescription = new NLabel("根节点横向排列，分组通过下拉菜单展开，未显示的入口进入“更多”。支持页脚、搜索、返回，以及顶部 / 左侧布局切换。", NLabelType::Body, this);
+    topDescription->setWordWrap(true);
+    topLayout->addWidget(topDescription);
+    auto* topButton = new NPushButton("顶部导航演示", this);
+    topButton->setProperty("demoRole", "openTopNavigationDemo");
+    connect(topButton, &NPushButton::clicked, this, [this] { showPaneDemo(this, true); });
+    topLayout->addWidget(topButton, 0, Qt::AlignLeft);
+    addSection("顶部导航", topLayout);
 
     auto* stateLayout = new QVBoxLayout;
     stateLayout->setSpacing(12);

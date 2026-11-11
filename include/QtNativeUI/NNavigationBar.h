@@ -136,6 +136,7 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
 
   protected:
     void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
   private slots:
     void handleRouteChanged(const QString& pageKey, const QVariantMap& params);
