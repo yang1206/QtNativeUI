@@ -38,9 +38,9 @@ void NMenuPrivate::Style::drawControl(ControlElement      element,
             painter->save();
             painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing |
                                     QPainter::SmoothPixmapTransform);
+            painter->setFont(mopt->font);
 
             QRect menuRect = mopt->rect;
-            menuRect.adjust(0, -2, 0, -2);
 
             int hPadding = d->_itemPadding;
             int iconSize = d->_itemIconSize;
@@ -57,6 +57,8 @@ void NMenuPrivate::Style::drawControl(ControlElement      element,
                 painter->restore();
                 return;
             }
+
+            menuRect.adjust(0, -2, 0, -2);
 
             if (mopt->state.testFlag(State_Enabled) &&
                 (mopt->state.testFlag(State_Selected) || mopt->state.testFlag(State_MouseOver) || mopt->checked)) {

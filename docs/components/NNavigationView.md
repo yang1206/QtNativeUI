@@ -46,6 +46,27 @@ navView->addPageNode("计算器", new CalculatorPage(), toolsKey, NRegularIconTy
 navView->addPageNode("日历", new CalendarPage(), toolsKey, NRegularIconType::Calendar24Regular);
 ```
 
+### 分隔线与分组标题
+
+```cpp
+QString commonHeader, separator, group, projectHeader;
+navView->addHeaderNode("常用", commonHeader);
+navView->addPageNode("首页", new HomePage(), NRegularIconType::Home24Regular);
+navView->addSeparatorNode(separator);
+navView->addExpanderNode("项目", group, NRegularIconType::Folder24Regular);
+navView->addHeaderNode("项目页面", projectHeader, group);
+navView->addPageNode("文档", new DocsPage(), group, NRegularIconType::Document24Regular);
+
+navView->setNodeTitle(projectHeader, "工作资料");
+navView->setNodeVisible(separator, false);
+```
+
+`addHeaderNode()` 和 `addSeparatorNode()` 返回 `NodeOperateReturnType`，成功时写入节点键。省略目标分组键或传空字符串时添加到根级；非空目标必须是展开节点，节点深度最多为 10 层。独立使用的 `NNavigationBar` 提供相同方法。
+
+标题是静态说明，不能包含子项；需要包含子项时使用 `addExpanderNode()`。标题和分隔线不响应点击或键盘激活，不进入搜索、路由和页面计数，也不发出 `itemInvoked` 或 `selectionChanged`。两者都支持按节点键隐藏、移动和移除，并计入同级位置。
+
+紧凑侧栏隐藏标题、保留分隔线；分组弹出菜单仍显示标题和分隔线。覆盖式打开面板时显示标题。模式切换不改变 `isNodeVisible()` 返回的自身显示设置。隐藏分组会同时隐藏其内部的标题和分隔线。
+
 ### 调整顺序与所属分组
 
 ```cpp
@@ -139,7 +160,7 @@ navView->addFooterNode("帮助", new HelpPage(), helpKey, 0, NRegularIconType::Q
 
 ### 动态更新导航入口
 
-节点操作使用节点键，标题不是节点键。页面添加成功后，可通过页面的 `NPageKey` 属性获取键；分组和页脚的键通过添加方法的输出参数获取。
+节点操作使用节点键，标题不是节点键。页面添加成功后，可通过页面的 `NPageKey` 属性获取键；分组、页脚、标题和分隔线的键通过添加方法的输出参数获取。
 
 ```cpp
 const QString settingsKey = settingsPage->property("NPageKey").toString();
@@ -267,6 +288,8 @@ navView->setPageTransitionDuration(300);
 | `addExpanderNode(QString title, QString& key, NRegularIconType::Icon icon)` | 添加展开节点 | 标题、键值、图标 |
 | `addPageNode(QString title, QWidget* page, NRegularIconType::Icon icon)` | 添加页面节点 | 标题、页面、图标 |
 | `addFooterNode(QString title, QWidget* page, QString& key, int keyPoints, NRegularIconType::Icon icon)` | 添加页脚节点 | 标题、页面、键值、徽章、图标 |
+| `addSeparatorNode(QString& key, QString targetExpanderKey = QString())` | 添加静态分隔线 | 输出键、目标分组键（空字符串为根级） |
+| `addHeaderNode(QString title, QString& key, QString targetExpanderKey = QString())` | 添加静态分组标题 | 标题、输出键、目标分组键（空字符串为根级） |
 | `removeNavigationNode(QString nodeKey)` | 移除导航节点 | 节点键值 |
 | `moveNavigationNode(QString nodeKey, int index)` | 调整同级顺序，返回 `NodeOperateReturnType` | 节点键值、最终位置（`-1` 为末尾） |
 | `moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index = -1)` | 移入分组或导航根级，返回 `NodeOperateReturnType` | 节点键值、目标分组键（空字符串为根级）、最终位置 |
@@ -293,8 +316,8 @@ navView->setPageTransitionDuration(300);
 
 | 方法 | 说明 | 参数 |
 |------|------|------|
-| `setNodeKeyPoints(QString nodeKey, int keyPoints)` | 设置节点徽章 | 节点键值、徽章数量 |
-| `getNodeKeyPoints(QString nodeKey)` | 获取节点徽章 | 节点键值 |
+| `setNodeKeyPoints(QString nodeKey, int keyPoints)` | 设置页面或页脚节点徽章；其他类型忽略设置 | 节点键值、徽章数量 |
+| `getNodeKeyPoints(QString nodeKey)` | 获取节点徽章；不支持徽章的类型或无效键返回 `-1` | 节点键值 |
 
 ### 路由系统
 
@@ -312,7 +335,7 @@ navView->setPageTransitionDuration(300);
 
 ### 节点状态
 
-以下方法也适用于独立使用的 `NNavigationBar`。设置方法返回 `bool`：节点存在时返回 `true`，键无效时返回 `false`。重复设置相同值不会刷新节点。
+以下方法也适用于独立使用的 `NNavigationBar`。设置方法返回 `bool`：节点存在且支持该属性时返回 `true`，键无效或不支持时返回 `false`。重复设置相同值不会刷新节点。分隔线不支持标题；标题和分隔线均不支持图标。启用静态项不会使其可选中或可激活。
 
 | 方法 | 说明 |
 |------|------|
@@ -333,7 +356,7 @@ navView->setPageTransitionDuration(300);
 |------|------|------|
 | `currentWidget()` | 获取当前页面控件 | - |
 | `currentIndex()` | 获取当前页面索引 | - |
-| `count()` | 获取页面总数 | - |
+| `count()` | 获取页面总数，不含分组、标题、分隔线和无页面的页脚 | - |
 
 ### 动画设置
 
@@ -367,6 +390,18 @@ navView->setPageTransitionDuration(300);
 
 ### 枚举
 
+#### NNavigationType::NavigationNodeType
+
+| 值 | 说明 |
+|----|------|
+| `PageNode` | 页面入口 |
+| `FooterNode` | 页脚页面或动作 |
+| `ExpanderNode` | 可折叠分组 |
+| `SeparatorNode` | 静态分隔线 |
+| `HeaderNode` | 静态分组标题 |
+
+添加、移动和移除信号使用对应的节点类型。标题和分隔线的 `navigationNodeAdded` 页面参数为 `nullptr`。
+
 #### NNavigationType::NavigationDisplayMode
 
 | 值 | 说明 |
@@ -396,7 +431,9 @@ navView->setPageTransitionDuration(300);
 |------|--------|------|
 | 导航栏宽度（完整） | `300px` | Maximal 模式下的导航栏宽度 |
 | 导航栏宽度（紧凑） | `47px` | Compact 模式下的导航栏宽度 |
-| 节点高度 | `40px` | 导航节点高度 |
+| 节点高度 | `40px` | 页面、分组和页脚节点高度 |
+| 标题高度 | `32px` | 静态分组标题高度 |
+| 分隔线高度 | `12px` | 分隔线及上下间距 |
 | 动画时长 | `250ms` | 默认页面过渡动画时长 |
 
 ### 主题适配
@@ -418,7 +455,7 @@ connect(nTheme, &NTheme::themeModeChanged, [](NThemeType::ThemeMode mode) {
 
 `NNavigationRouter::getInstance()` 按目标键定位页面所属的导航视图；返回、查询和清空历史作用于最近成功导航的视图。多窗口程序可使用视图自身的方法或 `router()` 指定操作对象。
 
-移除分组会同时移除其所有子节点。`navigationNodeRemoved` 的节点类型为 `PageNode`、`FooterNode` 或 `ExpanderNode`。移除当前页面后，优先显示相邻页面。
+移除分组会同时移除其所有子节点，并按各节点的实际类型发出 `navigationNodeRemoved`。移除当前页面后，优先显示相邻页面。
 
 `removeNavigationNode()` 将页面移出内容栈并隐藏，不销毁页面对象。页面由原父对象持有，调用方可重新挂接或显式销毁。外部销毁已注册页面时，对应节点自动移除。同一个页面对象只能注册到一个导航视图。
 

@@ -25,6 +25,9 @@ class NNavigationModel : public QAbstractItemModel {
     bool moveRows(const QModelIndex& sourceParent, int sourceRow, int count,
                   const QModelIndex& destinationParent, int destinationChild) override;
     NNavigationType::NodeOperateReturnType moveNavigationNode(const QString& key, const QString& parentKey, int index);
+    NNavigationType::NodeOperateReturnType addSeparatorNode(QString& key, const QString& parentKey);
+    NNavigationType::NodeOperateReturnType addHeaderNode(const QString& title, QString& key, const QString& parentKey);
+    QList<NNavigationNode*> getHeaderNodes() const;
 
   signals:
     void nodeChanged(const QString& key);
@@ -84,7 +87,8 @@ class NNavigationModel : public QAbstractItemModel {
   private:
     NNavigationType::NodeOperateReturnType insertNode(const QString& title, QString& key,
         const QString& parentKey, bool expander, int keyPoints,
-        NRegularIconType::Icon regular, NFilledIconType::Icon filled);
+        NRegularIconType::Icon regular, NFilledIconType::Icon filled,
+        NNavigationType::NavigationNodeType leafType = NNavigationType::PageNode);
     QMap<QString, NNavigationNode*> _nodesMap;
     NNavigationNode*                _rootNode{nullptr};
 };

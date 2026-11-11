@@ -171,8 +171,7 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
         d->_refreshNode(key);
         node = d->_findNode(key);
         if (!node) return;
-        const auto type = node->getIsFooterNode() ? NNavigationType::FooterNode
-            : (node->getIsExpanderNode() ? NNavigationType::ExpanderNode : NNavigationType::PageNode);
+        const auto type = node->getNodeType();
         emit navigationNodeMoved(type, key, getNodeParentKey(key), getNodeIndex(key));
     };
     connect(d->_navigationModel, &NNavigationModel::nodeMoved, this, nodeMoved);
@@ -191,6 +190,24 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
 }
 
 NNavigationBar::~NNavigationBar() {}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addSeparatorNode(QString& key, QString parentKey) {
+    const auto result = d_ptr->_navigationModel->addSeparatorNode(key, parentKey);
+    if (result == NNavigationType::Success) {
+        d_ptr->_refreshNode(key);
+        emit navigationNodeAdded(NNavigationType::SeparatorNode, key, nullptr);
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addHeaderNode(QString title, QString& key, QString parentKey) {
+    const auto result = d_ptr->_navigationModel->addHeaderNode(title, key, parentKey);
+    if (result == NNavigationType::Success) {
+        d_ptr->_refreshNode(key);
+        emit navigationNodeAdded(NNavigationType::HeaderNode, key, nullptr);
+    }
+    return result;
+}
 
 void NNavigationBar::setHeaderWidget(QWidget* widget) {
     Q_D(NNavigationBar);
@@ -522,8 +539,7 @@ void NNavigationBar::removeNavigationNode(QString nodeKey) {
     for (int i = 0; i < subtree.size(); ++i) subtree.append(subtree.at(i)->getChildrenNodes());
     QList<QPair<QString, NNavigationType::NavigationNodeType>> removed;
     for (auto* child : subtree) {
-        const auto type = child->getIsFooterNode() ? NNavigationType::FooterNode
-            : (child->getIsExpanderNode() ? NNavigationType::ExpanderNode : NNavigationType::PageNode);
+        const auto type = child->getNodeType();
         removed.append({child->getNodeKey(), type});
     }
     const bool footer = node->getIsFooterNode();
@@ -550,7 +566,7 @@ void NNavigationBar::setNodeKeyPoints(QString nodeKey, int keyPoints) {
     NNavigationNode* node = d->_navigationModel->getNavigationNode(nodeKey);
     if (!node) {
         node = d->_footerModel->getNavigationNode(nodeKey);
-    } else if (node->getIsExpanderNode()) {
+    } else if (node->getIsExpanderNode() || node->isDecorative()) {
         return;
     }
 
@@ -595,7 +611,7 @@ int NNavigationBar::getNodeKeyPoints(QString nodeKey) const {
     NNavigationNode* node = d->_navigationModel->getNavigationNode(nodeKey);
     if (!node) {
         node = d->_footerModel->getNavigationNode(nodeKey);
-    } else if (node->getIsExpanderNode()) {
+    } else if (node->getIsExpanderNode() || node->isDecorative()) {
         return -1;
     }
 
@@ -608,7 +624,7 @@ int NNavigationBar::getNodeKeyPoints(QString nodeKey) const {
 
 bool NNavigationBar::setNodeTitle(const QString& nodeKey, const QString& title) {
     auto* node = d_ptr->_findNode(nodeKey);
-    if (!node) return false;
+    if (!node || node->getNodeType() == NNavigationType::SeparatorNode) return false;
     if (node->getNodeTitle() != title) node->setNodeTitle(title);
     return true;
 }
@@ -620,7 +636,7 @@ QString NNavigationBar::getNodeTitle(const QString& nodeKey) const {
 
 bool NNavigationBar::setNodeIcon(const QString& nodeKey, NRegularIconType::Icon icon) {
     auto* node = d_ptr->_findNode(nodeKey);
-    if (!node) return false;
+    if (!node || node->isDecorative()) return false;
     const bool changed = node->getFilledIcon() != NFilledIconType::None || node->getIcon() != icon;
     if (changed) {
         const QSignalBlocker blocker(node);
@@ -633,7 +649,7 @@ bool NNavigationBar::setNodeIcon(const QString& nodeKey, NRegularIconType::Icon 
 
 bool NNavigationBar::setNodeIcon(const QString& nodeKey, NFilledIconType::Icon icon) {
     auto* node = d_ptr->_findNode(nodeKey);
-    if (!node) return false;
+    if (!node || node->isDecorative()) return false;
     const bool changed = node->getIcon() != NRegularIconType::None || node->getFilledIcon() != icon;
     if (changed) {
         const QSignalBlocker blocker(node);
@@ -700,7 +716,7 @@ void NNavigationBar::navigation(QString pageKey, bool isLogClicked) {
         node = d->_footerModel->getNavigationNode(pageKey);
     }
 
-    if (node) {
+    if (node && !node->isDecorative()) {
         if (!isLogClicked && !node->getIsExpanderNode() && (!node->getIsFooterNode() || node->getIsHasFooterPage())) {
             d->_router->replaceRoute(pageKey);
             return;

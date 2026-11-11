@@ -90,6 +90,8 @@ void NNavigationStyle::drawPrimitive(PrimitiveElement    element,
     switch (element) {
         case QStyle::PE_PanelItemViewItem: {
             if (const QStyleOptionViewItem* vopt = qstyleoption_cast<const QStyleOptionViewItem*>(option)) {
+                auto* node = static_cast<NNavigationNode*>(vopt->index.internalPointer());
+                if (node && node->isDecorative()) return;
                 painter->save();
                 QModelIndex index = vopt->index;
                 painter->setRenderHint(QPainter::Antialiasing);
@@ -147,12 +149,33 @@ void NNavigationStyle::drawControl(ControlElement      element,
         }
         case QStyle::CE_ItemViewItem: {
             if (const QStyleOptionViewItem* vopt = qstyleoption_cast<const QStyleOptionViewItem*>(option)) {
+                auto* node = static_cast<NNavigationNode*>(vopt->index.internalPointer());
+                if (node && node->isDecorative()) {
+                    painter->save();
+                    painter->setClipRect(vopt->rect, Qt::IntersectClip);
+                    if (node->getNodeType() == NNavigationType::SeparatorNode) {
+                        painter->setPen(QPen(NThemeColor(NFluentColorKey::DividerStrokeColorDefault, _themeMode), 1));
+                        const int inset = widget && widget->width() <= 60 ? 8 : 12;
+                        painter->drawLine(vopt->rect.left() + inset, vopt->rect.center().y(),
+                                          vopt->rect.right() - inset, vopt->rect.center().y());
+                    } else {
+                        auto font = painter->font();
+                        font.setWeight(QFont::DemiBold);
+                        painter->setFont(font);
+                        painter->setPen(NThemeColor(node->isEffectivelyEnabled() ? NFluentColorKey::TextFillColorSecondary
+                                                                                : NFluentColorKey::TextFillColorDisabled, _themeMode));
+                        const QRect textRect = vopt->rect.adjusted(12, 6, -12, 0);
+                        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
+                                          painter->fontMetrics().elidedText(node->getNodeTitle(), Qt::ElideRight, textRect.width()));
+                    }
+                    painter->restore();
+                    return;
+                }
                 this->drawPrimitive(QStyle::PE_PanelItemViewItem, option, painter, widget);
                 QRect itemRect = option->rect;
                 painter->save();
                 painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform |
                                         QPainter::TextAntialiasing);
-                NNavigationNode*  node = static_cast<NNavigationNode*>(vopt->index.internalPointer());
                 NNavigationModel* model =
                     dynamic_cast<NNavigationModel*>(const_cast<QAbstractItemModel*>(vopt->index.model()));
 
@@ -316,7 +339,10 @@ QSize NNavigationStyle::sizeFromContents(ContentsType        type,
     switch (type) {
         case QStyle::CT_ItemViewItem: {
             QSize itemSize = QProxyStyle::sizeFromContents(type, option, size, widget);
-            itemSize.setHeight(_pItemHeight);
+            auto* vopt = qstyleoption_cast<const QStyleOptionViewItem*>(option);
+            auto* node = vopt && vopt->index.isValid() ? static_cast<NNavigationNode*>(vopt->index.internalPointer()) : nullptr;
+            itemSize.setHeight(node && node->isDecorative()
+                ? (node->getNodeType() == NNavigationType::SeparatorNode ? 12 : 32) : _pItemHeight);
             return itemSize;
         }
         default: {

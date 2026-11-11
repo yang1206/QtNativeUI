@@ -32,9 +32,8 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
                                                                              bool                   isHasFooterPage,
                                                                              int                    keyPoints,
                                                                              NRegularIconType::Icon icon) {
-    NNavigationNode* node = new NNavigationNode(footerTitle);
+    NNavigationNode* node = new NNavigationNode(footerTitle, nullptr, NNavigationType::FooterNode);
     node->setKeyPoints(qMax(0, keyPoints));
-    node->setIsFooterNode(true);
     node->setIsHasFooterPage(isHasFooterPage);
     node->setIcon(icon);
     footerKey = node->getNodeKey();
@@ -57,9 +56,8 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
                                                                              bool                  isHasFooterPage,
                                                                              int                   keyPoints,
                                                                              NFilledIconType::Icon icon) {
-    NNavigationNode* node = new NNavigationNode(footerTitle);
+    NNavigationNode* node = new NNavigationNode(footerTitle, nullptr, NNavigationType::FooterNode);
     node->setKeyPoints(qMax(0, keyPoints));
-    node->setIsFooterNode(true);
     node->setIsHasFooterPage(isHasFooterPage);
     node->setFilledIcon(icon);
     footerKey = node->getNodeKey();

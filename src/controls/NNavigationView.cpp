@@ -26,6 +26,14 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
 
 NNavigationView::~NNavigationView() {}
 
+NNavigationType::NodeOperateReturnType NNavigationView::addSeparatorNode(QString& key, QString parentKey) {
+    return d_ptr->_navigationBar->addSeparatorNode(key, parentKey);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addHeaderNode(QString title, QString& key, QString parentKey) {
+    return d_ptr->_navigationBar->addHeaderNode(title, key, parentKey);
+}
+
 void NNavigationView::setHeaderWidget(QWidget* widget) {
     Q_D(NNavigationView);
     d->_navigationBar->setHeaderWidget(widget);

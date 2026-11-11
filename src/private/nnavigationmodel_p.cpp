@@ -2,9 +2,8 @@
 #include <QPointer>
 
 NNavigationModel::NNavigationModel(QObject* parent) : QAbstractItemModel(parent) {
-    _rootNode = new NNavigationNode("root");
+    _rootNode = new NNavigationNode("root", nullptr, NNavigationType::ExpanderNode);
     _rootNode->setIsRootNode(true);
-    _rootNode->setIsExpanderNode(true);
     _pSelectedNode = nullptr;
     _pSelectedExpandedNode = nullptr;
 }
@@ -41,20 +40,20 @@ QVariant NNavigationModel::data(const QModelIndex& index, int role) const {
 Qt::ItemFlags NNavigationModel::flags(const QModelIndex& index) const {
     if (!index.isValid() || index.model() != this) return Qt::NoItemFlags;
     auto* node = static_cast<NNavigationNode*>(index.internalPointer());
+    if (node->isDecorative()) return Qt::NoItemFlags;
     return node->isEffectivelyEnabled() && node->isEffectivelyVisible()
         ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags;
 }
 
 NNavigationType::NodeOperateReturnType NNavigationModel::insertNode(
     const QString& title, QString& key, const QString& parentKey, bool expander, int keyPoints,
-    NRegularIconType::Icon regular, NFilledIconType::Icon filled) {
+    NRegularIconType::Icon regular, NFilledIconType::Icon filled, NNavigationType::NavigationNodeType leafType) {
     auto* parent = parentKey.isEmpty() ? _rootNode : _nodesMap.value(parentKey);
     if (!parent) return NNavigationType::TargetNodeInvalid;
     if (!parent->getIsExpanderNode()) return NNavigationType::TargetNodeTypeError;
     if (parent->getDepth() >= 10) return NNavigationType::TargetNodeDepthLimit;
-    auto* node = new NNavigationNode(title, parent);
+    auto* node = new NNavigationNode(title, parent, expander ? NNavigationType::ExpanderNode : leafType);
     node->setDepth(parent->getDepth() + 1);
-    node->setIsExpanderNode(expander);
     node->setIcon(regular);
     node->setFilledIcon(filled);
     node->setKeyPoints(qMax(0, keyPoints));
@@ -74,6 +73,21 @@ NNavigationType::NodeOperateReturnType NNavigationModel::insertNode(
     });
     key = node->getNodeKey();
     return NNavigationType::Success;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationModel::addSeparatorNode(QString& key, const QString& parentKey) {
+    return insertNode({}, key, parentKey, false, 0, NRegularIconType::None, NFilledIconType::None, NNavigationType::SeparatorNode);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationModel::addHeaderNode(const QString& title, QString& key, const QString& parentKey) {
+    return insertNode(title, key, parentKey, false, 0, NRegularIconType::None, NFilledIconType::None, NNavigationType::HeaderNode);
+}
+
+QList<NNavigationNode*> NNavigationModel::getHeaderNodes() const {
+    QList<NNavigationNode*> headers;
+    for (auto* node : _nodesMap)
+        if (node->getNodeType() == NNavigationType::HeaderNode) headers.append(node);
+    return headers;
 }
 
 NNavigationType::NodeOperateReturnType NNavigationModel::addExpanderNode(QString title, QString& key, NRegularIconType::Icon icon) {

@@ -283,6 +283,11 @@ void NNavigationTreeView::mouseMoveEvent(QMouseEvent* event) {
         }
 
         NNavigationNode* posNode = static_cast<NNavigationNode*>(posIndex.internalPointer());
+        if (posNode->isDecorative()) {
+            if (_compactToolTip) _compactToolTip->hide();
+            QTreeView::mouseMoveEvent(event);
+            return;
+        }
         NToolTip*        tip     = compactToolTip();
         tip->setText(posNode->getNodeTitle());
         tip->move(viewport()->mapToGlobal(QPoint(width() + 5, event->pos().y() - tip->height() / 2)));
@@ -334,6 +339,10 @@ bool NNavigationTreeView::eventFilter(QObject* watched, QEvent* event) {
                 }
 
                 NNavigationNode* posNode = static_cast<NNavigationNode*>(posIndex.internalPointer());
+                if (posNode->isDecorative()) {
+                    if (_compactToolTip) _compactToolTip->hide();
+                    break;
+                }
                 NToolTip*        tip     = compactToolTip();
                 tip->setText(posNode->getNodeTitle());
                 tip->move(viewport()->mapToGlobal(QPoint(width() + 5, viewport()->mapFromGlobal(QCursor::pos()).y() - tip->height() / 2)));

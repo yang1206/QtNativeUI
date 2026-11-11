@@ -326,6 +326,116 @@ void showNodeStateDemo(QWidget* parent) {
     updateStatus();
     window->show();
 }
+
+void showNavigationGroupingDemo(QWidget* parent) {
+    auto* window = new QWidget(parent, Qt::Window);
+    window->setObjectName("navigationGroupingDemo");
+    window->setWindowTitle("导航分隔线与分组标题");
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->resize(900, 760);
+    window->setMinimumSize(660, 640);
+    window->setAutoFillBackground(true);
+    auto updateTheme = [window] {
+        auto palette = window->palette();
+        palette.setColor(QPalette::Window, NThemeColor(NFluentColorKey::SolidBackgroundFillColorBase, nTheme->themeMode()));
+        palette.setColor(QPalette::WindowText, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
+        palette.setColor(QPalette::Text, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
+        palette.setColor(QPalette::PlaceholderText, NThemeColor(NFluentColorKey::TextFillColorSecondary, nTheme->themeMode()));
+        window->setPalette(palette);
+        for (auto* input : window->findChildren<QLineEdit*>()) {
+            auto inputPalette = input->palette();
+            inputPalette.setColor(QPalette::PlaceholderText, palette.color(QPalette::PlaceholderText));
+            input->setPalette(inputPalette);
+        }
+    };
+    updateTheme();
+    QObject::connect(nTheme, &NTheme::themeModeChanged, window, updateTheme);
+    auto* layout = new QVBoxLayout(window);
+    layout->setContentsMargins(16, 16, 16, 16);
+    layout->setSpacing(12);
+    auto* nav = new NNavigationView(window);
+    nav->setObjectName("groupingNavigation");
+    nav->setDisplayMode(NNavigationType::Maximal);
+    layout->addWidget(nav, 1);
+    auto makePage = [nav](const QString& title, const QString& description) {
+        auto* page = new QWidget(nav);
+        auto* content = new QVBoxLayout(page);
+        content->setContentsMargins(24, 24, 24, 24);
+        content->setSpacing(12);
+        content->addWidget(new NLabel(title, NLabelType::Title, page));
+        auto* body = new NLabel(description, NLabelType::Body, page);
+        body->setWordWrap(true);
+        content->addWidget(body);
+        content->addStretch();
+        return page;
+    };
+    QString commonHeader, workspaceHeader, projectHeader, referenceHeader;
+    QString rootSeparator, projectSeparator, group, settings;
+    nav->addHeaderNode("常用", commonHeader);
+    nav->addPageNode("首页", makePage("分隔线与分组标题", "标题用于说明后续条目的用途，分隔线用于划分区域。它们不会被选中，也不会切换页面。可用下方控件调整显示方式。"),
+                     NRegularIconType::Home16Regular);
+    nav->addSeparatorNode(rootSeparator);
+    nav->addHeaderNode("工作区", workspaceHeader);
+    nav->addExpanderNode("项目", group, NRegularIconType::Folder16Regular);
+    nav->addHeaderNode("项目页面", projectHeader, group);
+    nav->addPageNode("文档", makePage("文档", "标题和分隔线也可放在可折叠分组内。折叠“项目”可以查看混合行高的收起效果。"),
+                     group, NRegularIconType::Document16Regular);
+    nav->addPageNode("报表", makePage("报表", "使用方向键浏览导航，焦点会跳过标题和分隔线。"),
+                     group, NRegularIconType::Document16Regular);
+    nav->addSeparatorNode(projectSeparator, group);
+    nav->addHeaderNode("参考", referenceHeader, group);
+    nav->addPageNode("参考资料", makePage("参考资料", "紧凑模式下，点击“项目”图标查看含标题和分隔线的弹出菜单。"),
+                     group, NRegularIconType::Info16Regular);
+    nav->addFooterNode("设置", makePage("设置", "页脚入口保持在导航底部。"), settings, 0, NRegularIconType::Settings16Regular);
+    nav->expandNavigationNode(group);
+
+    auto* controls = new QGridLayout;
+    controls->setHorizontalSpacing(12);
+    controls->setVerticalSpacing(10);
+    controls->setColumnStretch(1, 1);
+    auto* mode = new NComboBox({"完整 Maximal", "紧凑 Compact", "最小 Minimal"}, window);
+    mode->setObjectName("groupingDisplayMode");
+    mode->setAccessibleName("导航显示模式");
+    auto* headers = new NToggleSwitch("显示标题", window);
+    headers->setObjectName("groupingHeadersVisible");
+    headers->setChecked(true);
+    auto* separators = new NToggleSwitch("显示分隔线", window);
+    separators->setObjectName("groupingSeparatorsVisible");
+    separators->setChecked(true);
+    auto* title = new NLineEdit(window);
+    title->setProperty("demoRole", "groupingHeaderTitle");
+    title->setAccessibleName("项目内的标题");
+    title->setText("项目页面");
+    auto* apply = new NPushButton("应用标题", window);
+    apply->setProperty("demoRole", "groupingApplyTitle");
+    controls->addWidget(new NLabel("显示模式", window), 0, 0);
+    controls->addWidget(mode, 0, 1);
+    controls->addWidget(headers, 0, 2);
+    controls->addWidget(separators, 0, 3);
+    controls->addWidget(new NLabel("项目内标题", window), 1, 0);
+    controls->addWidget(title, 1, 1, 1, 2);
+    controls->addWidget(apply, 1, 3);
+    layout->addLayout(controls);
+    auto* hint = new NLabel("紧凑侧栏隐藏标题、保留分隔线；分组菜单仍显示标题。标题本身不包含子项。", NLabelType::Caption, window);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    QObject::connect(mode, qOverload<int>(&NComboBox::currentIndexChanged), window, [nav](int index) {
+        const NNavigationType::NavigationDisplayMode modes[]{NNavigationType::Maximal, NNavigationType::Compact, NNavigationType::Minimal};
+        if (index >= 0 && index < 3) nav->setDisplayMode(modes[index]);
+    });
+    const QStringList headerKeys{commonHeader, workspaceHeader, projectHeader, referenceHeader};
+    QObject::connect(headers, &NToggleSwitch::checkedChanged, window, [nav, headerKeys](bool visible) {
+        for (const auto& key : headerKeys) nav->setNodeVisible(key, visible);
+    });
+    const QStringList separatorKeys{rootSeparator, projectSeparator};
+    QObject::connect(separators, &NToggleSwitch::checkedChanged, window, [nav, separatorKeys](bool visible) {
+        for (const auto& key : separatorKeys) nav->setNodeVisible(key, visible);
+    });
+    QObject::connect(apply, &NPushButton::clicked, window, [nav, projectHeader, title] {
+        nav->setNodeTitle(projectHeader, title->text());
+    });
+    window->show();
+}
 }
 
 NavigationViewPage::NavigationViewPage(QWidget* parent)
@@ -446,6 +556,18 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
     connect(stateButton, &NPushButton::clicked, this, [this] { showNodeStateDemo(this); });
     stateLayout->addWidget(stateButton, 0, Qt::AlignLeft);
     addSection("节点状态与结构", stateLayout);
+
+    auto* groupingLayout = new QVBoxLayout;
+    groupingLayout->setSpacing(12);
+    auto* groupingDescription = new NLabel("在根级和可折叠分组内加入静态标题与分隔线，切换显示模式并调整标题和可见性。", NLabelType::Body, this);
+    groupingDescription->setWordWrap(true);
+    groupingLayout->addWidget(groupingDescription);
+    auto* groupingButton = new NPushButton("标题与分隔线演示", this);
+    groupingButton->setProperty("demoRole", "openNavigationGroupingDemo");
+    groupingButton->setFixedSize(180, 40);
+    connect(groupingButton, &NPushButton::clicked, this, [this] { showNavigationGroupingDemo(this); });
+    groupingLayout->addWidget(groupingButton, 0, Qt::AlignLeft);
+    addSection("分隔线与分组标题", groupingLayout);
 
     QHBoxLayout* transitionLayout = new QHBoxLayout();
     transitionLayout->setSpacing(16);

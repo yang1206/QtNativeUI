@@ -1,7 +1,8 @@
 #include "nnavigationnode_p.h"
 #include <QUuid>
 
-NNavigationNode::NNavigationNode(QString nodeTitle, NNavigationNode* parent) : QObject(parent) {
+NNavigationNode::NNavigationNode(QString nodeTitle, NNavigationNode* parent, NNavigationType::NavigationNodeType type)
+    : QObject(parent), _nodeType(type) {
     _pDepth           = 0;
     _pKeyPoints       = 0;
     _nodeKey          = QUuid::createUuid().toString().remove("{").remove("}").remove("-");
@@ -9,10 +10,8 @@ NNavigationNode::NNavigationNode(QString nodeTitle, NNavigationNode* parent) : Q
     _pIsEnabled       = true;
     _pIsHidden        = false;
     _pIsRootNode      = false;
-    _pIsFooterNode    = false;
     _pIsHasFooterPage = false;
     _pParentNode      = parent;
-    _pIsExpanderNode  = false;
     _pIsVisible       = false;
     _pIcon            = NRegularIconType::None;
     _pFilledIcon      = NFilledIconType::None;
@@ -71,7 +70,7 @@ bool NNavigationNode::getIsHasPageChild() const {
         return false;
     }
     for (auto childNode : _pChildrenNodes) {
-        if (!childNode->getIsExpanderNode()) {
+        if (childNode->getNodeType() == NNavigationType::PageNode) {
             return true;
         }
         if (childNode->getIsHasPageChild()) {
@@ -82,13 +81,13 @@ bool NNavigationNode::getIsHasPageChild() const {
 }
 
 void NNavigationNode::appendChildNode(NNavigationNode* childNode) {
-    if (_pIsExpanderNode) {
+    if (getIsExpanderNode()) {
         _pChildrenNodes.append(childNode);
     }
 }
 
 void NNavigationNode::removeChildNode(NNavigationNode* childNode) {
-    if (_pIsExpanderNode) {
+    if (getIsExpanderNode()) {
         _pChildrenNodes.removeOne(childNode);
     }
 }

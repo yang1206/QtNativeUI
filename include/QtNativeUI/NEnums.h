@@ -169,7 +169,9 @@ Q_ENUM_CREATE(NavigationDisplayMode)
 enum NavigationNodeType {
     PageNode,  // 页面节点
     FooterNode, // 页脚节点
-    ExpanderNode // 分组节点
+    ExpanderNode, // 分组节点
+    SeparatorNode, // 分隔线
+    HeaderNode // 静态分组标题
 };
 Q_ENUM_CREATE(NavigationNodeType)
 

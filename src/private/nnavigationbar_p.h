@@ -83,6 +83,7 @@ class NNavigationBarPrivate : public QObject {
     NNavigationNode* _findNode(const QString& key) const;
     void _invokeNode(const QString& key);
     void _refreshNode(const QString& key);
+    void _syncNodeVisibility(NNavigationNode* node);
     void _syncSuggestion(NNavigationNode* node);
     void _updateFooterLayout();
     void _updateCompactMenu();

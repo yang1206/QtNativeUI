@@ -4,6 +4,7 @@
 #include <QPersistentModelIndex>
 #include <QObject>
 #include "QtNativeUI/NIcon.h"
+#include "QtNativeUI/NEnums.h"
 #include "QtNativeUI/stdafx.h"
 
 class NNavigationNode : public QObject {
@@ -16,21 +17,26 @@ class NNavigationNode : public QObject {
     Q_PROPERTY_CREATE(int, KeyPoints)
     Q_PROPERTY_CREATE(int, Depth)
     Q_PROPERTY_CREATE(bool, IsRootNode)
-    Q_PROPERTY_CREATE(bool, IsFooterNode)
     Q_PROPERTY_CREATE(bool, IsHasFooterPage)
-    Q_PROPERTY_CREATE(bool, IsExpanderNode)
     Q_PROPERTY_CREATE(bool, IsVisible)
     Q_PROPERTY_CREATE(QString, NodeTitle)
     Q_PROPERTY_CREATE(bool, IsEnabled)
     Q_PROPERTY_CREATE(bool, IsHidden)
 
   public:
-    explicit NNavigationNode(QString nodeTitle, NNavigationNode* parent = nullptr);
+    explicit NNavigationNode(QString nodeTitle, NNavigationNode* parent = nullptr,
+                             NNavigationType::NavigationNodeType type = NNavigationType::PageNode);
     ~NNavigationNode();
 
     QString getNodeKey() const;
     bool isEffectivelyEnabled() const;
     bool isEffectivelyVisible() const;
+    NNavigationType::NavigationNodeType getNodeType() const { return _nodeType; }
+    bool getIsExpanderNode() const { return _nodeType == NNavigationType::ExpanderNode; }
+    bool getIsFooterNode() const { return _nodeType == NNavigationType::FooterNode; }
+    bool isDecorative() const {
+        return _nodeType == NNavigationType::SeparatorNode || _nodeType == NNavigationType::HeaderNode;
+    }
 
   signals:
     void presentationChanged();
@@ -57,6 +63,7 @@ class NNavigationNode : public QObject {
 
   private:
     QString _nodeKey   = "";
+    const NNavigationType::NavigationNodeType _nodeType;
     bool    _isExpanded{false};
 };
 

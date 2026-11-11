@@ -55,9 +55,8 @@ NNavigationNode* NNavigationBarPrivate::_findNode(const QString& key) const {
 void NNavigationBarPrivate::_invokeNode(const QString& key) {
     Q_Q(NNavigationBar);
     QPointer<NNavigationNode> node = _findNode(key);
-    if (!node || !node->isEffectivelyEnabled() || !node->isEffectivelyVisible()) return;
-    const auto type = node->getIsFooterNode() ? NNavigationType::FooterNode
-        : (node->getIsExpanderNode() ? NNavigationType::ExpanderNode : NNavigationType::PageNode);
+    if (!node || node->isDecorative() || !node->isEffectivelyEnabled() || !node->isEffectivelyVisible()) return;
+    const auto type = node->getNodeType();
     QPointer<NNavigationBar> self(q);
     emit q->itemInvoked(type, key);
     // 应用可以在触发回调中移除或禁用入口。
@@ -67,7 +66,7 @@ void NNavigationBarPrivate::_invokeNode(const QString& key) {
 }
 
 void NNavigationBarPrivate::_syncSuggestion(NNavigationNode* node) {
-    if (node->getIsExpanderNode()) return;
+    if (node->getIsExpanderNode() || node->isDecorative()) return;
     const QString key = node->getNodeKey();
     const QString old = _suggestKeyMap.take(key);
     if (node->isEffectivelyVisible() && node->isEffectivelyEnabled() && !node->getNodeTitle().isEmpty()) {
@@ -87,17 +86,20 @@ void NNavigationBarPrivate::_refreshNode(const QString& key) {
     QList<NNavigationNode*> subtree{node};
     for (int i = 0; i < subtree.size(); ++i) subtree.append(subtree.at(i)->getChildrenNodes());
     for (auto* child : subtree) {
-        const QModelIndex index = child->getModelIndex();
-        if (!child->getIsFooterNode()) {
-            const bool hidden = child->getIsHidden();
-            if (_navigationView->isRowHidden(index.row(), index.parent()) != hidden)
-                _navigationView->setRowHidden(index.row(), index.parent(), hidden);
-        }
+        if (!child->getIsFooterNode()) _syncNodeVisibility(child);
         _syncSuggestion(child);
     }
     _updateFooterLayout();
     _updateCompactMenu();
     _resetNodeSelected();
+}
+
+void NNavigationBarPrivate::_syncNodeVisibility(NNavigationNode* node) {
+    const QModelIndex index = node->getModelIndex();
+    const bool hidden = node->getIsHidden()
+        || (node->getNodeType() == NNavigationType::HeaderNode && _currentDisplayMode != NNavigationType::Maximal);
+    if (_navigationView->isRowHidden(index.row(), index.parent()) != hidden)
+        _navigationView->setRowHidden(index.row(), index.parent(), hidden);
 }
 
 void NNavigationBarPrivate::_updateFooterLayout() {
@@ -128,7 +130,7 @@ void NNavigationBarPrivate::_updateCompactMenu() {
         for (auto* action : menu->actions()) {
             auto* node = _findNode(action->data().toString());
             action->setVisible(node && node->isEffectivelyVisible());
-            action->setEnabled(node && node->isEffectivelyEnabled());
+            action->setEnabled(node && !node->isDecorative() && node->isEffectivelyEnabled());
             if (node) {
                 action->setText(node->getNodeTitle());
                 action->setIcon(node->getIcon() != NRegularIconType::None
@@ -171,6 +173,7 @@ void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool log
     Q_Q(NNavigationBar);
     if (!index.isValid() || index.model() != _navigationModel) return;
     auto* node = static_cast<NNavigationNode*>(index.internalPointer());
+    if (node->isDecorative()) return;
     if (node->getIsExpanderNode()) {
         _expandOrCollpaseExpanderNode(node, !_navigationView->isExpanded(index));
         _resetNodeSelected();
@@ -329,7 +332,16 @@ void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     std::function<void(NMenu*, NNavigationNode*)> appendChildren = [&](NMenu* parent, NNavigationNode* group) {
         for (auto* child : group->getChildrenNodes()) {
-            if (child->getIsExpanderNode()) {
+            if (child->getNodeType() == NNavigationType::SeparatorNode) {
+                parent->QMenu::addSeparator()->setData(child->getNodeKey());
+            } else if (child->getNodeType() == NNavigationType::HeaderNode) {
+                auto* header = parent->addAction(child->getNodeTitle());
+                header->setData(child->getNodeKey());
+                auto font = parent->font();
+                font.setWeight(QFont::DemiBold);
+                header->setFont(font);
+                header->setEnabled(false);
+            } else if (child->getIsExpanderNode()) {
                 auto* submenu = new NMenu(child->getNodeTitle(), parent);
                 parent->addMenu(submenu)->setData(child->getNodeKey());
                 appendChildren(submenu, child);
@@ -359,6 +371,7 @@ void NNavigationBarPrivate::_doComponentAnimation(NNavigationType::NavigationDis
     const auto previous = _currentDisplayMode;
     if (previous == NNavigationType::Maximal && mode != previous) _handleNavigationExpandState(true);
     _currentDisplayMode = mode;
+    for (auto* header : _navigationModel->getHeaderNodes()) _syncNodeVisibility(header);
     _navigationSuggestBox->setVisible(mode == NNavigationType::Maximal && _pIsSearchVisible);
     _searchButton->setVisible(mode == NNavigationType::Compact && _pIsSearchVisible);
     _navigationView->setVisible(mode != NNavigationType::Minimal);

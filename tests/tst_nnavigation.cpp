@@ -135,6 +135,11 @@ class TestNNavigation : public QObject {
     void moveFooterPreservesSelectionAndVisibility();
     void moveNodeRefreshesCompactMenu();
     void moveExpandedGroupAcrossCompactMode();
+    void decorativeNodesDoNotNavigate();
+    void decorativeNodeStateAndStructure();
+    void decorativeNodesInCompactMenu();
+    void decorativeNodePainting_data();
+    void decorativeNodePainting();
     void standaloneStackDestructionWhileAnimating();
     void invocationIsDistinctFromSelection();
     void nodeTitleUpdatesPresentation();
@@ -181,6 +186,237 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::decorativeNodesDoNotNavigate() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    auto* page = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QSignalSpy added(&view, &NNavigationView::navigationNodeAdded);
+    QString header, separator;
+    QCOMPARE(view.addHeaderNode("Library", header), NNavigationType::Success);
+    QCOMPARE(view.addSeparatorNode(separator), NNavigationType::Success);
+    QCOMPARE(added.size(), 2);
+    QCOMPARE(added.at(0).at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::HeaderNode);
+    QCOMPARE(added.at(1).at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::SeparatorNode);
+    QVERIFY(added.at(0).at(2).value<QWidget*>() == nullptr);
+    QCOMPARE(view.count(), 1);
+    view.addPageNode("Documents", page, icon);
+    QVERIFY(!view.router()->containsPage(header));
+    QVERIFY(!view.router()->containsPage(separator));
+    view.show();
+    QTest::qWait(30);
+    auto* tree = view.findChild<QTreeView*>();
+    auto* model = tree->model();
+    QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    for (int row : {1, 2}) {
+        const auto index = model->index(row, 0);
+        QVERIFY(!(model->flags(index) & Qt::ItemIsSelectable));
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(index).center());
+        tree->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTest::keyClick(tree, Qt::Key_Space);
+    }
+    view.navigation(header, false);
+    view.navigation(separator);
+    view.navigateTo(header);
+    QCOMPARE(invoked.size(), 0);
+    QCOMPARE(selected.size(), 0);
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(view.historyCount(), 0);
+    tree->setCurrentIndex(model->index(0, 0));
+    QTest::keyClick(tree, Qt::Key_Down);
+    QCOMPARE(tree->currentIndex(), model->index(3, 0));
+    QTest::keyClick(tree, Qt::Key_Return);
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(invoked.size(), 1);
+    auto* search = view.findChild<NAutoSuggestBox*>();
+    search->setFocus();
+    search->setText("Library");
+    auto* results = view.findChild<QWidget*>("NAutoSuggestPopup")->findChild<QListView*>();
+    QCOMPARE(results->model()->rowCount(), 0);
+}
+
+void TestNNavigation::decorativeNodeStateAndStructure() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString header, separator, group, childHeader;
+    view.addHeaderNode("Main", header);
+    view.addSeparatorNode(separator);
+    view.addExpanderNode("Group", group, icon);
+    view.addHeaderNode("Children", childHeader, group);
+    auto* tree = view.findChild<QTreeView*>();
+    auto* model = tree->model();
+    QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    const QPersistentModelIndex headerIndex(model->index(1, 0));
+    const QPersistentModelIndex separatorIndex(model->index(2, 0));
+    const QPersistentModelIndex groupIndex(model->index(3, 0));
+    QCOMPARE(view.count(), 1);
+    QVERIFY(view.setNodeTitle(header, "Renamed"));
+    QCOMPARE(headerIndex.data(Qt::AccessibleTextRole).toString(), QString("Renamed"));
+    QVERIFY(!view.setNodeTitle(separator, "Not a title"));
+    QVERIFY(!view.setNodeIcon(header, icon));
+    QVERIFY(!view.setNodeIcon(separator, NFilledIconType::Home16Filled));
+    view.setNodeKeyPoints(header, 7);
+    QCOMPARE(view.getNodeKeyPoints(header), -1);
+    QString invalid = "unchanged";
+    QCOMPARE(view.addSeparatorNode(invalid, "missing"), NNavigationType::TargetNodeInvalid);
+    QCOMPARE(view.addHeaderNode("Invalid", invalid, header), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(invalid, QString("unchanged"));
+    view.show();
+    QTest::qWait(30);
+    view.setDisplayMode(NNavigationType::Compact);
+    QVERIFY(tree->isRowHidden(headerIndex.row(), headerIndex.parent()));
+    QVERIFY(!tree->isRowHidden(separatorIndex.row(), separatorIndex.parent()));
+    QVERIFY(view.isNodeVisible(header));
+    QVERIFY(view.setNodeVisible(header, true));
+    QVERIFY(tree->isRowHidden(headerIndex.row(), headerIndex.parent()));
+    view.setNodeVisible(header, false);
+    view.setDisplayMode(NNavigationType::Maximal);
+    QVERIFY(tree->isRowHidden(headerIndex.row(), headerIndex.parent()));
+    view.setNodeVisible(header, true);
+    QVERIFY(!tree->isRowHidden(headerIndex.row(), headerIndex.parent()));
+    QSignalSpy moved(&view, &NNavigationView::navigationNodeMoved);
+    QCOMPARE(view.moveNavigationNode(header, group, 0), NNavigationType::Success);
+    QCOMPARE(headerIndex.parent(), QModelIndex(groupIndex));
+    QCOMPARE(moved.last().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::HeaderNode);
+    QCOMPARE(view.moveNavigationNode(separator, group), NNavigationType::Success);
+    QCOMPARE(moved.last().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::SeparatorNode);
+    QSignalSpy removed(&view, &NNavigationView::navigationNodeRemoved);
+    view.removeNavigationNode(group);
+    QVERIFY(!headerIndex.isValid());
+    QVERIFY(!separatorIndex.isValid());
+    QCOMPARE(removed.size(), 4);
+    QCOMPARE(removed.at(1).at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::HeaderNode);
+    QCOMPARE(removed.at(3).at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::SeparatorNode);
+    QCOMPARE(view.count(), 1);
+}
+
+void TestNNavigation::decorativeNodesInCompactMenu() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString group, header, separator, secondHeader;
+    view.addExpanderNode("Group", group, icon);
+    view.addHeaderNode("Primary", header, group);
+    auto* first = new QWidget;
+    view.addPageNode("First", first, group, icon);
+    view.addSeparatorNode(separator, group);
+    view.addHeaderNode("Secondary", secondHeader, group);
+    view.addPageNode("Second", new QWidget, group, icon);
+    view.setDisplayMode(NNavigationType::Compact);
+    view.show();
+    QTest::qWait(350);
+    auto* tree = view.findChild<QTreeView*>();
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(tree->model()->index(1, 0)).center());
+    auto* menu = view.findChild<NMenu*>();
+    QVERIFY(menu && menu->isVisible());
+    QCOMPARE(menu->actions().size(), 5);
+    auto* headerAction = menu->actions().at(0);
+    auto* separatorAction = menu->actions().at(2);
+    QVERIFY(!headerAction->isEnabled());
+    QVERIFY(separatorAction->isSeparator());
+    menu->setLightSeparatorColor(Qt::red);
+    menu->setDarkSeparatorColor(Qt::red);
+    QTest::qWait(200);
+    const QRect separatorRect = menu->actionGeometry(separatorAction);
+    QVERIFY(!separatorRect.isEmpty());
+    const QImage menuImage = menu->grab().toImage();
+    const qreal dpr = menuImage.devicePixelRatio();
+    const QRect pixels(qRound(separatorRect.x() * dpr), qRound(separatorRect.y() * dpr),
+                       qRound(separatorRect.width() * dpr), qRound(separatorRect.height() * dpr));
+    QVERIFY2(colorPixels(menuImage.copy(pixels), Qt::red) > 0,
+             "Compact menu separator must paint within its own action rectangle");
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    headerAction->trigger();
+    separatorAction->trigger();
+    QCOMPARE(invoked.size(), 0);
+    view.setNodeTitle(header, "Updated header");
+    QCOMPARE(headerAction->text(), QString("Updated header"));
+    view.setNodeEnabled(header, true);
+    QVERIFY(!headerAction->isEnabled());
+    view.setNodeVisible(header, false);
+    view.setNodeVisible(separator, false);
+    QVERIFY(!headerAction->isVisible());
+    QVERIFY(!separatorAction->isVisible());
+    view.setNodeVisible(header, true);
+    QVERIFY(headerAction->isVisible());
+    menu->setActiveAction(nullptr);
+    QTest::keyClick(menu, Qt::Key_Down);
+    QCOMPARE(menu->activeAction(), menu->actions().at(1));
+    menu->actions().at(1)->trigger();
+    QCOMPARE(view.currentWidget(), first);
+    QCOMPARE(invoked.size(), 1);
+    menu->close();
+}
+
+void TestNNavigation::decorativeNodePainting_data() {
+    QTest::addColumn<bool>("dark");
+    QTest::newRow("light") << false;
+    QTest::newRow("dark") << true;
+}
+
+void TestNNavigation::decorativeNodePainting() {
+    QFETCH(bool, dark);
+    const auto previousTheme = nTheme->themeMode();
+    nTheme->setThemeMode(dark ? NThemeType::Dark : NThemeType::Light);
+    NNavigationView view;
+    configure(view);
+    QString header, separator;
+    view.addHeaderNode("Workspace", header);
+    view.addSeparatorNode(separator);
+    view.addPageNode("Home", new QWidget, icon);
+    view.show();
+    QTest::qWait(30);
+    auto* tree = view.findChild<QTreeView*>();
+    const auto headerIndex = tree->model()->index(0, 0);
+    const auto separatorIndex = tree->model()->index(1, 0);
+    QCOMPARE(tree->visualRect(headerIndex).height(), 32);
+    QCOMPARE(tree->visualRect(separatorIndex).height(), 12);
+    const auto render = [&](const QModelIndex& index, bool highlighted) {
+        QImage image(280, tree->visualRect(index).height(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setFont(tree->font());
+        QStyleOptionViewItem option;
+        option.initFrom(tree);
+        option.index = index;
+        option.rect = image.rect();
+        option.state = highlighted ? QStyle::State_Selected | QStyle::State_MouseOver : QStyle::State_None;
+        tree->style()->drawControl(QStyle::CE_ItemViewItem, &option, &painter, tree);
+        return image;
+    };
+    for (const auto& index : {headerIndex, separatorIndex}) {
+        const QImage normal = render(index, false);
+        QCOMPARE(render(index, true), normal);
+        bool hasInk = false;
+        for (int y = 0; y < normal.height(); ++y)
+            for (int x = 0; x < normal.width(); ++x) hasInk |= normal.pixelColor(x, y).alpha() > 0;
+        QVERIFY(hasInk);
+    }
+    NMenu menu;
+    const auto renderMenuHeader = [&](QFont::Weight weight) {
+        QImage image(200, 32, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setFont(menu.font());
+        QStyleOptionMenuItem option;
+        option.initFrom(&menu);
+        option.rect = image.rect();
+        option.text = "Workspace";
+        option.state = QStyle::State_None;
+        option.font = menu.font();
+        option.font.setWeight(weight);
+        menu.style()->drawControl(QStyle::CE_MenuItem, &option, &painter, &menu);
+        return image;
+    };
+    QVERIFY(renderMenuHeader(QFont::Normal) != renderMenuHeader(QFont::DemiBold));
+    nTheme->setThemeMode(previousTheme);
 }
 
 void TestNNavigation::moveRowsPreservesPagesAndIndexes() {
@@ -767,18 +1003,24 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap_data() {
     QTest::addColumn<bool>("expanding");
     QTest::addColumn<bool>("reverse");
     QTest::addColumn<bool>("nested");
-    QTest::newRow("collapse") << false << false << false;
-    QTest::newRow("expand") << true << false << false;
-    QTest::newRow("reverse-collapse") << false << true << false;
-    QTest::newRow("reverse-expand") << true << true << false;
-    QTest::newRow("nested-selected-collapse") << false << false << true;
-    QTest::newRow("nested-selected-expand") << true << false << true;
+    QTest::addColumn<bool>("decorative");
+    QTest::newRow("collapse") << false << false << false << false;
+    QTest::newRow("expand") << true << false << false << false;
+    QTest::newRow("reverse-collapse") << false << true << false << false;
+    QTest::newRow("reverse-expand") << true << true << false << false;
+    QTest::newRow("nested-selected-collapse") << false << false << true << false;
+    QTest::newRow("nested-selected-expand") << true << false << true << false;
+    QTest::newRow("mixed-height-collapse") << false << false << false << true;
+    QTest::newRow("mixed-height-expand") << true << false << false << true;
+    QTest::newRow("mixed-height-reverse-collapse") << false << true << false << true;
+    QTest::newRow("mixed-height-reverse-expand") << true << true << false << true;
 }
 
 void TestNNavigation::groupAnimationFramesDoNotOverlap() {
     QFETCH(bool, expanding);
     QFETCH(bool, reverse);
     QFETCH(bool, nested);
+    QFETCH(bool, decorative);
     NNavigationView view;
     configure(view);
     view.addPageNode("Home", new QWidget, icon);
@@ -788,6 +1030,11 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
     if (nested) view.addExpanderNode("Nested", group, parent, icon);
     QWidget* firstPage = nullptr;
     for (int i = 0; i < 5; ++i) {
+        if (decorative) {
+            QString decoration;
+            if (i == 0) view.addHeaderNode("Pages", decoration, group);
+            if (i == 2) view.addSeparatorNode(decoration, group);
+        }
         auto* page = new QWidget;
         if (i == 0) firstPage = page;
         view.addPageNode(QString("Child %1").arg(i), page, group, NRegularIconType::None);
