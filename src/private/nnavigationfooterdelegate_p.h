@@ -10,7 +10,7 @@
 #include "nbaselistview.h"
 
 class NNavigationNode;
-class QPropertyAnimation;
+class NSelectionIndicatorSession;
 
 class NNavigationFooterDelegate : public QStyledItemDelegate {
     Q_OBJECT
@@ -37,20 +37,10 @@ class NNavigationFooterDelegate : public QStyledItemDelegate {
     int                   _iconAreaWidth{40};
     int                   _textRightSpacing{3};
     int                   _indicatorIconAreaWidth{24};
-    qreal                 _lastSelectMarkTop{10};
-    qreal                 _lastSelectMarkBottom{10};
-    qreal                 _selectMarkTop{10};
-    qreal                 _selectMarkBottom{10};
-    bool                  _isSelectMarkDisplay{true};
     qreal _paneExpansionProgress{1.0};
     int _compactIconAreaWidth{42};
-    QPointer<NNavigationNode> _lastSelectedNode{nullptr};
     NThemeType::ThemeMode _themeMode{NThemeType::Light};
-    QPropertyAnimation*   _lastSelectMarkTopAnimation{nullptr};
-    QPropertyAnimation*   _lastSelectMarkBottomAnimation{nullptr};
-    QPropertyAnimation*   _selectMarkTopAnimation{nullptr};
-    QPropertyAnimation*   _selectMarkBottomAnimation{nullptr};
-    bool                  _compareItemY(NNavigationNode* node1, NNavigationNode* node2);
+    NSelectionIndicatorSession* _selectionIndicator{nullptr};
 };
 
 #endif // NNavigationFooterDelegate_H

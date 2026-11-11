@@ -1,6 +1,7 @@
 #ifndef NSELECTIONINDICATOR_P_H
 #define NSELECTIONINDICATOR_P_H
 
+#include <QEasingCurve>
 #include <QObject>
 #include <QPainter>
 #include <QRectF>
@@ -15,7 +16,7 @@ class NSelectionIndicatorMotion : public QObject {
     Q_PROPERTY(qreal progress READ progress WRITE setProgress NOTIFY progressChanged)
 
   public:
-    enum class Direction { None, Up, Down };
+    enum class Direction { None, Up, Down, Left, Right };
 
     explicit NSelectionIndicatorMotion(QObject* parent = nullptr);
     ~NSelectionIndicatorMotion() override;
@@ -28,6 +29,7 @@ class NSelectionIndicatorMotion : public QObject {
     void start(bool animated);
     void finishImmediately();
     void reset();
+    void setTiming(int duration, QEasingCurve::Type curve);
 
   signals:
     void progressChanged(qreal value);
@@ -61,12 +63,15 @@ class NSelectionIndicatorSession : public QObject {
 
   public:
     using RectFn = std::function<QRectF()>;
+    enum class Style { Stretch, Navigation };
 
-    explicit NSelectionIndicatorSession(std::function<void()> repaint, QObject* parent = nullptr);
+    explicit NSelectionIndicatorSession(std::function<void()> repaint, QObject* parent = nullptr,
+                                         Style style = Style::Stretch, Qt::Orientation orientation = Qt::Vertical);
 
     void clear();
     void showAt(RectFn currentRect);
-    void transition(RectFn previousRect, RectFn currentRect, NSelectionIndicatorMotion::Direction direction);
+    void transition(RectFn previousRect, RectFn currentRect,
+                    NSelectionIndicatorMotion::Direction direction = NSelectionIndicatorMotion::Direction::None);
     QRectF currentRect() const;
 
   private:
@@ -74,6 +79,9 @@ class NSelectionIndicatorSession : public QObject {
     RectFn                    m_previousRect;
     RectFn                    m_currentRect;
     bool                      m_animateFromPrevious{false};
+    Style                     m_style;
+    Qt::Orientation           m_orientation;
+    QRectF                    m_previousMark, m_previousItem;
     std::function<void()>     m_repaint;
 };
 

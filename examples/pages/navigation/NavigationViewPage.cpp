@@ -8,6 +8,7 @@
 #include <QtNativeUI/NComboBox.h>
 #include <QtNativeUI/NLabel.h>
 #include <QtNativeUI/NLineEdit.h>
+#include <QtNativeUI/NMainWindow.h>
 #include <QtNativeUI/NNavigationView.h>
 #include <QtNativeUI/NPlainTextEdit.h>
 #include <QtNativeUI/NPushButton.h>
@@ -16,28 +17,47 @@
 #include <QtNativeUI/NToggleSwitch.h>
 
 namespace {
-void showPaneDemo(QWidget* parent, bool topDemo = false) {
-    auto* window = new QWidget(parent, Qt::Window);
-    window->setObjectName(topDemo ? "navigationTopDemo" : "navigationPaneDemo");
-    window->setWindowTitle(topDemo ? "顶部导航" : "导航面板与返回");
+NMainWindow* createDemoWindow(QWidget* parent = nullptr) {
+    auto* window = new NMainWindow(parent);
     window->setAttribute(Qt::WA_DeleteOnClose);
-    window->resize(1000, 680);
-    window->setAutoFillBackground(true);
-    auto updateTheme = [window] {
+    window->setCentralWidget(new QWidget(window));
+    return window;
+}
+
+void showDemoWindow(NMainWindow* window) {
+    window->ensurePolished();
+    auto updatePalette = [window] {
         auto palette = window->palette();
-        palette.setColor(QPalette::Window, NThemeColor(NFluentColorKey::SolidBackgroundFillColorBase, nTheme->themeMode()));
-        palette.setColor(QPalette::WindowText, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
+        const auto mode = nTheme->themeMode();
+        const auto text = NThemeColor(NFluentColorKey::TextFillColorPrimary, mode);
+        palette.setColor(QPalette::Window, NThemeColor(NFluentColorKey::SolidBackgroundFillColorBase, mode));
+        palette.setColor(QPalette::WindowText, text);
+        palette.setColor(QPalette::Text, text);
+        palette.setColor(QPalette::PlaceholderText, NThemeColor(NFluentColorKey::TextFillColorSecondary, mode));
         window->setPalette(palette);
-        for (auto* input : window->findChildren<NLineEdit*>()) {
+        const auto updateInput = [palette](QWidget* input) {
             auto inputPalette = input->palette();
-            inputPalette.setColor(QPalette::Text, palette.color(QPalette::WindowText));
-            inputPalette.setColor(QPalette::PlaceholderText, NThemeColor(NFluentColorKey::TextFillColorSecondary, nTheme->themeMode()));
+            inputPalette.setColor(QPalette::Text, palette.color(QPalette::Text));
+            inputPalette.setColor(QPalette::PlaceholderText, palette.color(QPalette::PlaceholderText));
             input->setPalette(inputPalette);
+        };
+        for (auto* input : window->findChildren<QLineEdit*>()) updateInput(input);
+        for (auto* input : window->findChildren<QPlainTextEdit*>()) {
+            updateInput(input);
+            updateInput(input->viewport());
         }
     };
-    updateTheme();
-    QObject::connect(nTheme, &NTheme::themeModeChanged, window, updateTheme);
-    auto* layout = new QVBoxLayout(window);
+    updatePalette();
+    QObject::connect(nTheme, &NTheme::themeModeChanged, window, updatePalette);
+    window->show();
+}
+
+void showPaneDemo(QWidget* parent, bool topDemo = false) {
+    auto* window = createDemoWindow(parent);
+    window->setObjectName(topDemo ? "navigationTopDemo" : "navigationPaneDemo");
+    window->setWindowTitle(topDemo ? "顶部导航" : "导航面板与返回");
+    window->resize(1000, 680);
+    auto* layout = new QVBoxLayout(window->centralWidget());
     auto* nav = new NNavigationView(window);
     nav->setObjectName("paneDemoNavigation");
     nav->setBackButtonVisible(true);
@@ -194,40 +214,17 @@ void showPaneDemo(QWidget* parent, bool topDemo = false) {
         applySizes();
     });
     updateStatus();
-    updateTheme();
-    window->show();
+    showDemoWindow(window);
 }
 
 void showNodeStateDemo(QWidget* parent) {
-    auto* window = new QWidget(parent, Qt::Window);
+    auto* window = createDemoWindow(parent);
     window->setObjectName("navigationNodeStateDemo");
     window->setWindowTitle("导航节点状态、结构与事件");
-    window->setAttribute(Qt::WA_DeleteOnClose);
     window->resize(1000, 840);
     window->setMinimumSize(800, 740);
-    window->setAutoFillBackground(true);
-    auto updateTheme = [window] {
-        auto palette = window->palette();
-        palette.setColor(QPalette::Window, NThemeColor(NFluentColorKey::SolidBackgroundFillColorBase, nTheme->themeMode()));
-        palette.setColor(QPalette::WindowText, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
-        palette.setColor(QPalette::Text, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
-        palette.setColor(QPalette::PlaceholderText, NThemeColor(NFluentColorKey::TextFillColorSecondary, nTheme->themeMode()));
-        window->setPalette(palette);
-        const auto updatePlaceholder = [palette](QWidget* input) {
-            auto inputPalette = input->palette();
-            inputPalette.setColor(QPalette::PlaceholderText, palette.color(QPalette::PlaceholderText));
-            input->setPalette(inputPalette);
-        };
-        for (auto* input : window->findChildren<QLineEdit*>()) updatePlaceholder(input);
-        for (auto* input : window->findChildren<QPlainTextEdit*>()) {
-            updatePlaceholder(input);
-            updatePlaceholder(input->viewport());
-        }
-    };
-    updateTheme();
-    QObject::connect(nTheme, &NTheme::themeModeChanged, window, updateTheme);
 
-    auto* layout = new QVBoxLayout(window);
+    auto* layout = new QVBoxLayout(window->centralWidget());
     layout->setContentsMargins(16, 16, 16, 16);
     layout->setSpacing(12);
     auto* nav = new NNavigationView(window);
@@ -515,33 +512,16 @@ void showNodeStateDemo(QWidget* parent) {
     target->setCurrentIndex(2);
     syncControls();
     updateStatus();
-    window->show();
+    showDemoWindow(window);
 }
 
 void showNavigationGroupingDemo(QWidget* parent) {
-    auto* window = new QWidget(parent, Qt::Window);
+    auto* window = createDemoWindow(parent);
     window->setObjectName("navigationGroupingDemo");
     window->setWindowTitle("导航分隔线与分组标题");
-    window->setAttribute(Qt::WA_DeleteOnClose);
     window->resize(900, 760);
     window->setMinimumSize(660, 640);
-    window->setAutoFillBackground(true);
-    auto updateTheme = [window] {
-        auto palette = window->palette();
-        palette.setColor(QPalette::Window, NThemeColor(NFluentColorKey::SolidBackgroundFillColorBase, nTheme->themeMode()));
-        palette.setColor(QPalette::WindowText, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
-        palette.setColor(QPalette::Text, NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
-        palette.setColor(QPalette::PlaceholderText, NThemeColor(NFluentColorKey::TextFillColorSecondary, nTheme->themeMode()));
-        window->setPalette(palette);
-        for (auto* input : window->findChildren<QLineEdit*>()) {
-            auto inputPalette = input->palette();
-            inputPalette.setColor(QPalette::PlaceholderText, palette.color(QPalette::PlaceholderText));
-            input->setPalette(inputPalette);
-        }
-    };
-    updateTheme();
-    QObject::connect(nTheme, &NTheme::themeModeChanged, window, updateTheme);
-    auto* layout = new QVBoxLayout(window);
+    auto* layout = new QVBoxLayout(window->centralWidget());
     layout->setContentsMargins(16, 16, 16, 16);
     layout->setSpacing(12);
     auto* nav = new NNavigationView(window);
@@ -625,7 +605,7 @@ void showNavigationGroupingDemo(QWidget* parent) {
     QObject::connect(apply, &NPushButton::clicked, window, [nav, projectHeader, title] {
         nav->setNodeTitle(projectHeader, title->text());
     });
-    window->show();
+    showDemoWindow(window);
 }
 }
 
@@ -640,12 +620,11 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
     NPushButton* basicButton = new NPushButton("基本导航视图");
     basicButton->setFixedSize(140, 40);
     connect(basicButton, &NPushButton::clicked, this, []() {
-        QWidget* window = new QWidget();
+        auto* window = createDemoWindow();
         window->setWindowTitle("基本导航视图");
         window->resize(900, 600);
-        window->setAttribute(Qt::WA_DeleteOnClose);
 
-        QVBoxLayout* layout = new QVBoxLayout(window);
+        QVBoxLayout* layout = new QVBoxLayout(window->centralWidget());
         layout->setContentsMargins(0, 0, 0, 0);
 
         NNavigationView* navView = new NNavigationView(window);
@@ -663,18 +642,17 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
         navView->addPageNode("独立页面", new QLabel("这是独立页面的内容"), NRegularIconType::Home16Regular);
 
         layout->addWidget(navView);
-        window->show();
+        showDemoWindow(window);
     });
 
     NPushButton* displayModeButton = new NPushButton("显示模式切换");
     displayModeButton->setFixedSize(140, 40);
     connect(displayModeButton, &NPushButton::clicked, this, []() {
-        QWidget* window = new QWidget();
+        auto* window = createDemoWindow();
         window->setWindowTitle("显示模式切换");
         window->resize(900, 600);
-        window->setAttribute(Qt::WA_DeleteOnClose);
 
-        QVBoxLayout* layout = new QVBoxLayout(window);
+        QVBoxLayout* layout = new QVBoxLayout(window->centralWidget());
         layout->setContentsMargins(0, 0, 0, 0);
 
         NNavigationView* navView = new NNavigationView(window);
@@ -726,7 +704,7 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
         navView->addPageNode("控制面板", contentWidget, NRegularIconType::Settings16Regular);
 
         layout->addWidget(navView);
-        window->show();
+        showDemoWindow(window);
     });
 
     basicLayout->addWidget(basicButton);
@@ -786,12 +764,11 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
     NPushButton* transitionButton = new NPushButton("页面过渡动画");
     transitionButton->setFixedSize(140, 40);
     connect(transitionButton, &NPushButton::clicked, this, []() {
-        QWidget* window = new QWidget();
+        auto* window = createDemoWindow();
         window->setWindowTitle("页面过渡动画");
         window->resize(900, 600);
-        window->setAttribute(Qt::WA_DeleteOnClose);
 
-        QVBoxLayout* layout = new QVBoxLayout(window);
+        QVBoxLayout* layout = new QVBoxLayout(window->centralWidget());
         layout->setContentsMargins(0, 0, 0, 0);
 
         NNavigationView* navView = new NNavigationView(window);
@@ -846,7 +823,7 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
         }
 
         layout->addWidget(navView);
-        window->show();
+        showDemoWindow(window);
     });
 
     transitionLayout->addWidget(transitionButton);

@@ -2,11 +2,11 @@
 
 #include <QPainter>
 #include <QPainterPath>
-#include <QPropertyAnimation>
 
 #include "QtNativeUI/NTheme.h"
 #include "nnavigationfootermodel_p.h"
 #include "nnavigationnode_p.h"
+#include "nselectionindicator_p.h"
 
 NNavigationFooterDelegate::NNavigationFooterDelegate(QObject* parent) : QStyledItemDelegate{parent} {
     _pListView = nullptr;
@@ -14,88 +14,28 @@ NNavigationFooterDelegate::NNavigationFooterDelegate(QObject* parent) : QStyledI
     connect(
         nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode themeMode) { _themeMode = themeMode; });
 
-    setProperty("lastSelectMarkTop", 10.0);
-    setProperty("lastSelectMarkBottom", 10.0);
-    setProperty("selectMarkTop", 10.0);
-    setProperty("selectMarkBottom", 10.0);
- _lastSelectMarkTopAnimation = new QPropertyAnimation(this, "lastSelectMarkTop");
-    connect(_lastSelectMarkTopAnimation, &QPropertyAnimation::valueChanged, this, [this](const QVariant& value) {
-        _lastSelectMarkTop = value.toReal();
-        if (_pListView)
-            _pListView->viewport()->update();
-    });
-    _lastSelectMarkTopAnimation->setDuration(300);
-    _lastSelectMarkTopAnimation->setEasingCurve(QEasingCurve::InOutSine);
-
-    _selectMarkBottomAnimation = new QPropertyAnimation(this, "selectMarkBottom");
-    connect(_selectMarkBottomAnimation, &QPropertyAnimation::valueChanged, this, [this](const QVariant& value) {
-        _selectMarkBottom = value.toReal();
-        if (_pListView)
-            _pListView->viewport()->update();
-    });
-    _selectMarkBottomAnimation->setDuration(300);
-    _selectMarkBottomAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    connect(_lastSelectMarkTopAnimation, &QPropertyAnimation::finished, this, [this]() {
-        _isSelectMarkDisplay = true;
-        _lastSelectedNode    = nullptr;
-        _selectMarkBottomAnimation->setStartValue(0);
-        _selectMarkBottomAnimation->setEndValue(10);
-        _selectMarkBottomAnimation->start();
-    });
-
-    // Mark向下
-    _lastSelectMarkBottomAnimation = new QPropertyAnimation(this, "lastSelectMarkBottom");
-    connect(_lastSelectMarkBottomAnimation, &QPropertyAnimation::valueChanged, this, [this](const QVariant& value) {
-        _lastSelectMarkBottom = value.toReal();
-        if (_pListView)
-            _pListView->viewport()->update();
-    });
-    _lastSelectMarkBottomAnimation->setDuration(300);
-    _lastSelectMarkBottomAnimation->setEasingCurve(QEasingCurve::InOutSine);
-
-    _selectMarkTopAnimation = new QPropertyAnimation(this, "selectMarkTop");
-    connect(_selectMarkTopAnimation, &QPropertyAnimation::valueChanged, this, [this](const QVariant& value) {
-        _selectMarkTop = value.toReal();
-        if (_pListView)
-            _pListView->viewport()->update();
-    });
-    _selectMarkTopAnimation->setDuration(300);
-    _selectMarkTopAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    connect(_lastSelectMarkBottomAnimation, &QPropertyAnimation::finished, this, [this]() {
-        _isSelectMarkDisplay = true;
-        _lastSelectedNode    = nullptr;
-        _selectMarkTopAnimation->setStartValue(0);
-        _selectMarkTopAnimation->setEndValue(10);
-        _selectMarkTopAnimation->start();
-    });
+    _selectionIndicator = new NSelectionIndicatorSession([this] {
+        if (_pListView) _pListView->viewport()->update();
+    }, this, NSelectionIndicatorSession::Style::Navigation);
 }
 
 NNavigationFooterDelegate::~NNavigationFooterDelegate() {}
 
 void NNavigationFooterDelegate::navigationNodeStateChange(QVariantMap data) {
     if (data.contains("SelectMarkChanged")) {
-        _lastSelectedNode             = data.value("LastSelectedNode").value<NNavigationNode*>();
-        NNavigationNode* selectedNode = data.value("SelectedNode").value<NNavigationNode*>();
-        bool             direction    = _compareItemY(selectedNode, _lastSelectedNode);
-        _lastSelectMarkTop            = 10;
-        _lastSelectMarkBottom         = 10;
-        _selectMarkTop                = 10;
-        _selectMarkBottom             = 10;
-        if (direction) {
-            _lastSelectMarkTopAnimation->setStartValue(10);
-            _lastSelectMarkTopAnimation->setEndValue(0);
-            _lastSelectMarkTopAnimation->start();
-            _lastSelectMarkBottomAnimation->stop();
-            _selectMarkTopAnimation->stop();
-            _isSelectMarkDisplay = false;
-        } else {
-            _lastSelectMarkBottomAnimation->setStartValue(10);
-            _lastSelectMarkBottomAnimation->setEndValue(0);
-            _lastSelectMarkBottomAnimation->start();
-            _lastSelectMarkTopAnimation->stop();
-            _selectMarkBottomAnimation->stop();
-            _isSelectMarkDisplay = false;
-        }
+        auto rectFor = [this](QPointer<NNavigationNode> node) {
+            return [this, node]() -> QRectF {
+                if (!_pListView || !node || !node->getModelIndex().isValid()
+                    || !node->isEffectivelyVisible()) return {};
+                return _pListView->visualRect(node->getModelIndex());
+            };
+        };
+        auto* selected = data.value("SelectedNode").value<NNavigationNode*>();
+        if (selected)
+            _selectionIndicator->transition(rectFor(data.value("LastSelectedNode").value<NNavigationNode*>()),
+                                            rectFor(selected));
+        else
+            _selectionIndicator->clear();
     }
 }
 
@@ -229,26 +169,7 @@ void NNavigationFooterDelegate::paint(QPainter*                   painter,
 
     QColor accentColor = nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light();
 
-    if (_isSelectMarkDisplay && (node == model->getSelectedNode())) {
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(accentColor);
-        painter->drawRoundedRect(QRectF(itemRect.x() + 3,
-                                        itemRect.y() + _selectMarkTop,
-                                        3,
-                                        itemRect.height() - _selectMarkTop - _selectMarkBottom),
-                                 3,
-                                 3);
-    }
-    if (node == _lastSelectedNode) {
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(accentColor);
-        painter->drawRoundedRect(QRectF(itemRect.x() + 3,
-                                        itemRect.y() + _lastSelectMarkTop,
-                                        3,
-                                        itemRect.height() - _lastSelectMarkTop - _lastSelectMarkBottom),
-                                 3,
-                                 3);
-    }
+    NSelectionIndicator::paintMark(painter, _selectionIndicator->currentRect(), accentColor);
     painter->restore();
     painter->restore();
 }
@@ -257,18 +178,4 @@ QSize NNavigationFooterDelegate::sizeHint(const QStyleOptionViewItem& option, co
     QSize size = QStyledItemDelegate::sizeHint(option, index);
     size.setHeight(40);
     return size;
-}
-
-bool NNavigationFooterDelegate::_compareItemY(NNavigationNode* node1, NNavigationNode* node2) {
-    if (!node1) {
-        return true;
-    }
-    if (!node2) {
-        return false;
-    }
-    if (node1->getModelIndex().row() < node2->getModelIndex().row()) {
-        return true;
-    } else {
-        return false;
-    }
 }

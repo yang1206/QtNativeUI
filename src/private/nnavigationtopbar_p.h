@@ -10,7 +10,7 @@ class NNavigationModel;
 class NNavigationFooterModel;
 class NNavigationTopItem;
 class NNavigationTopIndicator;
-class QVariantAnimation;
+class NSelectionIndicatorSession;
 
 class NNavigationTopBar : public QWidget {
     Q_OBJECT
@@ -40,7 +40,7 @@ class NNavigationTopBar : public QWidget {
     QList<NNavigationTopItem*> _mainItems, _footerItems, _focusItems;
     NNavigationTopItem* _more;
     NNavigationTopIndicator* _indicator;
-    QVariantAnimation* _indicatorAnimation;
+    NSelectionIndicatorSession* _selectionIndicator;
     QPointer<NNavigationTopItem> _indicatorTarget;
     QRectF _indicatorEnd;
     QStringList _overflowKeys;

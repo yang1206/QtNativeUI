@@ -2,6 +2,7 @@
 #include "nnavigationmodel_p.h"
 #include "nnavigationfootermodel_p.h"
 #include "nnavigationnode_p.h"
+#include "nselectionindicator_p.h"
 #include "QtNativeUI/NTheme.h"
 
 #include <QAbstractButton>
@@ -13,7 +14,6 @@
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTimer>
-#include <QVariantAnimation>
 
 class NNavigationTopIndicator : public QWidget {
   public:
@@ -32,10 +32,8 @@ class NNavigationTopIndicator : public QWidget {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light());
-        p.drawRoundedRect(mark, 1.5, 1.5);
+        NSelectionIndicator::paintMark(&p, mark,
+            nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light());
     }
 };
 
@@ -130,16 +128,13 @@ class NNavigationTopItem : public QAbstractButton {
 
 NNavigationTopBar::NNavigationTopBar(NNavigationModel* model, NNavigationFooterModel* footer, QWidget* parent)
     : QWidget(parent), _model(model), _footer(footer), _more(new NNavigationTopItem(this)),
-      _indicator(new NNavigationTopIndicator(this)), _indicatorAnimation(new QVariantAnimation(this)) {
+      _indicator(new NNavigationTopIndicator(this)) {
     setObjectName("navigationTopItems");
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setFixedHeight(40);
-    _indicatorAnimation->setObjectName("topNavigationIndicatorAnimation");
-    _indicatorAnimation->setDuration(300);
-    _indicatorAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    connect(_indicatorAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
-        _indicator->setMark(value.toRectF());
-    });
+    _selectionIndicator = new NSelectionIndicatorSession([this] {
+        _indicator->setMark(_selectionIndicator->currentRect());
+    }, this, NSelectionIndicatorSession::Style::Navigation, Qt::Horizontal);
     _more->setObjectName("topNavigationOverflow");
     _more->setAccessibleName(tr("More navigation items"));
     _more->setToolTip(tr("More"));
@@ -163,7 +158,7 @@ NNavigationTopBar::NNavigationTopBar(NNavigationModel* model, NNavigationFooterM
 void NNavigationTopBar::setActive(bool active) {
     _active = active;
     if (!active) {
-        _indicatorAnimation->stop();
+        _selectionIndicator->clear();
         _indicator->hide();
         _indicator->mark = {};
         _indicatorTarget.clear();
@@ -232,28 +227,31 @@ void NNavigationTopBar::updateSelection(bool animate, bool settleIndicator) {
     auto* target = _items.value(marker);
     if (_more->isChecked()) target = _more;
     if (!_active || !target || target->isHidden()) {
-        _indicatorAnimation->stop();
+        _selectionIndicator->clear();
         _indicator->hide();
         _indicator->mark = {};
         _indicatorTarget.clear();
         _indicatorEnd = {};
         return;
     }
-    const QRectF targetRect(QRectF(target->geometry()).center().x() - 8, target->y() + target->height() - 4, 16, 3);
+    const QRectF targetRect = target->geometry();
     _indicator->setGeometry(rect());
     _indicator->raise();
     if (!settleIndicator && target == _indicatorTarget && targetRect == _indicatorEnd) return;
     const bool move = animate && isVisible() && _indicator->isVisible() && !_indicator->mark.isEmpty();
-    const QRectF start = _indicator->mark;
-    _indicatorAnimation->stop();
+    const auto previous = _indicatorTarget;
     _indicatorTarget = target;
     _indicatorEnd = targetRect;
     _indicator->show();
-    if (move) {
-        _indicatorAnimation->setStartValue(start);
-        _indicatorAnimation->setEndValue(targetRect);
-        _indicatorAnimation->start();
-    } else _indicator->setMark(targetRect);
+    auto rectFor = [](QPointer<NNavigationTopItem> item) {
+        return [item]() -> QRectF {
+            return item && !item->isHidden() ? QRectF(item->geometry()) : QRectF();
+        };
+    };
+    if (move)
+        _selectionIndicator->transition(rectFor(previous), rectFor(target));
+    else
+        _selectionIndicator->showAt(rectFor(target));
 }
 
 void NNavigationTopBar::layoutItems(bool settleIndicator) {
@@ -316,7 +314,7 @@ QPoint NNavigationTopBar::menuAnchor(const QString& key) const {
 void NNavigationTopBar::resizeEvent(QResizeEvent* event) { QWidget::resizeEvent(event); layoutItems(true); }
 
 void NNavigationTopBar::hideEvent(QHideEvent* event) {
-    _indicatorAnimation->stop();
+    _selectionIndicator->clear();
     _indicatorTarget.clear();
     _indicatorEnd = {};
     _indicator->mark = {};

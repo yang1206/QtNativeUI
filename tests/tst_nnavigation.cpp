@@ -27,7 +27,7 @@
 namespace {
 constexpr auto icon = NRegularIconType::Home16Regular;
 QString key(QWidget* page) { return page->property("NPageKey").toString(); }
-QRectF topIndicatorBounds(QWidget* indicator) {
+QRectF indicatorBounds(QWidget* indicator) {
     const auto image = indicator->grab().toImage();
     const auto accent = nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light();
     QRect pixels;
@@ -126,6 +126,8 @@ class TestNNavigation : public QObject {
     void topIndicatorMovesAndRetargets_data();
     void topIndicatorMovesAndRetargets();
     void topIndicatorFollowsLayoutAndLifetime();
+    void navigationIndicatorsShareMotion_data();
+    void navigationIndicatorsShareMotion();
     void topModeLayoutAndRouting();
     void topModeGroupsAndActions();
     void topModeOverflowAndMutations();
@@ -258,39 +260,40 @@ void TestNNavigation::topIndicatorMovesAndRetargets() {
     view.show();
     QTest::qWait(30);
     auto* indicator = view.findChild<QWidget*>("topNavigationIndicator");
-    auto* animation = view.findChild<QVariantAnimation*>("topNavigationIndicatorAnimation");
+    auto* animation = view.findChild<QWidget*>("navigationTopItems")->findChild<QVariantAnimation*>("selectionIndicatorAnimation");
     QVERIFY(indicator && animation);
-    const QRectF initial = topIndicatorBounds(indicator);
+    const QRectF initial = indicatorBounds(indicator);
     QVERIFY(!initial.isEmpty());
     view.navigateTo(key(editor));
     QCOMPARE(animation->state(), QAbstractAnimation::Running);
     animation->pause();
     animation->setCurrentTime(100);
-    const QRectF middle = topIndicatorBounds(indicator);
+    const QRectF middle = indicatorBounds(indicator);
     QVERIFY(middle.center().x() > initial.center().x() + 1);
-    QVERIFY(middle.center().x() < animation->endValue().toRectF().center().x() - 1);
-    QVERIFY(middle.width() <= 18 && middle.height() <= 4);
-    const auto beforeRedirect = animation->currentValue().toRectF();
+    QVERIFY(middle.center().x() < view.findChild<QAbstractButton*>("topNavigationItem_" + key(editor))->geometry().center().x() - 1);
+    QVERIFY2(middle.width() > initial.width() + 1, "Navigation selection must stretch before transferring to the target");
+    QVERIFY(middle.height() <= 4);
+    const auto beforeRedirect = indicatorBounds(indicator);
     view.navigateTo(key(report));
-    QCOMPARE(animation->startValue().toRectF(), beforeRedirect);
+    QCOMPARE(indicatorBounds(indicator), beforeRedirect);
     animation->pause();
     animation->setCurrentTime(100);
-    const auto beforeReverse = animation->currentValue().toRectF();
+    const auto beforeReverse = indicatorBounds(indicator);
     view.navigateTo(key(home));
-    QCOMPARE(animation->startValue().toRectF(), beforeReverse);
+    QCOMPARE(indicatorBounds(indicator), beforeReverse);
     animation->setCurrentTime(animation->duration());
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
-    const QRectF final = topIndicatorBounds(indicator);
+    const QRectF final = indicatorBounds(indicator);
     QVERIFY(qAbs(final.center().x() - initial.center().x()) < 1.5);
     QVERIFY(final.width() <= 18);
     view.navigateTo(key(editor));
     animation->setCurrentTime(animation->duration());
-    const auto editorMarker = topIndicatorBounds(indicator);
+    const auto editorMarker = indicatorBounds(indicator);
     editor->leaveAllowed = false;
     view.navigateTo(key(home));
     QCOMPARE(view.currentWidget(), editor);
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
-    QCOMPARE(topIndicatorBounds(indicator), editorMarker);
+    QCOMPARE(indicatorBounds(indicator), editorMarker);
     view.navigateTo(key(editor));
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
 }
@@ -316,14 +319,14 @@ void TestNNavigation::topIndicatorFollowsLayoutAndLifetime() {
     view.show();
     QTest::qWait(30);
     auto* indicator = view.findChild<QWidget*>("topNavigationIndicator");
-    auto* animation = view.findChild<QVariantAnimation*>("topNavigationIndicatorAnimation");
+    auto* animation = view.findChild<QWidget*>("navigationTopItems")->findChild<QVariantAnimation*>("selectionIndicatorAnimation");
     QVERIFY(indicator && animation);
     view.navigateTo(key(firstChild));
     animation->setCurrentTime(animation->duration());
-    const auto groupMarker = topIndicatorBounds(indicator);
+    const auto groupMarker = indicatorBounds(indicator);
     view.navigateTo(key(secondChild));
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
-    QCOMPARE(topIndicatorBounds(indicator), groupMarker);
+    QCOMPARE(indicatorBounds(indicator), groupMarker);
     view.navigateTo(key(last));
     animation->pause();
     animation->setCurrentTime(80);
@@ -332,7 +335,7 @@ void TestNNavigation::topIndicatorFollowsLayoutAndLifetime() {
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
     auto* more = view.findChild<QAbstractButton*>("topNavigationOverflow");
     QVERIFY(more->isChecked());
-    QVERIFY(qAbs(topIndicatorBounds(indicator).center().x() - more->geometry().center().x()) < 1.5);
+    QVERIFY(qAbs(indicatorBounds(indicator).center().x() - more->geometry().center().x()) < 1.5);
     const QString lastKey = key(last);
     view.setNodeVisible(lastKey, false);
     QVERIFY(indicator->isHidden());
@@ -346,16 +349,105 @@ void TestNNavigation::topIndicatorFollowsLayoutAndLifetime() {
     view.setPanePosition(NNavigationType::TopPane);
     QTest::qWait(30);
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
-    QVERIFY(!topIndicatorBounds(indicator).isEmpty());
+    QVERIFY(!indicatorBounds(indicator).isEmpty());
     view.setNavigationBarVisible(false);
     QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
     view.setNavigationBarVisible(true);
     QVERIFY(!indicator->isHidden());
-    QVERIFY(!topIndicatorBounds(indicator).isEmpty());
+    QVERIFY(!indicatorBounds(indicator).isEmpty());
     view.hide();
     view.show();
     QVERIFY(!indicator->isHidden());
-    QVERIFY(!topIndicatorBounds(indicator).isEmpty());
+    QVERIFY(!indicatorBounds(indicator).isEmpty());
+}
+
+void TestNNavigation::navigationIndicatorsShareMotion_data() {
+    QTest::addColumn<int>("surface");
+    QTest::newRow("left") << 0;
+    QTest::newRow("footer") << 1;
+    QTest::newRow("top") << 2;
+}
+
+void TestNNavigation::navigationIndicatorsShareMotion() {
+    QFETCH(int, surface);
+    const bool horizontal = surface == 2;
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    if (surface == 1) {
+        QString firstKey, secondKey;
+        view.addFooterNode("First", first, firstKey, 0, icon);
+        view.addFooterNode("Second", second, secondKey, 0, icon);
+    } else {
+        view.addPageNode("First", first, icon);
+        view.addPageNode("Second", second, icon);
+    }
+    if (horizontal) view.setPanePosition(NNavigationType::TopPane);
+    view.show();
+    QTest::qWait(30);
+    view.navigateTo(key(first));
+    QWidget* canvas = nullptr;
+    QObject* controller = nullptr;
+    QRectF sourceItem, targetItem;
+    if (horizontal) {
+        controller = view.findChild<QWidget*>("navigationTopItems");
+        canvas = view.findChild<QWidget*>("topNavigationIndicator");
+        sourceItem = view.findChild<QAbstractButton*>("topNavigationItem_" + key(first))->geometry();
+        targetItem = view.findChild<QAbstractButton*>("topNavigationItem_" + key(second))->geometry();
+    } else {
+        auto* items = surface == 1
+            ? static_cast<QAbstractItemView*>(view.findChild<QListView*>("navigationFooterView"))
+            : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
+        QVERIFY(items);
+        canvas = items->viewport();
+        controller = surface == 1 ? static_cast<QObject*>(items->itemDelegate()) : items;
+        sourceItem = items->visualRect(items->model()->index(0, 0));
+        targetItem = items->visualRect(items->model()->index(1, 0));
+    }
+    QVERIFY(canvas && controller);
+    auto* animation = controller->findChild<QVariantAnimation*>("selectionIndicatorAnimation");
+    QVERIFY(animation);
+    animation->setCurrentTime(animation->duration());
+    const QRectF rest = indicatorBounds(canvas);
+    QVERIFY(!rest.isEmpty());
+    view.navigateTo(key(second));
+    QCOMPARE(animation->state(), QAbstractAnimation::Running);
+    animation->pause();
+    animation->setCurrentTime(animation->duration() / 4);
+    const QRectF departure = indicatorBounds(canvas);
+    const qreal start = horizontal ? rest.left() : rest.top();
+    const qreal end = horizontal ? rest.right() : rest.bottom();
+    const qreal itemEnd = horizontal ? sourceItem.right() : sourceItem.bottom();
+    // Both orientations grow halfway to the departure edge in the first phase.
+    QVERIFY(qAbs((horizontal ? departure.left() : departure.top()) - start) < 1.5);
+    QVERIFY(qAbs((horizontal ? departure.right() : departure.bottom()) - (end + itemEnd) / 2) < 1.5);
+    animation->setCurrentTime(animation->duration() * 3 / 4);
+    const QRectF arrival = indicatorBounds(canvas);
+    animation->setCurrentTime(animation->duration());
+    const QRectF settled = indicatorBounds(canvas);
+    const qreal targetStart = horizontal ? settled.left() : settled.top();
+    const qreal targetEnd = horizontal ? settled.right() : settled.bottom();
+    const qreal itemStart = horizontal ? targetItem.left() : targetItem.top();
+    // The same easing retracts the arrival edge during the second phase.
+    QVERIFY(qAbs((horizontal ? arrival.left() : arrival.top()) - (itemStart + targetStart) / 2) < 1.5);
+    QVERIFY(qAbs((horizontal ? arrival.right() : arrival.bottom()) - targetEnd) < 1.5);
+    QVERIFY(qAbs((horizontal ? settled.width() : settled.height())
+                 - (horizontal ? rest.width() : rest.height())) < 1.5);
+    view.navigateTo(key(first));
+    animation->pause();
+    animation->setCurrentTime(animation->duration() / 4);
+    const auto interruptedDeparture = indicatorBounds(canvas);
+    view.navigateTo(key(second));
+    QCOMPARE(indicatorBounds(canvas), interruptedDeparture);
+    animation->pause();
+    animation->setCurrentTime(animation->duration() * 3 / 4);
+    const auto interruptedArrival = indicatorBounds(canvas);
+    view.navigateTo(key(first));
+    QCOMPARE(indicatorBounds(canvas), interruptedArrival);
+    animation->setCurrentTime(animation->duration());
+    QCOMPARE(indicatorBounds(canvas), rest);
 }
 
 void TestNNavigation::panePositionAndDisplayModeAreIndependent() {
@@ -2687,9 +2779,8 @@ void TestNNavigation::interruptedTransitions() {
     view.navigateTo(key(c));
     view.removeNavigationNode(key(b));
     view.navigateTo(key(a));
-    QTest::qWait(100);
     QCOMPARE(view.currentWidget(), a);
-    QVERIFY(a->isVisible());
+    QTRY_VERIFY(a->isVisible());
     QVERIFY(!b->isVisible());
     QVERIFY(!c->isVisible());
     view.setPageTransitionDuration(0);

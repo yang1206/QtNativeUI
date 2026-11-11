@@ -12,16 +12,13 @@
 class NNavigationNode;
 class NNavigationTreeView;
 class QPropertyAnimation;
+class NSelectionIndicatorSession;
 
 class NNavigationStyle : public QProxyStyle {
     Q_OBJECT
     Q_PROPERTY_CREATE(qreal, Rotate)
     Q_PROPERTY_CREATE(int, ItemHeight)
     Q_PRIVATE_CREATE(QPointer<NNavigationTreeView>, NavigationView)
-    Q_PROPERTY_CREATE(qreal, LastSelectMarkTop)
-    Q_PROPERTY_CREATE(qreal, LastSelectMarkBottom)
-    Q_PROPERTY_CREATE(qreal, SelectMarkTop)
-    Q_PROPERTY_CREATE(qreal, SelectMarkBottom)
     Q_PRIVATE_CREATE(QPersistentModelIndex, PressIndex)
 
   public:
@@ -51,7 +48,6 @@ class NNavigationStyle : public QProxyStyle {
 
   private:
     NThemeType::ThemeMode _themeMode{NThemeType::Light};
-    bool                  _isSelectMarkDisplay{true};
     qreal _paneExpansionProgress{1.0};
     int _compactIconAreaWidth{42};
     int                   _leftPadding{11};
@@ -59,13 +55,8 @@ class NNavigationStyle : public QProxyStyle {
     int                   _textRightSpacing{3};
     int                   _indicatorIconAreaWidth{34};
     QPointer<NNavigationNode> _expandAnimationTargetNode{nullptr};
-    QPointer<NNavigationNode> _lastSelectedNode{nullptr};
     QPropertyAnimation*   _expandAnimation{nullptr};
-    QPropertyAnimation*   _lastSelectMarkTopAnimation{nullptr};
-    QPropertyAnimation*   _lastSelectMarkBottomAnimation{nullptr};
-    QPropertyAnimation*   _selectMarkTopAnimation{nullptr};
-    QPropertyAnimation*   _selectMarkBottomAnimation{nullptr};
-    bool                  _compareItemY(NNavigationNode* node1, NNavigationNode* node2);
+    NSelectionIndicatorSession* _selectionIndicator{nullptr};
 };
 
 #endif // NNAVIGATIONSTYLE_H

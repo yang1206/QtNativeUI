@@ -8,61 +8,16 @@
 #include "QtNativeUI/NFluentColors.h"
 #include "QtNativeUI/NIcon.h"
 #include "QtNativeUI/NTheme.h"
-#include "nnavigationmodel_p.h"
 #include "nnavigationnode_p.h"
 #include "nnavigationtreeview_p.h"
+#include "nselectionindicator_p.h"
 
 NNavigationStyle::NNavigationStyle(QStyle* style) : QProxyStyle(style) {
-    _pRotate               = 0;
-    _pItemHeight           = 40;
-    _pLastSelectMarkTop    = 10.0;
-    _pLastSelectMarkBottom = 10.0;
-    _pSelectMarkTop        = 10.0;
-    _pSelectMarkBottom     = 10.0;
- _lastSelectMarkTopAnimation = new QPropertyAnimation(this, "pLastSelectMarkTop");
-    connect(_lastSelectMarkTopAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-        if (_pNavigationView)
-            _pNavigationView->viewport()->update();
-    });
-    _lastSelectMarkTopAnimation->setDuration(300);
-    _lastSelectMarkTopAnimation->setEasingCurve(QEasingCurve::InOutSine);
-
-    _selectMarkBottomAnimation = new QPropertyAnimation(this, "pSelectMarkBottom");
-    connect(_selectMarkBottomAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-        if (_pNavigationView)
-            _pNavigationView->viewport()->update();
-    });
-    _selectMarkBottomAnimation->setDuration(300);
-    _selectMarkBottomAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    connect(_lastSelectMarkTopAnimation, &QPropertyAnimation::finished, this, [=]() {
-        _isSelectMarkDisplay = true;
-        _lastSelectedNode    = nullptr;
-        _selectMarkBottomAnimation->setStartValue(0);
-        _selectMarkBottomAnimation->setEndValue(10);
-        _selectMarkBottomAnimation->start();
-    });
- _lastSelectMarkBottomAnimation = new QPropertyAnimation(this, "pLastSelectMarkBottom");
-    connect(_lastSelectMarkBottomAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-        if (_pNavigationView)
-            _pNavigationView->viewport()->update();
-    });
-    _lastSelectMarkBottomAnimation->setDuration(300);
-    _lastSelectMarkBottomAnimation->setEasingCurve(QEasingCurve::InOutSine);
-
-    _selectMarkTopAnimation = new QPropertyAnimation(this, "pSelectMarkTop");
-    connect(_selectMarkTopAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-        if (_pNavigationView)
-            _pNavigationView->viewport()->update();
-    });
-    _selectMarkTopAnimation->setDuration(300);
-    _selectMarkTopAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    connect(_lastSelectMarkBottomAnimation, &QPropertyAnimation::finished, this, [=]() {
-        _isSelectMarkDisplay = true;
-        _lastSelectedNode    = nullptr;
-        _selectMarkTopAnimation->setStartValue(0);
-        _selectMarkTopAnimation->setEndValue(10);
-        _selectMarkTopAnimation->start();
-    });
+    _pRotate     = 0;
+    _pItemHeight = 40;
+    _selectionIndicator = new NSelectionIndicatorSession([this] {
+        if (_pNavigationView) _pNavigationView->viewport()->update();
+    }, this, NSelectionIndicatorSession::Style::Navigation);
 
     _expandAnimation = new QPropertyAnimation(this, "pRotate", this);
     _expandAnimation->setEasingCurve(QEasingCurve::InOutSine);
@@ -176,32 +131,12 @@ void NNavigationStyle::drawControl(ControlElement      element,
                 painter->save();
                 painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform |
                                         QPainter::TextAntialiasing);
-                NNavigationModel* model =
-                    dynamic_cast<NNavigationModel*>(const_cast<QAbstractItemModel*>(vopt->index.model()));
-
                 QColor accentColor =
                     nTheme->isDarkMode() ? nTheme->accentColor().dark() : nTheme->accentColor().light();
-                if (_isSelectMarkDisplay &&
-                    (node == model->getSelectedNode() || node == model->getSelectedExpandedNode())) {
-                    painter->setPen(Qt::NoPen);
-                    painter->setBrush(accentColor);
-                    painter->drawRoundedRect(QRectF(itemRect.x() + 3,
-                                                    itemRect.y() + _pSelectMarkTop,
-                                                    3,
-                                                    itemRect.height() - _pSelectMarkTop - _pSelectMarkBottom),
-                                             3,
-                                             3);
-                }
-                if (node == _lastSelectedNode) {
-                    painter->setPen(Qt::NoPen);
-                    painter->setBrush(accentColor);
-                    painter->drawRoundedRect(QRectF(itemRect.x() + 3,
-                                                    itemRect.y() + _pLastSelectMarkTop,
-                                                    3,
-                                                    itemRect.height() - _pLastSelectMarkTop - _pLastSelectMarkBottom),
-                                             3,
-                                             3);
-                }
+                painter->save();
+                painter->setClipRect(itemRect, Qt::IntersectClip);
+                NSelectionIndicator::paintMark(painter, _selectionIndicator->currentRect(), accentColor);
+                painter->restore();
  QColor textColor;
                 if (!(vopt->state & QStyle::State_Enabled)) {
                     textColor = NThemeColor(NFluentColorKey::TextFillColorDisabled, _themeMode);
@@ -373,97 +308,18 @@ void NNavigationStyle::navigationNodeStateChange(QVariantMap data) {
         _expandAnimation->setDuration(qMax(1, qRound(300 * qAbs(end - start) / 180)));
         _expandAnimation->start();
     } else if (data.contains("SelectMarkChanged")) {
-        _lastSelectedNode             = data.value("LastSelectedNode").value<NNavigationNode*>();
-        NNavigationNode* selectedNode = data.value("SelectedNode").value<NNavigationNode*>();
-        bool             direction    = _compareItemY(selectedNode, _lastSelectedNode);
-        _pLastSelectMarkTop           = 10;
-        _pLastSelectMarkBottom        = 10;
-        _pSelectMarkTop               = 10;
-        _pSelectMarkBottom            = 10;
-        if (direction) {
-            _lastSelectMarkTopAnimation->setStartValue(10);
-            _lastSelectMarkTopAnimation->setEndValue(0);
-            _lastSelectMarkTopAnimation->start();
-            _lastSelectMarkBottomAnimation->stop();
-            _selectMarkTopAnimation->stop();
-            _isSelectMarkDisplay = false;
-        } else {
-            _lastSelectMarkBottomAnimation->setStartValue(10);
-            _lastSelectMarkBottomAnimation->setEndValue(0);
-            _lastSelectMarkBottomAnimation->start();
-            _lastSelectMarkTopAnimation->stop();
-            _selectMarkBottomAnimation->stop();
-            _isSelectMarkDisplay = false;
-        }
-    }
-}
-
-bool NNavigationStyle::_compareItemY(NNavigationNode* node1, NNavigationNode* node2) {
-    if (!node1) {
-        return false;
-    }
-    if (!node2) {
-        return true;
-    }
-
-    if (node1->getParentNode() == node2->getParentNode()) {
-        if (node1->getModelIndex().row() < node2->getModelIndex().row()) {
-            return true;
-        } else {
-            return false;
-        }
-    } else {
-        NNavigationNode* node1OriginalNode = node1->getOriginalNode();
-        NNavigationNode* node2OriginalNode = node2->getOriginalNode();
-
-        if (node1OriginalNode == node2OriginalNode) {
-            int node1Depth = node1->getDepth();
-            int node2Depth = node2->getDepth();
-
-            if (node1Depth == node2Depth) {
-                NNavigationNode* node1ParentNode = node1->getParentNode();
-                NNavigationNode* node2ParentNode = node2->getParentNode();
-                if (node1ParentNode->getModelIndex().row() < node2ParentNode->getModelIndex().row()) {
-                    return true;
-                } else {
-                    return false;
-                }
-            } else {
-                if (node1Depth < node2Depth) {
-                    NNavigationNode* node2ParentNode = node2->getParentNode();
-                    while (node2ParentNode->getDepth() != node1Depth) {
-                        node2ParentNode = node2ParentNode->getParentNode();
-                    }
-
-                    if (node1 == node2ParentNode) {
-                        return true;
-                    }
-                    if (node1->getModelIndex().row() < node2ParentNode->getModelIndex().row()) {
-                        return true;
-                    } else {
-                        return false;
-                    }
-                } else {
-                    NNavigationNode* node1ParentNode = node1->getParentNode();
-                    while (node1ParentNode->getDepth() != node2Depth) {
-                        node1ParentNode = node1ParentNode->getParentNode();
-                    }
-                    if (node2 == node1ParentNode) {
-                        return false;
-                    }
-                    if (node1ParentNode->getModelIndex().row() < node2->getModelIndex().row()) {
-                        return true;
-                    } else {
-                        return false;
-                    }
-                }
-            }
-        } else {
-            if (node1OriginalNode->getModelIndex().row() < node2OriginalNode->getModelIndex().row()) {
-                return true;
-            } else {
-                return false;
-            }
-        }
+        auto rectFor = [this](QPointer<NNavigationNode> node) {
+            return [this, node]() -> QRectF {
+                if (!_pNavigationView || !node || !node->getModelIndex().isValid()
+                    || !node->getIsVisible() || !node->isEffectivelyVisible()) return {};
+                return _pNavigationView->visualRect(node->getModelIndex());
+            };
+        };
+        auto* selected = data.value("SelectedNode").value<NNavigationNode*>();
+        if (selected)
+            _selectionIndicator->transition(rectFor(data.value("LastSelectedNode").value<NNavigationNode*>()),
+                                            rectFor(selected));
+        else
+            _selectionIndicator->clear();
     }
 }
