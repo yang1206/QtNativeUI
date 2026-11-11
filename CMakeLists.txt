@@ -187,8 +187,6 @@ set(QtNativeUI_PRIVATE_SOURCES
         src/private/nnavigationfooterdelegate_p.h
         src/private/nnavigationfootermodel_p.cpp
         src/private/nnavigationfootermodel_p.h
-        src/private/nnavigationmanager.cpp
-        src/private/nnavigationmanager.h
         src/private/nnavigationmodel_p.cpp
         src/private/nnavigationmodel_p.h
         src/private/nnavigationnode_p.cpp

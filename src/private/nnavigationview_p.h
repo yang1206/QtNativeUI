@@ -32,10 +32,9 @@ class NNavigationViewPrivate : public QObject {
     bool eventFilter(QObject* watched, QEvent* event) override;
 
   public slots:
-    void onNavigationNodeClicked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void onNavigationNodeAdded(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QWidget* page);
     void onNavigationNodeRemoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
-    void onRouteChanged(const QString& pageKey, const QVariantMap& params);
+    void onRouteCommitted(const QString& pageKey, const QVariantMap& params, bool back);
 
   private:
     NNavigationBar* _navigationBar{nullptr};

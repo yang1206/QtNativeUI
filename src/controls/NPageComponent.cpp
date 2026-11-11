@@ -1,8 +1,6 @@
 ﻿#include "QtNativeUI/NPageComponent.h"
 
-#include "../../include/QtNativeUI/NNavigationRouter.h"
-#include "QtNativeUI/NNavigationBar.h"
-#include "nnavigationmanager.h"
+#include "QtNativeUI/NNavigationRouter.h"
 
 NPageComponent::NPageComponent(QWidget* parent) : QWidget(parent) {}
 
@@ -32,23 +30,23 @@ bool NPageComponent::beforeRouteLeave(QVariantMap& outParams) {
 
 QString NPageComponent::routeKey() const { return _routeKey; }
 
-void NPageComponent::setRouteKey(const QString& key) {
-    if (_routeKey != key) {
-        _routeKey = key;
-        emit routeKeyChanged(_routeKey);
-    }
+NNavigationRouter* NPageComponent::router() const { return NNavigationRouter::pageRouter(this); }
+
+NNavigationRouterType::NavigationRouteType NPageComponent::navigateTo(const QString& pageKey, const QVariantMap& params) {
+    auto* owner = router();
+    return owner ? owner->navigateTo(pageKey, params) : NNavigationRouterType::ObjectInvalid;
 }
 
-void NPageComponent::navigateTo(const QString& pageKey, const QVariantMap& params) {
-    auto* router = NNavigationManager::getInstance()->routerForKey(_routeKey);
-    (router ? router : NNavigationRouter::getInstance())->navigateTo(pageKey, params);
+NNavigationRouterType::NavigationRouteType NPageComponent::replaceRoute(const QString& pageKey, const QVariantMap& params) {
+    auto* owner = router();
+    return owner ? owner->replaceRoute(pageKey, params) : NNavigationRouterType::ObjectInvalid;
 }
 
 QString NPageComponent::pageTitle() const { return m_pageTitle; }
 
 void NPageComponent::setPageTitle(const QString& title) { m_pageTitle = title; }
 
-void NPageComponent::navigateBack(const QVariantMap& params) {
-    auto* router = NNavigationManager::getInstance()->routerForKey(_routeKey);
-    (router ? router : NNavigationRouter::getInstance())->navigateBack(params);
+NNavigationRouterType::NavigationRouteType NPageComponent::navigateBack(const QVariantMap& params) {
+    auto* owner = router();
+    return owner ? owner->navigateBack(params) : NNavigationRouterType::ObjectInvalid;
 }

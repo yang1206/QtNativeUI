@@ -20,7 +20,6 @@
 #include "QtNativeUI/NToolButton.h"
 #include "nnavigationfooterdelegate_p.h"
 #include "nnavigationfootermodel_p.h"
-#include "nnavigationmanager.h"
 #include "nnavigationmodel_p.h"
 #include "nnavigationnode_p.h"
 #include "nnavigationtreeview_p.h"
@@ -114,11 +113,12 @@ void NNavigationBarPrivate::syncSelection(const QString& key) {
     QPointer<NNavigationBar> self(q);
     const bool changed = _selectedKey != key;
     _selectedKey = key;
-    if (auto* node = _navigationModel->getNavigationNode(key)) onTreeViewClicked(node->getModelIndex(), false);
-    else if (auto* node = _footerModel->getNavigationNode(key)) onFooterViewClicked(node->getModelIndex(), false);
+    if (auto* node = _navigationModel->getNavigationNode(key)) selectTreeNode(node->getModelIndex());
+    else if (auto* node = _footerModel->getNavigationNode(key)) selectFooterNode(node->getModelIndex());
     else if (key.isEmpty()) {
         _navigationModel->setSelectedNode(nullptr);
         _footerModel->setSelectedNode(nullptr);
+        _footerDelegate->navigationNodeStateChange({{"SelectMarkChanged", true}});
         _footerView->clearSelection();
         _footerView->setCurrentIndex({});
         _resetNodeSelected();
@@ -145,8 +145,12 @@ void NNavigationBarPrivate::_invokeNode(const QString& key, bool openChildren) {
         _showCompactMenu(node);
         return;
     }
-    if (node->getIsFooterNode()) onFooterViewClicked(node->getModelIndex());
-    else onTreeViewClicked(node->getModelIndex());
+    if (node->getIsExpanderNode() && !node->hasPage()) {
+        _expandOrCollpaseExpanderNode(node, !_navigationView->isExpanded(node->getModelIndex()));
+        _resetNodeSelected();
+    } else if (node->hasPage()) {
+        _router->navigateTo(key, _router->currentRouteKey() == key ? _router->currentRouteParams() : QVariantMap());
+    }
 }
 
 void NNavigationBarPrivate::_syncSuggestion(NNavigationNode* node) {
@@ -265,24 +269,9 @@ void NNavigationBarPrivate::onNavigationButtonClicked() {
     }
 }
 
-void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool logRoute) {
-    Q_Q(NNavigationBar);
+void NNavigationBarPrivate::selectTreeNode(const QModelIndex& index) {
     if (!index.isValid() || index.model() != _navigationModel) return;
     auto* node = static_cast<NNavigationNode*>(index.internalPointer());
-    if (node->isDecorative()) return;
-    if (node->getNodeType() == NNavigationType::ActionNode) {
-        if (logRoute) emit q->navigationNodeClicked(NNavigationType::ActionNode, node->getNodeKey());
-        return;
-    }
-    if (node->getIsExpanderNode() && !node->hasPage()) {
-        _expandOrCollpaseExpanderNode(node, !_navigationView->isExpanded(index));
-        _resetNodeSelected();
-        return;
-    }
-    if (logRoute) {
-        _router->navigateTo(node->getNodeKey(), {{"source", "treeView"}});
-        return;
-    }
     if (_navigationModel->getSelectedNode() == node) return;
     node->setKeyPoints(0);
     if (auto* previous = _footerModel->getSelectedNode()) {
@@ -294,22 +283,12 @@ void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool log
     _navigationModel->setSelectedNode(node);
     if (_panePosition == NNavigationType::LeftPane && _currentDisplayMode == NNavigationType::Maximal) _expandSelectedNodeParent();
     _resetNodeSelected();
-    emit q->navigationNodeClicked(node->getNodeType(), node->getNodeKey());
 }
 
-void NNavigationBarPrivate::onFooterViewClicked(const QModelIndex& index, bool logRoute) {
-    Q_Q(NNavigationBar);
+void NNavigationBarPrivate::selectFooterNode(const QModelIndex& index) {
     if (!index.isValid() || index.model() != _footerModel) return;
     auto* node = index.data(Qt::UserRole).value<NNavigationNode*>();
     if (!node) return;
-    if (!node->getIsHasFooterPage()) {
-        emit q->navigationNodeClicked(NNavigationType::FooterNode, node->getNodeKey());
-        return;
-    }
-    if (logRoute) {
-        _router->navigateTo(node->getNodeKey(), {{"source", "footerView"}});
-        return;
-    }
     if (_footerModel->getSelectedNode() == node) return;
     node->setKeyPoints(0);
     auto* previous = _footerModel->getSelectedNode();
@@ -320,7 +299,6 @@ void NNavigationBarPrivate::onFooterViewClicked(const QModelIndex& index, bool l
     _footerDelegate->navigationNodeStateChange({{"SelectMarkChanged", true},
         {"LastSelectedNode", QVariant::fromValue(previous)}, {"SelectedNode", QVariant::fromValue(node)}});
     _footerView->viewport()->update();
-    emit q->navigationNodeClicked(NNavigationType::FooterNode, node->getNodeKey());
 }
 
 void NNavigationBarPrivate::_resetNodeSelected() {
@@ -392,14 +370,7 @@ void NNavigationBarPrivate::_addStackedPage(QWidget* page, QString pageKey) {
     page->setProperty("NPageKey", pageKey);
     _router->registerPage(pageKey, page);
 
-    if (node) {
-        NPageComponent* pageComponent = qobject_cast<NPageComponent*>(page);
-        if (pageComponent) {
-            pageComponent->setRouteKey(pageKey);
-            NNavigationManager::getInstance()->registerPageComponent(pageComponent);
-        }
-        _syncSuggestion(node);
-    }
+    if (node) _syncSuggestion(node);
     connect(page, &QObject::destroyed, this, [q, pageKey] { q->removeNavigationNode(pageKey); });
     Q_EMIT q->navigationNodeAdded(node ? node->getNodeType() : NNavigationType::PageNode, pageKey, page);
     if (_router->currentRouteKey().isEmpty()) _router->navigateTo(pageKey);
@@ -411,12 +382,6 @@ void NNavigationBarPrivate::_addFooterPage(QWidget* page, QString footerKey) {
         page->setProperty("NPageKey", footerKey);
         _router->registerPage(footerKey, page);
         connect(page, &QObject::destroyed, this, [q, footerKey] { q->removeNavigationNode(footerKey); });
-
-        NPageComponent* pageComponent = qobject_cast<NPageComponent*>(page);
-        if (pageComponent) {
-            pageComponent->setRouteKey(footerKey);
-            NNavigationManager::getInstance()->registerPageComponent(pageComponent);
-        }
     }
     NNavigationNode* node = _footerModel->getNavigationNode(footerKey);
     if (node) _syncSuggestion(node);

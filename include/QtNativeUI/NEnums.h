@@ -213,7 +213,6 @@ Q_BEGIN_ENUM_CREATE(NNavigationRouterType)
 enum NavigationRouteType {
     Success,             // 操作成功
     ObjectInvalid,       // 对象无效
-    FunctionNameInvalid, // 函数名无效
     PageNotFound,
     RouteRejected,
     NoHistory

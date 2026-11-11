@@ -1,5 +1,6 @@
 #include "QtNativeUI/NNavigationBar.h"
 #include "QtNativeUI/NNavigationView.h"
+#include "QtNativeUI/NPageComponent.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -19,7 +20,6 @@
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NToolButton.h"
 #include "nbaselistview.h"
-#include "nnavigationmanager.h"
 
 #include "QtNativeUI/NLineEdit.h"
 #include "QtNativeUI/NMenu.h"
@@ -35,12 +35,9 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
         update();
     });
 
-    NNavigationManager::getInstance()->registerNavigationBar(this);
     d->_router = new NNavigationRouter(this);
-    // 导航状态只订阅本实例；单例仅作兼容分发。
-    connect(
-        d->_router, &NNavigationRouter::routeChanged, this, &NNavigationBar::handleRouteChanged);
-    connect(d->_router, &NNavigationRouter::routeBack, this, &NNavigationBar::handleRouteBack);
+    connect(d->_router, &NNavigationRouter::routeCommitted, d,
+            [d](const QString& key, const QVariantMap&, bool) { d->syncSelection(key); });
 
     setFixedWidth(300);
     d->_pIsTransparent   = true;
@@ -304,7 +301,7 @@ bool NNavigationBar::isBackButtonVisible() const { return d_ptr->_backButtonVisi
 
 NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+    if (!page || NNavigationRouter::pageRouter(page))
         return NNavigationType::PageInvalid;
     const auto result = d->_navigationModel->addExpanderNode(title, key, icon);
     if (result == NNavigationType::Success) {
@@ -316,7 +313,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
 
 NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, QString parentKey, NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+    if (!page || NNavigationRouter::pageRouter(page))
         return NNavigationType::PageInvalid;
     const auto result = d->_navigationModel->addExpanderNode(title, key, parentKey, icon);
     if (result == NNavigationType::Success) {
@@ -328,7 +325,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
 
 NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, NFilledIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+    if (!page || NNavigationRouter::pageRouter(page))
         return NNavigationType::PageInvalid;
     const auto result = d->_navigationModel->addExpanderNode(title, key, icon);
     if (result == NNavigationType::Success) {
@@ -340,7 +337,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
 
 NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, QString parentKey, NFilledIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+    if (!page || NNavigationRouter::pageRouter(page))
         return NNavigationType::PageInvalid;
     const auto result = d->_navigationModel->addExpanderNode(title, key, parentKey, icon);
     if (result == NNavigationType::Success) {
@@ -471,7 +468,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString  
 NNavigationType::NodeOperateReturnType
 NNavigationBar::addPageNode(QString pageTitle, QWidget* page, NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -487,7 +484,7 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, NRegularIconType::
 NNavigationType::NodeOperateReturnType
 NNavigationBar::addPageNode(QString pageTitle, QWidget* page, QString targetExpanderKey, NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -509,7 +506,7 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, QString targetExpa
 NNavigationType::NodeOperateReturnType
 NNavigationBar::addPageNode(QString pageTitle, QWidget* page, int keyPoints, NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -530,7 +527,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addPageNode(QString      
                                                                    int                    keyPoints,
                                                                    NRegularIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -559,7 +556,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addFooterNode(QString    
                                                                      QString&               footerKey,
                                                                      int                    keyPoints,
                                                                      NRegularIconType::Icon icon) {
-    if (page && NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) return NNavigationType::PageInvalid;
+    if (page && NNavigationRouter::pageRouter(page)) return NNavigationType::PageInvalid;
     NNavigationType::NodeOperateReturnType returnType =
         d_ptr->_footerModel->addFooterNode(footerTitle, footerKey, page ? true : false, keyPoints, icon);
     if (returnType == NNavigationType::Success) {
@@ -597,7 +594,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString  
 NNavigationType::NodeOperateReturnType
 NNavigationBar::addPageNode(QString pageTitle, QWidget* page, NFilledIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -613,7 +610,7 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, NFilledIconType::I
 NNavigationType::NodeOperateReturnType
 NNavigationBar::addPageNode(QString pageTitle, QWidget* page, QString targetExpanderKey, NFilledIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -635,7 +632,7 @@ NNavigationBar::addPageNode(QString pageTitle, QWidget* page, QString targetExpa
 NNavigationType::NodeOperateReturnType
 NNavigationBar::addPageNode(QString pageTitle, QWidget* page, int keyPoints, NFilledIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -656,7 +653,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addPageNode(QString      
                                                                    int                   keyPoints,
                                                                    NFilledIconType::Icon icon) {
     Q_D(NNavigationBar);
-    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) {
+    if (!page || NNavigationRouter::pageRouter(page)) {
         return NNavigationType::PageInvalid;
     }
 
@@ -685,7 +682,7 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addFooterNode(QString    
                                                                      QString&              footerKey,
                                                                      int                   keyPoints,
                                                                      NFilledIconType::Icon icon) {
-    if (page && NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString())) return NNavigationType::PageInvalid;
+    if (page && NNavigationRouter::pageRouter(page)) return NNavigationType::PageInvalid;
     NNavigationType::NodeOperateReturnType returnType =
         d_ptr->_footerModel->addFooterNode(footerTitle, footerKey, page ? true : false, keyPoints, icon);
     if (returnType == NNavigationType::Success) {
@@ -733,7 +730,7 @@ void NNavigationBar::expandNavigationNode(QString expanderKey) {
     d->_resetNodeSelected();
 }
 
-void NNavigationBar::collpaseNavigationNode(QString expanderKey) {
+void NNavigationBar::collapseNavigationNode(QString expanderKey) {
     Q_D(NNavigationBar);
     NNavigationNode* node = d->_navigationModel->getNavigationNode(expanderKey);
     if (!node || !node->getIsExpanderNode()) {
@@ -922,26 +919,16 @@ bool NNavigationBar::isSearchVisible() const {
     return d->_pIsSearchVisible;
 }
 
-void NNavigationBar::navigation(QString pageKey, bool isLogClicked) {
-    Q_D(NNavigationBar);
-    NNavigationNode* node = d->_navigationModel->getNavigationNode(pageKey);
-    if (!node) {
-        node = d->_footerModel->getNavigationNode(pageKey);
-    }
+NNavigationRouterType::NavigationRouteType NNavigationBar::navigateTo(const QString& pageKey, const QVariantMap& params) {
+    return router()->navigateTo(pageKey, params);
+}
 
-    if (node && !node->isDecorative() && node->getNodeType() != NNavigationType::ActionNode) {
-        if (!isLogClicked && d->_router->containsPage(pageKey)) {
-            d->_router->replaceRoute(pageKey);
-            return;
-        }
-        if (node->getIsFooterNode()) {
-            d->onFooterViewClicked(node->getModelIndex(), isLogClicked);
-        } else {
-            if (!node->getIsExpanderNode() || node->hasPage()) {
-                d->onTreeViewClicked(node->getModelIndex(), isLogClicked);
-            }
-        }
-    }
+NNavigationRouterType::NavigationRouteType NNavigationBar::replaceRoute(const QString& pageKey, const QVariantMap& params) {
+    return router()->replaceRoute(pageKey, params);
+}
+
+NNavigationRouterType::NavigationRouteType NNavigationBar::navigateBack(const QVariantMap& params) {
+    return router()->navigateBack(params);
 }
 
 NNavigationRouter* NNavigationBar::router() const { return d_ptr->_router; }
@@ -957,19 +944,8 @@ void NNavigationBar::setDisplayMode(NNavigationType::NavigationDisplayMode displ
 
     if (d->_panePosition == NNavigationType::TopPane) d->_currentDisplayMode = displayMode;
     else d->_doComponentAnimation(displayMode, isAnimation);
-    emit displayModeChange(displayMode);
+    emit displayModeChanged(displayMode);
     d->_raiseNavigationBar();
-}
-
-void NNavigationBar::handleRouteChanged(const QString& pageKey, const QVariantMap& params) {
-    Q_UNUSED(params);
-    d_ptr->syncSelection(pageKey);
-}
-
-void NNavigationBar::handleRouteBack(const QString& fromPageKey, const QString& toPageKey, const QVariantMap& params) {
-    Q_UNUSED(fromPageKey);
-    Q_UNUSED(params);
-    d_ptr->syncSelection(toPageKey);
 }
 
 void NNavigationBar::resizeEvent(QResizeEvent* event) {

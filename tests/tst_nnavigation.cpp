@@ -1,3 +1,4 @@
+#include <functional>
 #include <QAbstractItemModelTester>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -122,6 +123,21 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void detachedPageCannotNavigateOtherInstances();
+    void componentRoutingUsesPageOwnership();
+    void routerRejectsSharedPageObjects();
+    void unregisteredPageCannotRemoveNewRegistration();
+    void routeChangedIncludesBack();
+    void parameterChangePreservesRunningTransition();
+    void routingResultsAreConsistent_data();
+    void routingResultsAreConsistent();
+    void componentBindingEndsWithRouter();
+    void lifecycleInvalidationReturnsObjectInvalid_data();
+    void lifecycleInvalidationReturnsObjectInvalid();
+    void unregisterRouteClearsIndicators_data();
+    void unregisterRouteClearsIndicators();
+    void repeatedUserInvocationPreservesParams_data();
+    void repeatedUserInvocationPreservesParams();
     void panePositionAndDisplayModeAreIndependent();
     void topIndicatorMovesAndRetargets_data();
     void topIndicatorMovesAndRetargets();
@@ -200,6 +216,299 @@ class TestNNavigation : public QObject {
     void disabledFooterUsesDisabledText();
 };
 
+void TestNNavigation::detachedPageCannotNavigateOtherInstances() {
+    NNavigationView view;
+    configure(view);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    view.addPageNode("First", first, icon);
+    view.addPageNode("Second", second, icon);
+    NPageComponent detached;
+    QCOMPARE(detached.navigateTo(key(second)), NNavigationRouterType::ObjectInvalid);
+    QCOMPARE(view.currentWidget(), first);
+    view.navigateTo(key(second));
+    QCOMPARE(detached.navigateBack(), NNavigationRouterType::ObjectInvalid);
+    QCOMPARE(detached.replaceRoute(key(first)), NNavigationRouterType::ObjectInvalid);
+    QVERIFY(!detached.router());
+    QCOMPARE(view.currentWidget(), second);
+    QCOMPARE(view.historyCount(), 1);
+}
+
+void TestNNavigation::componentRoutingUsesPageOwnership() {
+    NNavigationRouter first, second;
+    NPageComponent firstHome, firstNext, secondHome, secondNext;
+    first.registerPage("home", &firstHome);
+    first.registerPage("next", &firstNext);
+    second.registerPage("home", &secondHome);
+    second.registerPage("next", &secondNext);
+    first.navigateTo("home");
+    second.navigateTo("home");
+    QCOMPARE(firstHome.router(), &first);
+    QCOMPARE(firstHome.routeKey(), QString("home"));
+    QCOMPARE(firstHome.navigateTo("next"), NNavigationRouterType::Success);
+    QCOMPARE(first.currentRouteKey(), QString("next"));
+    QCOMPARE(second.currentRouteKey(), QString("home"));
+    QCOMPARE(firstNext.navigateBack(), NNavigationRouterType::Success);
+    QCOMPARE(first.currentRouteKey(), QString("home"));
+    QCOMPARE(second.historyCount(), 0);
+}
+
+void TestNNavigation::routerRejectsSharedPageObjects() {
+    NNavigationRouter first, second;
+    QWidget page;
+    first.registerPage("page", &page);
+    QVERIFY(!second.registerPage("other", &page));
+    QVERIFY(!second.containsPage("other"));
+    QVERIFY(!first.registerPage("duplicate", &page));
+    QVERIFY(!first.containsPage("duplicate"));
+    first.unregisterPage("page");
+    second.registerPage("other", &page);
+    QVERIFY(second.containsPage("other"));
+}
+
+void TestNNavigation::unregisteredPageCannotRemoveNewRegistration() {
+    NNavigationRouter router;
+    auto* previous = new QWidget;
+    QWidget next;
+    router.registerPage("page", previous);
+    router.unregisterPage("page");
+    router.registerPage("page", &next);
+    delete previous;
+    QVERIFY(router.containsPage("page"));
+    QCOMPARE(router.navigateTo("page"), NNavigationRouterType::Success);
+}
+
+void TestNNavigation::routeChangedIncludesBack() {
+    NNavigationView view;
+    configure(view);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    view.addPageNode("First", first, icon);
+    view.addPageNode("Second", second, icon);
+    QSignalSpy changed(&view, &NNavigationView::routeChanged);
+    QSignalSpy back(&view, &NNavigationView::routeBack);
+    QObject observer;
+    connect(&view, &NNavigationView::routeChanged, &observer, [&view](const QString& pageKey, const QVariantMap& params) {
+        QCOMPARE(view.currentRouteKey(), pageKey);
+        QCOMPARE(key(view.currentWidget()), pageKey);
+        QCOMPARE(view.currentRouteParams(), params);
+    });
+    view.navigateTo(key(second));
+    view.navigateBack({{"returned", true}});
+    QCOMPARE(changed.size(), 2);
+    QCOMPARE(changed.last().at(0).toString(), key(first));
+    QCOMPARE(changed.last().at(1).toMap().value("returned").toBool(), true);
+    QCOMPARE(back.size(), 1);
+    QCOMPARE(back.first().at(0).toString(), key(second));
+    QCOMPARE(back.first().at(1).toString(), key(first));
+}
+
+void TestNNavigation::parameterChangePreservesRunningTransition() {
+    NNavigationView view;
+    configure(view);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    view.addPageNode("First", first, icon);
+    view.addPageNode("Second", second, icon);
+    view.setPageTransitionType(NNavigationType::ScaleTransition);
+    view.setPageTransitionDuration(3000);
+    view.show();
+    QTest::qWait(20);
+    view.navigateTo(key(second));
+    auto* animation = transitionAnimation(*view.findChild<NStackedWidget*>());
+    QVERIFY(animation);
+    animation->pause();
+    QVERIFY(!second->isVisible());
+    view.navigateTo(key(second), {{"id", 42}});
+    QVERIFY(!second->isVisible());
+    QCOMPARE(view.historyCount(), 1);
+    QCOMPARE(view.currentRouteParams().value("id").toInt(), 42);
+    animation->setCurrentTime(animation->duration());
+    QVERIFY(second->isVisible());
+}
+
+void TestNNavigation::routingResultsAreConsistent_data() {
+    QTest::addColumn<int>("entry");
+    QTest::newRow("view") << 0;
+    QTest::newRow("bar") << 1;
+    QTest::newRow("component") << 2;
+    QTest::newRow("router") << 3;
+}
+
+void TestNNavigation::routingResultsAreConsistent() {
+    QFETCH(int, entry);
+    NNavigationView view;
+    configure(view);
+    auto* first = new GuardedPage;
+    auto* second = new GuardedPage;
+    auto* third = new QWidget;
+    view.addPageComponent(first, icon);
+    view.addPageComponent(second, icon);
+    view.addPageNode("Third", third, icon);
+    using Result = NNavigationRouterType::NavigationRouteType;
+    std::function<Result(const QString&, const QVariantMap&)> navigate, replace;
+    std::function<Result(const QVariantMap&)> back;
+    auto bind = [&](auto* api) {
+        navigate = [api](const auto& key, const auto& params) { return api->navigateTo(key, params); };
+        replace = [api](const auto& key, const auto& params) { return api->replaceRoute(key, params); };
+        back = [api](const auto& params) { return api->navigateBack(params); };
+    };
+    if (entry == 0) bind(&view);
+    else if (entry == 1) bind(view.findChild<NNavigationBar*>());
+    else if (entry == 2) bind(first);
+    else bind(view.router());
+    QCOMPARE(navigate("missing", {}), NNavigationRouterType::PageNotFound);
+    QCOMPARE(back({}), NNavigationRouterType::NoHistory);
+    second->enterAllowed = false;
+    QCOMPARE(navigate(key(second), {}), NNavigationRouterType::RouteRejected);
+    QCOMPARE(view.currentWidget(), first);
+    QCOMPARE(view.historyCount(), 0);
+    second->enterAllowed = true;
+    QCOMPARE(navigate(key(second), {{"id", 1}}), NNavigationRouterType::Success);
+    QCOMPARE(view.currentWidget(), second);
+    QCOMPARE(view.historyCount(), 1);
+    QCOMPARE(replace(key(third), {{"id", 2}}), NNavigationRouterType::Success);
+    QCOMPARE(view.currentWidget(), third);
+    QCOMPARE(view.historyCount(), 1);
+    QCOMPARE(view.currentRouteParams().value("id").toInt(), 2);
+    QCOMPARE(back({{"returned", true}}), NNavigationRouterType::Success);
+    QCOMPARE(view.currentWidget(), first);
+    QCOMPARE(view.historyCount(), 0);
+    const int enters = first->enters, leaves = first->leaves;
+    QCOMPARE(navigate(key(first), view.currentRouteParams()), NNavigationRouterType::Success);
+    QCOMPARE(first->enters, enters);
+    QCOMPARE(first->leaves, leaves);
+    first->leaveAllowed = false;
+    QCOMPARE(replace(key(third), {}), NNavigationRouterType::RouteRejected);
+    QCOMPARE(view.currentWidget(), first);
+    first->leaveAllowed = true;
+    Result reentry = NNavigationRouterType::Success;
+    QObject observer;
+    connect(&view, &NNavigationView::routeChanged, &observer, [&](const auto&, const auto&) {
+        reentry = navigate("missing", {});
+    });
+    QCOMPARE(navigate(key(second), {}), NNavigationRouterType::Success);
+    QCOMPARE(reentry, NNavigationRouterType::RouteRejected);
+    QCOMPARE(view.currentWidget(), second);
+}
+
+void TestNNavigation::componentBindingEndsWithRouter() {
+    NPageComponent page;
+    {
+        NNavigationRouter router;
+        QVERIFY(router.registerPage("first", &page));
+        QCOMPARE(page.router(), &router);
+        QCOMPARE(page.routeKey(), QString("first"));
+    }
+    QVERIFY(!page.router());
+    QVERIFY(page.routeKey().isEmpty());
+    QCOMPARE(page.navigateBack(), NNavigationRouterType::ObjectInvalid);
+    NNavigationRouter next;
+    QVERIFY(next.registerPage("next", &page));
+    QCOMPARE(page.routeKey(), QString("next"));
+    QCOMPARE(page.navigateTo("next"), NNavigationRouterType::Success);
+    next.unregisterPage("next");
+    QVERIFY(!page.router());
+    QVERIFY(page.routeKey().isEmpty());
+}
+
+void TestNNavigation::lifecycleInvalidationReturnsObjectInvalid_data() {
+    QTest::addColumn<bool>("destroyOwner");
+    QTest::newRow("destroy-router") << true;
+    QTest::newRow("unregister-target") << false;
+}
+
+void TestNNavigation::lifecycleInvalidationReturnsObjectInvalid() {
+    QFETCH(bool, destroyOwner);
+    class EnterCallbackPage : public GuardedPage {
+      public:
+        std::function<void()> enterCheck;
+        bool beforeRouteEnter(const QVariantMap&) override { enterCheck(); return true; }
+    } target;
+    GuardedPage source;
+    QPointer<NNavigationRouter> owner = new NNavigationRouter;
+    const auto cleanup = qScopeGuard([&] { delete owner.data(); });
+    owner->registerPage("source", &source);
+    owner->registerPage("target", &target);
+    QCOMPARE(owner->navigateTo("source"), NNavigationRouterType::Success);
+    target.enterCheck = [&] {
+        if (destroyOwner) delete owner.data();
+        else owner->unregisterPage("target");
+    };
+    QCOMPARE(owner->navigateTo("target"), NNavigationRouterType::ObjectInvalid);
+    QCOMPARE(source.leaveChecks, 0);
+    QCOMPARE(source.leaves, 0);
+    QCOMPARE(target.enters, 0);
+}
+
+void TestNNavigation::unregisterRouteClearsIndicators_data() {
+    QTest::addColumn<bool>("footer");
+    QTest::newRow("tree") << false;
+    QTest::newRow("footer") << true;
+}
+
+void TestNNavigation::unregisterRouteClearsIndicators() {
+    QFETCH(bool, footer);
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* page = new QWidget;
+    QString pageKey;
+    if (footer) view.addFooterNode("Settings", page, pageKey, 0, icon);
+    else { view.addPageNode("Home", page, icon); pageKey = key(page); }
+    view.show();
+    QTest::qWait(20);
+    auto* items = footer
+        ? static_cast<QAbstractItemView*>(view.findChild<QListView*>("navigationFooterView"))
+        : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
+    QVERIFY(!indicatorBounds(items->viewport()).isEmpty());
+    view.router()->unregisterPage(pageKey);
+    QVERIFY(view.currentRouteKey().isEmpty());
+    QVERIFY(!view.currentWidget());
+    QCOMPARE(view.currentIndex(), -1);
+    QVERIFY(!items->selectionModel()->hasSelection());
+    QVERIFY(indicatorBounds(items->viewport()).isEmpty());
+}
+
+void TestNNavigation::repeatedUserInvocationPreservesParams_data() {
+    QTest::addColumn<int>("surface");
+    QTest::newRow("tree") << 0;
+    QTest::newRow("footer") << 1;
+    QTest::newRow("top") << 2;
+}
+
+void TestNNavigation::repeatedUserInvocationPreservesParams() {
+    QFETCH(int, surface);
+    NNavigationView view;
+    configure(view);
+    view.setSearchVisible(false);
+    auto* page = new GuardedPage;
+    QString pageKey;
+    if (surface == 1) view.addFooterNode("Settings", page, pageKey, 0, icon);
+    else { view.addPageComponent(page, icon); pageKey = key(page); }
+    if (surface == 2) view.setPanePosition(NNavigationType::TopPane);
+    const QVariantMap params{{"id", 42}};
+    QCOMPARE(view.navigateTo(pageKey, params), NNavigationRouterType::Success);
+    view.show();
+    QTest::qWait(20);
+    const int enters = page->enters, leaves = page->leaves;
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy routed(&view, &NNavigationView::routeChanged);
+    if (surface == 2) view.findChild<QAbstractButton*>("topNavigationItem_" + pageKey)->click();
+    else {
+        auto* items = surface == 1
+            ? static_cast<QAbstractItemView*>(view.findChild<QListView*>("navigationFooterView"))
+            : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
+        QTest::mouseClick(items->viewport(), Qt::LeftButton, {}, items->visualRect(items->model()->index(0, 0)).center());
+    }
+    QCOMPARE(invoked.size(), 1);
+    QCOMPARE(view.currentRouteParams(), params);
+    QCOMPARE(page->enters, enters);
+    QCOMPARE(page->leaves, leaves);
+    QCOMPARE(routed.size(), 0);
+    QCOMPARE(view.historyCount(), 0);
+}
+
 void TestNNavigation::invocationIsDistinctFromSelection() {
     NNavigationView view;
     configure(view);
@@ -228,7 +537,7 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     QTest::keyClick(tree, Qt::Key_Return);
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 1);
-    view.navigation(key(a));
+    view.navigateTo(key(a));
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 2);
     view.navigateBack();
@@ -589,7 +898,7 @@ void TestNNavigation::topModeGroupsAndActions() {
     QVERIFY(!menu->actions().first()->isChecked());
     document->leaveAllowed = true;
     menu->close();
-    view.navigation(group);
+    view.navigateTo(group);
     QCOMPARE(view.currentWidget(), overview);
     view.findChild<QAbstractButton*>("topNavigationItem_" + footer)->click();
     QCOMPARE(view.currentWidget(), overview);
@@ -719,7 +1028,7 @@ void TestNNavigation::topModeEmptyGroupAndCallback() {
     QTest::keyClick(button, Qt::Key_Down);
     auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
     QVERIFY(menu);
-    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
+    QSignalSpy clicked(&view, &NNavigationView::selectionChanged);
     connect(&view, &NNavigationView::itemInvoked, &view, [&](auto, const QString& key) {
         if (key == action) view.removeNavigationNode(group);
     });
@@ -1141,7 +1450,7 @@ void TestNNavigation::standaloneBarBackButton() {
     QWidget home, page;
     bar.addPageNode("Home", &home, icon);
     bar.addPageNode("Page", &page, icon);
-    bar.navigation(key(&page));
+    bar.navigateTo(key(&page));
     bar.setBackButtonVisible(true);
     bar.show();
     QTest::qWait(30);
@@ -1172,7 +1481,6 @@ void TestNNavigation::actionNodesDoNotNavigate() {
     auto* tree = view.findChild<QTreeView*>();
     const auto actionIndex = tree->model()->index(0, 0);
     QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
-    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
     QSignalSpy selected(&view, &NNavigationView::selectionChanged);
     view.setNodeKeyPoints(action, 3);
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(actionIndex).center());
@@ -1180,8 +1488,6 @@ void TestNNavigation::actionNodesDoNotNavigate() {
     QTest::keyClick(tree, Qt::Key_Return);
     QTest::keyClick(tree, Qt::Key_Space);
     QCOMPARE(invoked.size(), 3);
-    QCOMPARE(clicked.size(), 3);
-    QCOMPARE(clicked.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ActionNode);
     QCOMPARE(selected.size(), 0);
     QCOMPARE(view.currentWidget(), document);
     QCOMPARE(view.historyCount(), 1);
@@ -1189,11 +1495,10 @@ void TestNNavigation::actionNodesDoNotNavigate() {
     QCOMPARE(view.getNodeKeyPoints(action), 3);
     QVERIFY(!tree->selectionModel()->isSelected(actionIndex));
     QVERIFY(tree->selectionModel()->isSelected(tree->model()->index(2, 0)));
-    view.navigation(action);
-    view.navigation(action, false);
+    view.navigateTo(action);
+    view.replaceRoute(action);
     view.navigateTo(action);
     QCOMPARE(invoked.size(), 3);
-    QCOMPARE(clicked.size(), 3);
     QCOMPARE(view.currentWidget(), document);
     QCOMPARE(view.historyCount(), 1);
     view.navigateBack();
@@ -1277,7 +1582,6 @@ void TestNNavigation::actionNodeStateAndLifetime() {
     view.setNodeVisible(group, true);
     QTRY_COMPARE(results->model()->rowCount(), 1);
     QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
-    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
     QSignalSpy removed(&view, &NNavigationView::navigationNodeRemoved);
     connect(&view, &NNavigationView::itemInvoked, &view, [&](auto type, const QString& key) {
         if (type == NNavigationType::ActionNode) view.removeNavigationNode(key);
@@ -1287,7 +1591,6 @@ void TestNNavigation::actionNodeStateAndLifetime() {
     QTest::keyClick(input, Qt::Key_Down);
     QTest::keyClick(input, Qt::Key_Return);
     QCOMPARE(invoked.size(), 1);
-    QCOMPARE(clicked.size(), 0);
     QCOMPARE(removed.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ActionNode);
     QCOMPARE(view.currentWidget(), page);
     QCOMPARE(view.historyCount(), 0);
@@ -1347,7 +1650,7 @@ void TestNNavigation::expanderPageActivation() {
     QCOMPARE(invoked.size(), 3);
     view.navigateBack();
     QCOMPARE(view.currentWidget(), child);
-    view.navigation(group, false);
+    view.replaceRoute(group);
     QCOMPARE(view.currentWidget(), overview);
     QCOMPARE(view.historyCount(), history - 1);
 }
@@ -1466,8 +1769,8 @@ void TestNNavigation::decorativeNodesDoNotNavigate() {
         QTest::keyClick(tree, Qt::Key_Return);
         QTest::keyClick(tree, Qt::Key_Space);
     }
-    view.navigation(header, false);
-    view.navigation(separator);
+    view.replaceRoute(header);
+    view.navigateTo(separator);
     view.navigateTo(header);
     QCOMPARE(invoked.size(), 0);
     QCOMPARE(selected.size(), 0);
@@ -1947,7 +2250,7 @@ void TestNNavigation::disabledGroupBlocksUserNavigation() {
     emit search->suggestionClicked("Child", {{"NNodeType", "Stacked"}, {"NPageKey", key(child)}});
     QCOMPARE(view.currentWidget(), home);
     QCOMPARE(view.historyCount(), 0);
-    view.navigation(key(child));
+    view.navigateTo(key(child));
     QCOMPARE(view.currentWidget(), child);
     QVERIFY(view.setNodeEnabled(group, true));
     QVERIFY(index.flags() & Qt::ItemIsEnabled);
@@ -1975,7 +2278,7 @@ void TestNNavigation::hiddenNodesKeepRouteAndCollapseState() {
     QCOMPARE(view.currentWidget(), page);
     QCOMPARE(view.currentRouteKey(), key(page));
     QCOMPARE(view.historyCount(), 0);
-    view.collpaseNavigationNode(group);
+    view.collapseNavigationNode(group);
     view.expandNavigationNode(group);
     QVERIFY(tree->isRowHidden(index.row(), parent));
     QVERIFY(view.setNodeVisible(key(page), true));
@@ -2089,7 +2392,6 @@ void TestNNavigation::footerVisibilityAndInvocationLifetime() {
     QVERIFY(!(footer->model()->index(1, 0).flags() & Qt::ItemIsEnabled));
     QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
     QSignalSpy selected(&view, &NNavigationView::selectionChanged);
-    QSignalSpy legacy(&view, &NNavigationView::navigationNodeClicked);
     footer->setCurrentIndex(footer->model()->index(1, 0));
     QTest::keyClick(footer, Qt::Key_Space);
     QCOMPARE(invoked.size(), 0);
@@ -2097,14 +2399,12 @@ void TestNNavigation::footerVisibilityAndInvocationLifetime() {
     footer->setCurrentIndex(footer->model()->index(1, 0));
     QTest::keyClick(footer, Qt::Key_Space);
     QCOMPARE(invoked.size(), 1);
-    QCOMPARE(legacy.size(), 1);
     QCOMPARE(selected.size(), 0);
     connect(&view, &NNavigationView::itemInvoked, &view, [&view](auto, const QString& key) {
         view.removeNavigationNode(key);
     });
     QTest::keyClick(footer, Qt::Key_Space);
     QCOMPARE(invoked.size(), 2);
-    QCOMPARE(legacy.size(), 1);
     QCOMPARE(view.currentWidget(), home);
     QVERIFY(footer->isHidden());
     QVERIFY(view.setNodeVisible(first, true));
@@ -2235,7 +2535,7 @@ void TestNNavigation::expanderToggleKeepsChildPaint() {
         QTest::qWait(30);
     }
     // 通过公开接口反向请求，覆盖树视图原生动画尚未结束的情况。
-    view.collpaseNavigationNode(group);
+    view.collapseNavigationNode(group);
     QVERIFY(!tree->isExpanded(parent));
     QCOMPARE(navigationRow(tree, child), before);
     view.expandNavigationNode(group);
@@ -2297,11 +2597,11 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
     }
     tree->setItemDelegate(delegate);
     view.show();
-    if (expanding) view.collpaseNavigationNode(group);
+    if (expanding) view.collapseNavigationNode(group);
     else view.expandNavigationNode(group);
     QTest::qWait(650);
     if (expanding) view.expandNavigationNode(group);
-    else view.collpaseNavigationNode(group);
+    else view.collapseNavigationNode(group);
     QElapsedTimer elapsed;
     elapsed.start();
     bool reversed = false;
@@ -2326,7 +2626,7 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
         if (reverse && !reversed && elapsed.elapsed() >= 70) {
             const int top = qRound((tree->visualRect(delegate->group).bottom() + 1) * frame.devicePixelRatio());
             const QRect movingRows(0, top, frame.width(), frame.height() - top);
-            if (expanding) view.collpaseNavigationNode(group);
+            if (expanding) view.collapseNavigationNode(group);
             else view.expandNavigationNode(group);
             QCOMPARE(tree->viewport()->grab().toImage().copy(movingRows), frame.copy(movingRows));
             reversed = true;
@@ -2354,7 +2654,7 @@ void TestNNavigation::groupAnimationInvalidation() {
     auto* child = new QWidget;
     view.addPageNode("Child", child, group, icon);
     for (int i = 0; i < 16; ++i) view.addPageNode(QString("Following %1").arg(i), new QWidget, icon);
-    view.collpaseNavigationNode(group);
+    view.collapseNavigationNode(group);
     view.show();
     QTest::qWait(650);
     auto* tree = view.findChild<QTreeView*>();
@@ -2546,18 +2846,19 @@ void TestNNavigation::instanceIsolationAndPlainPages() {
     QCOMPARE(a.currentWidget(), a0);
     QCOMPARE(a.currentRouteParams().value("back").toBool(), true);
     QCOMPARE(a.historyCount(), 0);
-    a.navigation(key(a1), false);
+    a.replaceRoute(key(a1));
     QCOMPARE(a.currentWidget(), a1);
     QCOMPARE(a.currentRouteKey(), key(a1));
     QCOMPARE(a.historyCount(), 0);
-    NNavigationRouter::getInstance()->navigateTo(key(b1));
+    QCOMPARE(b.navigateTo(key(b1)), NNavigationRouterType::Success);
     QCOMPARE(b.currentWidget(), b1);
     QCOMPARE(a.currentWidget(), a1);
-    QSignalSpy legacyState(NNavigationRouter::getInstance(), &NNavigationRouter::navigationStateChanged);
-    NNavigationRouter::getInstance()->clearHistory();
+    QSignalSpy state(b.router(), &NNavigationRouter::navigationStateChanged);
+    b.clearNavigationHistory();
     QCOMPARE(b.historyCount(), 0);
-    QCOMPARE(legacyState.size(), 1);
-    QCOMPARE(legacyState.first().first().toBool(), false);
+    QCOMPARE(a.currentWidget(), a1);
+    QCOMPARE(state.size(), 1);
+    QCOMPARE(state.first().first().toBool(), false);
 }
 
 void TestNNavigation::mouseActivationHonorsGuards() {
@@ -2570,7 +2871,7 @@ void TestNNavigation::mouseActivationHonorsGuards() {
     auto* tree = view.findChild<QTreeView*>();
     const auto rect = tree->visualRect(tree->model()->index(1, 0));
     QVERIFY(!rect.isEmpty());
-    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
+    QSignalSpy clicked(&view, &NNavigationView::selectionChanged);
     b->enterAllowed = false;
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, rect.center());
     QCoreApplication::processEvents();
@@ -2589,13 +2890,13 @@ void TestNNavigation::guardsAndLifecycle() {
     auto* a = new GuardedPage; auto* b = new GuardedPage;
     view.addPageComponent(a, icon); view.addPageComponent(b, icon);
     b->enterAllowed = false;
-    view.navigation(key(b));
+    view.navigateTo(key(b));
     QCOMPARE(view.currentWidget(), a);
     QCOMPARE(view.currentRouteKey(), key(a));
     QCOMPARE(view.historyCount(), 0);
     QCOMPARE(a->leaves, 0);
     b->enterAllowed = true;
-    view.navigation(key(b));
+    view.navigateTo(key(b));
     QCOMPARE(view.currentWidget(), b);
     QCOMPARE(a->leaves, 1);
     QCOMPARE(b->enters, 1);
@@ -2696,8 +2997,11 @@ void TestNNavigation::footerMutationAndActions() {
     view.addFooterNode("action", action, 0, icon);
     const QString before = view.currentRouteKey();
     const int history = view.historyCount();
-    QSignalSpy clicks(&view, &NNavigationView::navigationNodeClicked);
-    view.navigation(action);
+    QSignalSpy clicks(&view, &NNavigationView::itemInvoked);
+    QCOMPARE(view.navigateTo(action), NNavigationRouterType::PageNotFound);
+    QCOMPARE(clicks.size(), 0);
+    footer->setCurrentIndex(footer->model()->index(footer->model()->rowCount() - 1, 0));
+    QTest::keyClick(footer, Qt::Key_Space);
     QCOMPARE(view.currentRouteKey(), before);
     QCOMPARE(view.historyCount(), history);
     QCOMPARE(clicks.size(), 1);

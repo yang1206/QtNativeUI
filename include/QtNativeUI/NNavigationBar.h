@@ -98,7 +98,7 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
 
     bool getNavigationNodeIsExpanded(QString expanderKey) const;
     void expandNavigationNode(QString expanderKey);
-    void collpaseNavigationNode(QString expanderKey);
+    void collapseNavigationNode(QString expanderKey);
     void removeNavigationNode(QString nodeKey);
     NNavigationType::NodeOperateReturnType moveNavigationNode(QString nodeKey, int index);
     NNavigationType::NodeOperateReturnType moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index = -1);
@@ -122,7 +122,9 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     void setSearchVisible(bool visible);
     bool isSearchVisible() const;
 
-    void navigation(QString pageKey, bool isLogClicked = true);
+    NNavigationRouterType::NavigationRouteType navigateTo(const QString& pageKey, const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType replaceRoute(const QString& pageKey, const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType navigateBack(const QVariantMap& params = {});
     void setDisplayMode(NNavigationType::NavigationDisplayMode displayMode, bool isAnimation = true);
     NNavigationRouter* router() const;
     NNavigationType::NavigationDisplayMode displayMode() const;
@@ -131,20 +133,16 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     void panePositionChanged(NNavigationType::NavigationPanePosition position);
     void itemInvoked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void selectionChanged(QString nodeKey);
-    void navigationNodeClicked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void navigationNodeAdded(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QWidget* page);
     void navigationNodeRemoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void navigationNodeMoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QString parentKey, int index);
-    void displayModeChange(NNavigationType::NavigationDisplayMode displayMode);
+    void displayModeChanged(NNavigationType::NavigationDisplayMode displayMode);
     void paneToggleRequested();
 
   protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
-  private slots:
-    void handleRouteChanged(const QString& pageKey, const QVariantMap& params);
-    void handleRouteBack(const QString& fromPageKey, const QString& toPageKey, const QVariantMap& params);
 };
 
 #endif // NNAVIGATIONBAR_H

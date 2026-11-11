@@ -331,9 +331,9 @@ void NNavigationView::expandNavigationNode(QString expanderKey) {
     d->_navigationBar->expandNavigationNode(expanderKey);
 }
 
-void NNavigationView::collpaseNavigationNode(QString expanderKey) {
+void NNavigationView::collapseNavigationNode(QString expanderKey) {
     Q_D(NNavigationView);
-    d->_navigationBar->collpaseNavigationNode(expanderKey);
+    d->_navigationBar->collapseNavigationNode(expanderKey);
 }
 
 void NNavigationView::removeNavigationNode(QString nodeKey) {
@@ -351,17 +351,16 @@ int NNavigationView::getNodeKeyPoints(QString nodeKey) const {
     return d->_navigationBar->getNodeKeyPoints(nodeKey);
 }
 
-void NNavigationView::navigation(QString pageKey, bool isLogClicked) {
-    Q_D(NNavigationView);
-    d->_navigationBar->navigation(pageKey, isLogClicked);
+NNavigationRouterType::NavigationRouteType NNavigationView::navigateTo(const QString& pageKey, const QVariantMap& params) {
+    return router()->navigateTo(pageKey, params);
 }
 
-void NNavigationView::navigateTo(const QString& pageKey, const QVariantMap& params) {
-    router()->navigateTo(pageKey, params);
+NNavigationRouterType::NavigationRouteType NNavigationView::replaceRoute(const QString& pageKey, const QVariantMap& params) {
+    return router()->replaceRoute(pageKey, params);
 }
 
-void NNavigationView::navigateBack(const QVariantMap& params) {
-    router()->navigateBack(params);
+NNavigationRouterType::NavigationRouteType NNavigationView::navigateBack(const QVariantMap& params) {
+    return router()->navigateBack(params);
 }
 
 QString NNavigationView::currentRouteKey() const { return router()->currentRouteKey(); }

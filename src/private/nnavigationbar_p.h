@@ -46,9 +46,8 @@ class NNavigationBarPrivate : public QObject {
 
     Q_SLOT void onNavigationButtonClicked();
 
-    // 核心跳转逻辑
-    void onTreeViewClicked(const QModelIndex& index, bool isLogRoute = true);
-    void onFooterViewClicked(const QModelIndex& index, bool isLogRoute = true);
+    void selectTreeNode(const QModelIndex& index);
+    void selectFooterNode(const QModelIndex& index);
     void syncSelection(const QString& key);
     bool eventFilter(QObject* watched, QEvent* event) override;
 

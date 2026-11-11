@@ -104,7 +104,7 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
 
     bool getNavigationNodeIsExpanded(QString expanderKey) const;
     void expandNavigationNode(QString expanderKey);
-    void collpaseNavigationNode(QString expanderKey);
+    void collapseNavigationNode(QString expanderKey);
     void removeNavigationNode(QString nodeKey);
     NNavigationType::NodeOperateReturnType moveNavigationNode(QString nodeKey, int index);
     NNavigationType::NodeOperateReturnType moveNavigationNode(QString nodeKey, QString targetExpanderKey, int index = -1);
@@ -125,13 +125,13 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     bool setNodeVisible(const QString& nodeKey, bool visible);
     bool isNodeVisible(const QString& nodeKey) const;
 
-    void navigation(QString pageKey, bool isLogClicked = true);
     void setNavigationBarVisible(bool visible);
     bool isNavigationBarVisible() const;
 
     // 路由系统方法
-    void        navigateTo(const QString& pageKey, const QVariantMap& params = {});
-    void        navigateBack(const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType navigateTo(const QString& pageKey, const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType replaceRoute(const QString& pageKey, const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType navigateBack(const QVariantMap& params = {});
     QString     currentRouteKey() const;
     QVariantMap currentRouteParams() const;
     int         historyCount() const;
@@ -157,7 +157,6 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     void panePositionChanged(NNavigationType::NavigationPanePosition position);
     void itemInvoked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void selectionChanged(QString nodeKey);
-    void navigationNodeClicked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void navigationNodeAdded(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QWidget* page);
     void navigationNodeRemoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void navigationNodeMoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QString parentKey, int index);

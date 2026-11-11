@@ -32,7 +32,6 @@ void NNavigationViewPrivate::setupUI() {
     _paneScrim->installEventFilter(this);
     _navigationBar = new NNavigationBar(q);
     _navigationBar->installEventFilter(this);
-    connect(_navigationBar, &NNavigationBar::navigationNodeClicked, this, &NNavigationViewPrivate::onNavigationNodeClicked);
     connect(_navigationBar, &NNavigationBar::navigationNodeAdded, this, &NNavigationViewPrivate::onNavigationNodeAdded);
     connect(_navigationBar, &NNavigationBar::navigationNodeRemoved, this, &NNavigationViewPrivate::onNavigationNodeRemoved);
     connect(_navigationBar, &NNavigationBar::paneToggleRequested, q, [q] { q->setPaneOpen(!q->isPaneOpen()); });
@@ -55,10 +54,7 @@ void NNavigationViewPrivate::setupUI() {
 
 void NNavigationViewPrivate::setupRouterConnections() {
     auto* router = _navigationBar->router();
-    connect(router, &NNavigationRouter::routeChanged, this, &NNavigationViewPrivate::onRouteChanged);
-    connect(router, &NNavigationRouter::routeBack, this, [this](const QString&, const QString& to, const QVariantMap&) {
-        switchPage(to, true);
-    });
+    connect(router, &NNavigationRouter::routeCommitted, this, &NNavigationViewPrivate::onRouteCommitted);
 }
 
 void NNavigationViewPrivate::updateLayout() {
@@ -138,7 +134,7 @@ void NNavigationViewPrivate::setDisplayMode(NNavigationType::NavigationDisplayMo
     handleNavigationDisplayMode();
 }
 
-void NNavigationViewPrivate::onRouteChanged(const QString& key, const QVariantMap&) {
+void NNavigationViewPrivate::onRouteCommitted(const QString& key, const QVariantMap&, bool back) {
     if (key.isEmpty()) {
         _stackedWidget->doPageSwitch(NNavigationType::NoTransition, _stackedWidget->currentIndex(), false, 0);
         if (auto* page = _stackedWidget->currentWidget()) page->hide();
@@ -150,7 +146,7 @@ void NNavigationViewPrivate::onRouteChanged(const QString& key, const QVariantMa
         }
         return;
     }
-    switchPage(key, false);
+    switchPage(key, back);
 }
 
 void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
@@ -159,6 +155,7 @@ void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
     const int index = _stackedWidget->indexOf(page);
     if (index < 0) return;
     const bool changed = _currentPage != page || _currentPageIndex != index;
+    if (!changed) return;
     _currentPage = page;
     _currentPageIndex = index;
     if (_stackedWidget->currentIndex() != index) {
@@ -174,11 +171,6 @@ void NNavigationViewPrivate::switchPage(const QString& key, bool back) {
         Q_Q(NNavigationView);
         emit q->currentChanged(index);
     }
-}
-
-void NNavigationViewPrivate::onNavigationNodeClicked(NNavigationType::NavigationNodeType type, QString key) {
-    Q_Q(NNavigationView);
-    emit q->navigationNodeClicked(type, key);
 }
 
 void NNavigationViewPrivate::onNavigationNodeAdded(NNavigationType::NavigationNodeType type, QString key, QWidget* page) {

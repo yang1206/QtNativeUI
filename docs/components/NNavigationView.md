@@ -61,7 +61,7 @@ navView->addExpanderNode("归档", new ArchiveOverviewPage(), archiveKey, projec
 
 完整面板中，点击标题或按 Enter / Space 进入分类首页，不改变该分组的展开状态；点击箭头或用左右方向键展开、收起，不触发页面导航。普通无页面分组仍可点击整行展开。紧凑模式中，有子项的分组打开菜单，第一项为分类首页，后续为子项；无子项时直接进入首页。
 
-分类首页进入搜索建议。`navigation()`、`navigateTo()` 和历史返回只导航页面；程序导航不会展开或收起目标分组本身。分类首页被选中时发出 `selectionChanged`，`navigationNodeClicked` 的类型为 `ExpanderNode`。点击箭头或仅打开该分组的紧凑菜单不发出 `itemInvoked`，选择首页时才发出。
+分类首页进入搜索建议。`navigateTo()`、`replaceRoute()` 和历史返回只导航页面；程序导航不会展开或收起目标分组本身。分类首页被选中时发出 `selectionChanged`。点击左侧分组箭头只控制展开；顶部入口打开分组菜单时发出 `itemInvoked`，从菜单选择首页时再发出相应的激活事件。
 
 移动分组会保留其首页、子项、选中状态和历史。移除分组或销毁已注册的分类首页，会移除该分组及其所有子项的导航入口；其他页面实例按普通移除规则处理。
 
@@ -81,9 +81,9 @@ connect(navView, &NNavigationView::itemInvoked, this,
 
 `addActionNode()` 返回 `NodeOperateReturnType`，成功时写入节点键。根级和嵌套重载均支持 Regular / Filled 图标，嵌套重载的目标键必须是有效的展开节点。独立的 `NNavigationBar` 提供相同接口。
 
-操作项支持鼠标、Enter / Space、搜索建议和紧凑菜单触发；只包含操作项的分组也可打开菜单。触发先发出 `itemInvoked(ActionNode, key)`，回调结束后节点仍存在、启用且可见时，再发出 `navigationNodeClicked(ActionNode, key)`。业务处理选择其中一个信号连接即可。
+操作项支持鼠标、Enter / Space、搜索建议和紧凑菜单触发；只包含操作项的分组也可打开菜单。用户触发时发出一次 `itemInvoked(ActionNode, key)`，业务处理连接该信号。
 
-操作项没有页面，不改变当前页面、选中标记和返回历史，不计入 `count()`。`navigation()` 和 `navigateTo()` 不执行操作项。禁用、隐藏及祖先分组的状态限制与普通入口一致；可在 `itemInvoked` 回调中禁用、隐藏或删除节点，阻止后续点击信号。
+操作项没有页面，不改变当前页面、选中标记和返回历史，不计入 `count()`。`navigateTo()`、`replaceRoute()` 不执行操作项，返回 `PageNotFound`。禁用、隐藏及祖先分组的状态限制与普通入口一致。
 
 操作项支持标题、图标、数字徽章、移动和删除。触发时不自动清除徽章；业务完成后可调用 `setNodeKeyPoints(key, 0)` 清除。添加信号的页面参数为 `nullptr`，节点类型为 `ActionNode`。
 
@@ -144,7 +144,13 @@ navView->addPageNode("编辑用户", new EditUserPage(), NRegularIconType::Edit2
 QVariantMap params;
 params["userId"] = 123;
 params["mode"] = "edit";
-navView->navigateTo(detailPage->property("NPageKey").toString(), params);
+const auto result = navView->navigateTo(detailPage->property("NPageKey").toString(), params);
+if (result == NNavigationRouterType::RouteRejected) {
+    // 当前页面或目标页面的守卫拒绝了请求。
+}
+
+// 替换当前页面，保留原有返回历史。
+navView->replaceRoute(detailPage->property("NPageKey").toString(), params);
 
 // 监听路由变化
 connect(navView, &NNavigationView::routeChanged, 
@@ -215,7 +221,7 @@ navView->setNodeVisible(settingsKey, false);
 
 禁用项不能通过鼠标、键盘、搜索或紧凑菜单触发。隐藏项不占导航空间，也不出现在搜索和菜单中。分组的禁用或隐藏状态对其子项生效；恢复分组时，子项自身的设置保留。
 
-禁用和隐藏只控制导航入口，不删除页面或历史，不改变当前页面。程序仍可通过 `navigation()`、`navigateTo()` 或返回历史进入相应页面，路由守卫照常执行。隐藏状态与分组展开状态相互独立。
+禁用和隐藏只控制导航入口，不删除页面或历史，不改变当前页面。程序仍可通过 `navigateTo()`、`replaceRoute()` 或返回历史进入相应页面，路由守卫照常执行。隐藏状态与分组展开状态相互独立。
 
 `isNodeEnabled()` 和 `isNodeVisible()` 返回节点自身的设置，不包含祖先分组的限制；折叠分组不会将其子项的 `isNodeVisible()` 改为 `false`。
 
@@ -415,7 +421,7 @@ navView->setPageTransitionDuration(300);
 | `getNodeIndex(const QString& nodeKey)` | 获取同级位置，无效键返回 `-1` | 节点键值 |
 | `getNodeParentKey(const QString& nodeKey)` | 获取父分组键；根级、页脚和无效键返回空字符串 | 节点键值 |
 | `expandNavigationNode(QString expanderKey)` | 展开节点 | 展开器键值 |
-| `collpaseNavigationNode(QString expanderKey)` | 折叠节点 | 展开器键值 |
+| `collapseNavigationNode(QString expanderKey)` | 折叠节点 | 展开器键值 |
 | `getNavigationNodeIsExpanded(QString expanderKey)` | 获取节点展开状态 | 展开器键值 |
 
 以上移动和查询方法也适用于独立的 `NNavigationBar`。移动失败时不改变结构。
@@ -444,13 +450,15 @@ navView->setPageTransitionDuration(300);
 |------|------|------|
 | `navigateTo(const QString& pageKey, const QVariantMap& params)` | 导航到页面 | 页面键值、参数 |
 | `navigateBack(const QVariantMap& params)` | 返回上一页 | 参数 |
-| `navigation(QString pageKey, bool isLogClicked)` | 直接导航 | 页面键值、是否记录 |
+| `replaceRoute(const QString& pageKey, const QVariantMap& params)` | 替换当前页面，不追加历史 | 页面键值、参数 |
 | `currentRouteKey()` | 获取当前路由键值 | - |
 | `currentRouteParams()` | 获取当前路由参数 | - |
 | `historyCount()` | 获取历史记录数量 | - |
 | `clearNavigationHistory()` | 清除导航历史 | - |
 | `hasNavigationHistory()` | 是否有导航历史 | - |
 | `router()` | 获取当前视图的路由器 | - |
+
+三个路由入口均返回 `NNavigationRouterType::NavigationRouteType`；结果含义见“状态、路由与生命周期”。
 
 ### 节点状态
 
@@ -492,14 +500,13 @@ navView->setPageTransitionDuration(300);
 |------|------|------|
 | `itemInvoked(NNavigationType::NavigationNodeType, QString)` | 用户通过鼠标、Enter / Space、搜索或紧凑菜单触发入口，先于相应展开或路由操作发出 | 节点类型、键值 |
 | `selectionChanged(QString)` | 当前选中页面键改变；清空选中时键为空 | 新的页面键 |
-| `navigationNodeClicked(NNavigationType::NavigationNodeType, QString)` | 页面节点选中变化，或主导航操作项、无页面页脚动作被执行；程序导航也可触发页面选中变化 | 节点类型、键值 |
 | `navigationNodeAdded(NNavigationType::NavigationNodeType, QString, QWidget*)` | 导航节点被添加 | 节点类型、键值、页面 |
 | `navigationNodeRemoved(NNavigationType::NavigationNodeType, QString)` | 导航节点被移除 | 节点类型、键值 |
 | `navigationNodeMoved(NNavigationType::NavigationNodeType, QString, QString, int)` | 节点的顺序或父分组改变 | 节点类型、键值、新父分组键、最终位置 |
 | `displayModeChanged(NNavigationType::NavigationDisplayMode)` | 显示模式改变 | 新的显示模式 |
 | `panePositionChanged(NNavigationType::NavigationPanePosition)` | 导航位置改变 | `LeftPane` / `TopPane` |
 | `currentChanged(int)` | 当前页面改变 | 新的页面索引 |
-| `routeChanged(const QString&, const QVariantMap&)` | 路由改变 | 页面键值、参数 |
+| `routeChanged(const QString&, const QVariantMap&)` | 跳转、替换、返回或参数更新已提交；清空当前路由时键为空 | 页面键值、参数 |
 | `routeBack(const QString&, const QString&, const QVariantMap&)` | 路由返回 | 来源页面、目标页面、参数 |
 | `navigationStateChanged(bool)` | 导航状态改变 | 是否有历史记录 |
 | `paneOpenChanged(bool)` | 导航面板展开状态改变 | 是否展开 |
@@ -579,15 +586,31 @@ connect(nTheme, &NTheme::themeModeChanged, [](NThemeType::ThemeMode mode) {
 
 普通 `QWidget` 页面支持导航历史；`NPageComponent` 可提供进入、离开守卫及生命周期回调。守卫拒绝时，当前页面与历史保持不变。生命周期回调内的重入导航请求返回 `RouteRejected`。
 
-`navigation(key, false)` 执行守卫并更新当前路由，不追加历史。以相同参数导航到当前页面时，不重复触发生命周期。
+`navigateTo()`、`replaceRoute()`、`navigateBack()` 均返回 `NNavigationRouterType::NavigationRouteType`。这些入口也适用于独立的 `NNavigationBar` 和已注册的 `NPageComponent`。
 
-`NNavigationRouter::getInstance()` 按目标键定位页面所属的导航视图；返回、查询和清空历史作用于最近成功导航的视图。多窗口程序可使用视图自身的方法或 `router()` 指定操作对象。
+| 结果 | 含义 |
+|------|------|
+| `Success` | 路由请求成功；重复选择相同页面和参数也返回成功 |
+| `PageNotFound` | 目标键未在本实例注册为页面，包括无页面的分组、静态项和动作项 |
+| `RouteRejected` | 页面守卫拒绝，或在路由处理回调中重入导航 |
+| `NoHistory` | 没有可返回的页面 |
+| `ObjectInvalid` | 页面组件未绑定路由，或请求过程中相关对象被销毁、移除 |
+
+`navigateTo()` 跳转到不同页面时将原路由加入历史；`replaceRoute()` 执行相同的守卫和生命周期，但保留已有历史，不追加记录。同页参数变化会更新当前路由，不追加历史，也不重播页面过渡；相同页面、相同参数不重复触发生命周期。
+
+重复激活当前入口会保留已有参数，不重播生命周期或页面过渡，仍发出 `itemInvoked`。程序导航与用户激活使用相同的路由守卫、历史和选中规则；用户触发事件与业务参数相互独立。
+
+返回时恢复该历史项的参数，并由 `navigateBack(params)` 中的同名参数覆盖。`routeChanged` 在跳转、替换、返回和参数更新后统一发出；`routeBack` 额外提供返回的来源与目标。`routeChanged` 发出时，当前页面、选中入口和路由信息已经同步。
+
+`router()` 返回本实例的路由器，查询、返回、清空历史和历史容量配置都只作用于该实例。`NPageComponent::router()` 返回页面所属的路由器，未注册时返回 `nullptr`；其导航方法在未注册时返回 `ObjectInvalid`。页面的 `routeKey()` 由注册过程分配，注销后清空。
+
+导航视图通过节点 API 注册和移除页面。独立使用 `NNavigationRouter` 时，`registerPage(key, page)` 成功返回 `true`，空键、空页面、重复键或页面已有所属路由器时返回 `false`。不同路由器可使用相同键；同一个页面对象同时只能注册一次。注销或销毁路由器后，页面可注册到其它路由器。
 
 移除分组会同时移除其所有子节点，并按各节点的实际类型发出 `navigationNodeRemoved`。移除当前页面后，优先显示相邻页面。
 
 `removeNavigationNode()` 将页面移出内容栈并隐藏，不销毁页面对象。页面由原父对象持有，调用方可重新挂接或显式销毁。外部销毁已注册页面时，对应节点自动移除。同一个页面对象只能注册到一个导航视图。
 
-页脚超过三项时可滚动查看。无页面的页脚项作为动作项，点击时发出 `FooterNode` 信号，不切换页面或记录历史。
+页脚超过三项时可滚动查看。无页面的页脚项作为动作项，点击时发出 `itemInvoked(FooterNode, key)`，不切换页面或记录历史。
 
 ## 面板打开状态
 

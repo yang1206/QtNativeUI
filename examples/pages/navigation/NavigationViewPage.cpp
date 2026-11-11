@@ -325,9 +325,13 @@ void showNodeStateDemo(QWidget* parent) {
     mode->setAccessibleName("导航显示模式");
     auto* back = new NPushButton("返回上一页", window);
     back->setProperty("demoRole", "nodeStateBack");
+    auto* replace = new NPushButton("替换当前页", window);
+    replace->setProperty("demoRole", "nodeStateReplace");
+    replace->setToolTip("切换所选页面，保留已有返回历史，不新增记录");
     auto* reset = new NPushButton("重置演示", window);
     reset->setProperty("demoRole", "nodeStateReset");
     auto* historyLayout = new QHBoxLayout;
+    historyLayout->addWidget(replace);
     historyLayout->addWidget(back);
     historyLayout->addWidget(reset);
     historyLayout->addStretch();
@@ -384,8 +388,9 @@ void showNodeStateDemo(QWidget* parent) {
     struct EventCounts { int invoked{0}; int selected{0}; int actions{0}; };
     auto counts = std::make_shared<EventCounts>();
     auto updateStatus = [=] {
-        status->setText(QString("用户触发 %1 次  ·  选中变化 %2 次  ·  操作执行 %3 次  ·  当前页面：%4")
-            .arg(counts->invoked).arg(counts->selected).arg(counts->actions).arg(nav->getNodeTitle(nav->currentRouteKey())));
+        status->setText(QString("用户触发 %1 次  ·  选中变化 %2 次  ·  操作执行 %3 次  ·  当前页面：%4  ·  历史 %5 条")
+            .arg(counts->invoked).arg(counts->selected).arg(counts->actions).arg(nav->getNodeTitle(nav->currentRouteKey()))
+            .arg(nav->historyCount()));
         back->setEnabled(nav->hasNavigationHistory());
     };
     auto syncControls = [=] {
@@ -399,6 +404,7 @@ void showNodeStateDemo(QWidget* parent) {
         iconMode->setCurrentIndex(filled != NFilledIconType::None ? 2
             : (regular == NRegularIconType::None ? 3 : (regular == node.icon ? 0 : 1)));
         navigate->setEnabled(node.hasPage);
+        replace->setEnabled(node.hasPage);
         const QSignalBlocker destinationBlocker(destination);
         destination->setCurrentIndex(0);
         destination->setEnabled(node.key != settingsKey && node.key != helpKey);
@@ -436,8 +442,23 @@ void showNodeStateDemo(QWidget* parent) {
                                                              NNavigationType::Minimal, NNavigationType::Auto};
         nav->setDisplayMode(modes[index]);
     });
-    QObject::connect(navigate, &NPushButton::clicked, window, [=] { nav->navigateTo(target->currentData().toString()); });
-    QObject::connect(back, &NPushButton::clicked, window, [nav] { nav->navigateBack(); });
+    auto reportRoute = [=](const QString& operation, NNavigationRouterType::NavigationRouteType result) {
+        const QString outcome = result == NNavigationRouterType::Success ? "成功"
+            : (result == NNavigationRouterType::RouteRejected ? "导航请求被拒绝"
+            : (result == NNavigationRouterType::NoHistory ? "没有返回历史"
+            : (result == NNavigationRouterType::PageNotFound ? "页面不存在" : "页面已失效")));
+        events->appendPlainText(QString("%1：%2，历史 %3 条").arg(operation, outcome).arg(nav->historyCount()));
+        updateStatus();
+    };
+    QObject::connect(navigate, &NPushButton::clicked, window, [=] {
+        reportRoute("跳转", nav->navigateTo(target->currentData().toString()));
+    });
+    QObject::connect(replace, &NPushButton::clicked, window, [=] {
+        reportRoute("替换当前页", nav->replaceRoute(target->currentData().toString()));
+    });
+    QObject::connect(back, &NPushButton::clicked, window, [=] {
+        reportRoute("返回", nav->navigateBack());
+    });
     QObject::connect(destination, QOverload<int>::of(&NComboBox::currentIndexChanged), window,
                      [=] { position->setValue(-1); });
     QObject::connect(move, &NPushButton::clicked, window, [=] {

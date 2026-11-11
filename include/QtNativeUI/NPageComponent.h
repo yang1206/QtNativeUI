@@ -3,7 +3,10 @@
 
 #include <QVariantMap>
 #include <QWidget>
+#include "QtNativeUI/NEnums.h"
 #include "QtNativeUI/stdafx.h"
+
+class NNavigationRouter;
 
 class QTNATIVEUI_EXPORT NPageComponent : public QWidget {
     Q_OBJECT
@@ -19,20 +22,19 @@ class QTNATIVEUI_EXPORT NPageComponent : public QWidget {
     virtual bool beforeRouteEnter(const QVariantMap& params);
     virtual bool beforeRouteLeave(QVariantMap& outParams);
 
-    // 获取和设置页面路由键
+    // 页面注册后由所属路由分配键值。
     QString routeKey() const;
-    void    setRouteKey(const QString& key);
+    NNavigationRouter* router() const;
 
     // 导航方法
-    void navigateTo(const QString& pageKey, const QVariantMap& params = {});
-    void navigateBack(const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType navigateTo(const QString& pageKey, const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType replaceRoute(const QString& pageKey, const QVariantMap& params = {});
+    NNavigationRouterType::NavigationRouteType navigateBack(const QVariantMap& params = {});
 
     QString pageTitle() const;
     void    setPageTitle(const QString& title);
-  signals:
-    void routeKeyChanged(const QString& key);
-
   private:
+    friend class NNavigationRouter;
     QString _routeKey;
     QString m_pageTitle;
 };

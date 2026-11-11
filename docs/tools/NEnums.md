@@ -248,7 +248,6 @@ enum NNavigationType::NodeOperateReturnType {
 enum NNavigationRouterType::NavigationRouteType {
     Success,             // 操作成功
     ObjectInvalid,       // 对象无效
-    FunctionNameInvalid, // 函数名无效
     PageNotFound,        // 页面未找到
     RouteRejected,       // 路由被拒绝
     NoHistory            // 无历史记录
