@@ -178,6 +178,10 @@ void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool log
     if (!index.isValid() || index.model() != _navigationModel) return;
     auto* node = static_cast<NNavigationNode*>(index.internalPointer());
     if (node->isDecorative()) return;
+    if (node->getNodeType() == NNavigationType::ActionNode) {
+        if (logRoute) emit q->navigationNodeClicked(NNavigationType::ActionNode, node->getNodeKey());
+        return;
+    }
     if (node->getIsExpanderNode() && !node->hasPage()) {
         _expandOrCollpaseExpanderNode(node, !_navigationView->isExpanded(index));
         _resetNodeSelected();
@@ -265,7 +269,7 @@ void NNavigationBarPrivate::_expandSelectedNodeParent() {
 void NNavigationBarPrivate::_expandOrCollpaseExpanderNode(NNavigationNode* node, bool isExpand) {
     if (_currentDisplayMode == NNavigationType::Compact) {
         if (!isExpand) return;
-        if (!node->hasPage() && !node->getIsHasPageChild())
+        if (!node->hasPage() && !node->hasMenuChild())
             return;
         _showCompactMenu(node);
     } else {

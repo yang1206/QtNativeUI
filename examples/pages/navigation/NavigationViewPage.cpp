@@ -83,6 +83,9 @@ void showNodeStateDemo(QWidget* parent) {
     nav->addExpanderNode("归档", archiveKey, NRegularIconType::Folder16Regular);
     auto* reference = makePage("参考资料", "页面和整组导航都可以移动。移动当前入口时，页面、输入内容和返回历史会保留。");
     nav->addPageNode("参考资料", reference, archiveKey, NRegularIconType::Document16Regular);
+    QString refreshKey, checkKey;
+    nav->addActionNode("刷新工作区", refreshKey, groupKey, NRegularIconType::ArrowClockwise16Regular);
+    nav->addActionNode("检查更新", checkKey, NRegularIconType::ArrowClockwise16Regular);
     QString settingsKey, helpKey;
     nav->addFooterNode("设置", makePage("设置页面", "带页面的页脚支持导航、历史返回，以及相同的节点状态操作。"),
                        settingsKey, 0, NRegularIconType::Settings16Regular);
@@ -106,6 +109,8 @@ void showNodeStateDemo(QWidget* parent) {
         {helpKey, "帮助", "页脚动作", NRegularIconType::Info16Regular, false},
         {archiveKey, "归档", "分组", NRegularIconType::Folder16Regular, false},
         {reference->property("NPageKey").toString(), "参考资料", "页面", NRegularIconType::Document16Regular, true},
+        {checkKey, "检查更新", "操作", NRegularIconType::ArrowClockwise16Regular, false},
+        {refreshKey, "刷新工作区", "操作", NRegularIconType::ArrowClockwise16Regular, false},
     };
 
     auto* controls = new QGridLayout;
@@ -197,11 +202,11 @@ void showNodeStateDemo(QWidget* parent) {
     events->setPlaceholderText("点击上方导航项，或使用程序跳转、返回按钮，查看事件区别。");
     layout->addWidget(events);
 
-    struct EventCounts { int invoked{0}; int selected{0}; };
+    struct EventCounts { int invoked{0}; int selected{0}; int actions{0}; };
     auto counts = std::make_shared<EventCounts>();
     auto updateStatus = [=] {
-        status->setText(QString("用户触发 %1 次  ·  选中变化 %2 次  ·  当前页面：%3")
-            .arg(counts->invoked).arg(counts->selected).arg(nav->getNodeTitle(nav->currentRouteKey())));
+        status->setText(QString("用户触发 %1 次  ·  选中变化 %2 次  ·  操作执行 %3 次  ·  当前页面：%4")
+            .arg(counts->invoked).arg(counts->selected).arg(counts->actions).arg(nav->getNodeTitle(nav->currentRouteKey())));
         back->setEnabled(nav->hasNavigationHistory());
     };
     auto syncControls = [=] {
@@ -282,8 +287,9 @@ void showNodeStateDemo(QWidget* parent) {
     QObject::connect(nav, &NNavigationView::navigationStateChanged, window, updateStatus);
     QObject::connect(nav, &NNavigationView::itemInvoked, window, [=](auto type, const QString& key) {
         ++counts->invoked;
+        if (type == NNavigationType::ActionNode) ++counts->actions;
         const QString kind = type == NNavigationType::ExpanderNode ? "分组"
-            : (type == NNavigationType::FooterNode ? "页脚" : "页面");
+            : (type == NNavigationType::FooterNode ? "页脚" : (type == NNavigationType::ActionNode ? "操作" : "页面"));
         events->appendPlainText(QString("itemInvoked · 用户触发%1「%2」").arg(kind, nav->getNodeTitle(key)));
         updateStatus();
     });
@@ -310,6 +316,8 @@ void showNodeStateDemo(QWidget* parent) {
         nav->moveNavigationNode(nodes.at(2).key, groupKey, 0);
         nav->moveNavigationNode(nodes.at(3).key, groupKey, 1);
         nav->moveNavigationNode(nodes.at(7).key, archiveKey, 0);
+        nav->moveNavigationNode(checkKey, QString(), 3);
+        nav->moveNavigationNode(refreshKey, groupKey, 2);
         nav->moveNavigationNode(settingsKey, 0);
         nav->moveNavigationNode(helpKey, 1);
         nav->expandNavigationNode(groupKey);
@@ -547,7 +555,7 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
 
     auto* stateLayout = new QVBoxLayout;
     stateLayout->setSpacing(12);
-    auto* stateDescription = new NLabel("工作区包含分类首页和子页面：点击标题进入首页，点击箭头展开子项。还可编辑节点状态、调整顺序与所属分组，并观察导航事件。",
+    auto* stateDescription = new NLabel("工作区包含分类首页和子页面：点击标题进入首页，点击箭头展开子项。“刷新工作区”和“检查更新”演示无页面操作，只增加执行次数。还可编辑状态、移动节点和观察事件。",
                                         NLabelType::Body, this);
     stateDescription->setWordWrap(true);
     stateLayout->addWidget(stateDescription);

@@ -50,7 +50,7 @@ class NNavigationNode : public QObject {
 
     void setChildVisible(bool isVisible);
     bool getIsHasChild() const;
-    bool getIsHasPageChild() const;
+    bool hasMenuChild() const;
 
     void appendChildNode(NNavigationNode* childNode);
     void insertChildNode(int index, NNavigationNode* childNode);

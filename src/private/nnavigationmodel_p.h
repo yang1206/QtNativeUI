@@ -27,6 +27,8 @@ class NNavigationModel : public QAbstractItemModel {
     NNavigationType::NodeOperateReturnType moveNavigationNode(const QString& key, const QString& parentKey, int index);
     NNavigationType::NodeOperateReturnType addSeparatorNode(QString& key, const QString& parentKey);
     NNavigationType::NodeOperateReturnType addHeaderNode(const QString& title, QString& key, const QString& parentKey);
+    NNavigationType::NodeOperateReturnType addActionNode(const QString& title, QString& key, const QString& parentKey,
+        NRegularIconType::Icon regular, NFilledIconType::Icon filled);
     QList<NNavigationNode*> getHeaderNodes() const;
 
   signals:

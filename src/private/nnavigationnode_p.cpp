@@ -65,15 +65,15 @@ bool NNavigationNode::getIsHasChild() const {
     return false;
 }
 
-bool NNavigationNode::getIsHasPageChild() const {
+bool NNavigationNode::hasMenuChild() const {
     if (_pChildrenNodes.count() == 0) {
         return false;
     }
     for (auto childNode : _pChildrenNodes) {
-        if (childNode->hasPage()) {
+        if (childNode->hasPage() || childNode->getNodeType() == NNavigationType::ActionNode) {
             return true;
         }
-        if (childNode->getIsHasPageChild()) {
+        if (childNode->hasMenuChild()) {
             return true;
         }
     }

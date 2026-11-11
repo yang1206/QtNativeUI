@@ -65,6 +65,28 @@ navView->addExpanderNode("归档", new ArchiveOverviewPage(), archiveKey, projec
 
 移动分组会保留其首页、子项、选中状态和历史。移除分组或销毁已注册的分类首页，会移除该分组及其所有子项的导航入口；其他页面实例按普通移除规则处理。
 
+### 无页面操作项
+
+```cpp
+QString refreshKey, exportKey;
+navView->addActionNode("刷新", refreshKey, NRegularIconType::ArrowClockwise16Regular);
+navView->addActionNode("导出", exportKey, projectKey, NRegularIconType::Document24Regular);
+connect(navView, &NNavigationView::itemInvoked, this,
+        [this, refreshKey, exportKey](NNavigationType::NavigationNodeType type, const QString& key) {
+    if (type != NNavigationType::ActionNode) return;
+    if (key == refreshKey) refreshData();
+    else if (key == exportKey) exportData();
+});
+```
+
+`addActionNode()` 返回 `NodeOperateReturnType`，成功时写入节点键。根级和嵌套重载均支持 Regular / Filled 图标，嵌套重载的目标键必须是有效的展开节点。独立的 `NNavigationBar` 提供相同接口。
+
+操作项支持鼠标、Enter / Space、搜索建议和紧凑菜单触发；只包含操作项的分组也可打开菜单。触发先发出 `itemInvoked(ActionNode, key)`，回调结束后节点仍存在、启用且可见时，再发出 `navigationNodeClicked(ActionNode, key)`。业务处理选择其中一个信号连接即可。
+
+操作项没有页面，不改变当前页面、选中标记和返回历史，不计入 `count()`。`navigation()` 和 `navigateTo()` 不执行操作项。禁用、隐藏及祖先分组的状态限制与普通入口一致；可在 `itemInvoked` 回调中禁用、隐藏或删除节点，阻止后续点击信号。
+
+操作项支持标题、图标、数字徽章、移动和删除。触发时不自动清除徽章；业务完成后可调用 `setNodeKeyPoints(key, 0)` 清除。添加信号的页面参数为 `nullptr`，节点类型为 `ActionNode`。
+
 ### 分隔线与分组标题
 
 ```cpp
@@ -308,6 +330,8 @@ navView->setPageTransitionDuration(300);
 | `addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon)` | 添加带分类首页的根级分组 | 标题、页面、输出键、图标（也支持 Filled） |
 | `addExpanderNode(QString title, QWidget* page, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon)` | 添加带分类首页的嵌套分组 | 标题、页面、输出键、父分组键、图标（也支持 Filled） |
 | `addPageNode(QString title, QWidget* page, NRegularIconType::Icon icon)` | 添加页面节点 | 标题、页面、图标 |
+| `addActionNode(QString title, QString& key, NRegularIconType::Icon icon)` | 添加根级无页面操作项 | 标题、输出键、图标（也支持 Filled） |
+| `addActionNode(QString title, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon)` | 添加分组内无页面操作项 | 标题、输出键、父分组键、图标（也支持 Filled） |
 | `addFooterNode(QString title, QWidget* page, QString& key, int keyPoints, NRegularIconType::Icon icon)` | 添加页脚节点 | 标题、页面、键值、徽章、图标 |
 | `addSeparatorNode(QString& key, QString targetExpanderKey = QString())` | 添加静态分隔线 | 输出键、目标分组键（空字符串为根级） |
 | `addHeaderNode(QString title, QString& key, QString targetExpanderKey = QString())` | 添加静态分组标题 | 标题、输出键、目标分组键（空字符串为根级） |
@@ -337,7 +361,7 @@ navView->setPageTransitionDuration(300);
 
 | 方法 | 说明 | 参数 |
 |------|------|------|
-| `setNodeKeyPoints(QString nodeKey, int keyPoints)` | 设置页面或页脚节点徽章；其他类型忽略设置 | 节点键值、徽章数量 |
+| `setNodeKeyPoints(QString nodeKey, int keyPoints)` | 设置页面、操作项或页脚节点徽章；其他类型忽略设置 | 节点键值、徽章数量 |
 | `getNodeKeyPoints(QString nodeKey)` | 获取节点徽章；不支持徽章的类型或无效键返回 `-1` | 节点键值 |
 
 ### 路由系统
@@ -377,7 +401,7 @@ navView->setPageTransitionDuration(300);
 |------|------|------|
 | `currentWidget()` | 获取当前页面控件 | - |
 | `currentIndex()` | 获取当前页面索引 | - |
-| `count()` | 获取页面总数，包含分类首页，不含无页面的分组、标题、分隔线和页脚动作 | - |
+| `count()` | 获取页面总数，包含分类首页，不含无页面的分组、标题、分隔线和操作项 | - |
 
 ### 动画设置
 
@@ -394,7 +418,7 @@ navView->setPageTransitionDuration(300);
 |------|------|------|
 | `itemInvoked(NNavigationType::NavigationNodeType, QString)` | 用户通过鼠标、Enter / Space、搜索或紧凑菜单触发入口，先于相应展开或路由操作发出 | 节点类型、键值 |
 | `selectionChanged(QString)` | 当前选中页面键改变；清空选中时键为空 | 新的页面键 |
-| `navigationNodeClicked(NNavigationType::NavigationNodeType, QString)` | 页面节点选中变化，或无页面页脚动作被执行；程序导航也可触发 | 节点类型、键值 |
+| `navigationNodeClicked(NNavigationType::NavigationNodeType, QString)` | 页面节点选中变化，或主导航操作项、无页面页脚动作被执行；程序导航也可触发页面选中变化 | 节点类型、键值 |
 | `navigationNodeAdded(NNavigationType::NavigationNodeType, QString, QWidget*)` | 导航节点被添加 | 节点类型、键值、页面 |
 | `navigationNodeRemoved(NNavigationType::NavigationNodeType, QString)` | 导航节点被移除 | 节点类型、键值 |
 | `navigationNodeMoved(NNavigationType::NavigationNodeType, QString, QString, int)` | 节点的顺序或父分组改变 | 节点类型、键值、新父分组键、最终位置 |
@@ -405,7 +429,7 @@ navView->setPageTransitionDuration(300);
 | `navigationStateChanged(bool)` | 导航状态改变 | 是否有历史记录 |
 | `paneOpenChanged(bool)` | 导航面板展开状态改变 | 是否展开 |
 
-`itemInvoked` 包括分组和无页面页脚动作；重复触发当前项、路由被守卫拒绝时仍会发出。禁用、隐藏的项不会发出，程序导航也不会发出。可以在回调中禁用、隐藏或移除该项，阻止这次入口操作。
+`itemInvoked` 包括分组、操作项和无页面页脚动作；重复触发当前项、路由被守卫拒绝时仍会发出。禁用、隐藏的项不会发出，程序导航也不会发出。可以在回调中禁用、隐藏或移除该项，阻止这次入口操作。
 
 `selectionChanged` 只在页面键变化时发出，支持程序导航和历史返回。重复选择当前页、只更新路由参数、展开分组或执行无页面动作均不会发出；守卫拒绝时也不会发出。该信号表示选中状态变化，不表示页面动画完成。
 
@@ -420,6 +444,7 @@ navView->setPageTransitionDuration(300);
 | `ExpanderNode` | 可折叠分组，可包含分类首页 |
 | `SeparatorNode` | 静态分隔线 |
 | `HeaderNode` | 静态分组标题 |
+| `ActionNode` | 无页面操作项 |
 
 添加、移动和移除信号使用对应的节点类型。标题和分隔线的 `navigationNodeAdded` 页面参数为 `nullptr`。
 

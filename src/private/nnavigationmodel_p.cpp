@@ -83,6 +83,11 @@ NNavigationType::NodeOperateReturnType NNavigationModel::addHeaderNode(const QSt
     return insertNode(title, key, parentKey, false, 0, NRegularIconType::None, NFilledIconType::None, NNavigationType::HeaderNode);
 }
 
+NNavigationType::NodeOperateReturnType NNavigationModel::addActionNode(
+    const QString& title, QString& key, const QString& parentKey, NRegularIconType::Icon regular, NFilledIconType::Icon filled) {
+    return insertNode(title, key, parentKey, false, 0, regular, filled, NNavigationType::ActionNode);
+}
+
 QList<NNavigationNode*> NNavigationModel::getHeaderNodes() const {
     QList<NNavigationNode*> headers;
     for (auto* node : _nodesMap)

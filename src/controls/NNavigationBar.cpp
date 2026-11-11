@@ -246,6 +246,52 @@ NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString t
     return result;
 }
 
+NNavigationType::NodeOperateReturnType NNavigationBar::addActionNode(QString title, QString& key, NRegularIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    const auto result = d->_navigationModel->addActionNode(title, key, QString(),
+        icon, NFilledIconType::None);
+    if (result == NNavigationType::Success) {
+        d->_refreshNode(key);
+        emit navigationNodeAdded(NNavigationType::ActionNode, key, nullptr);
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addActionNode(QString title, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    if (targetExpanderKey.isEmpty()) return NNavigationType::TargetNodeInvalid;
+    const auto result = d->_navigationModel->addActionNode(title, key, targetExpanderKey,
+        icon, NFilledIconType::None);
+    if (result == NNavigationType::Success) {
+        d->_refreshNode(key);
+        emit navigationNodeAdded(NNavigationType::ActionNode, key, nullptr);
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addActionNode(QString title, QString& key, NFilledIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    const auto result = d->_navigationModel->addActionNode(title, key, QString(),
+        NRegularIconType::None, icon);
+    if (result == NNavigationType::Success) {
+        d->_refreshNode(key);
+        emit navigationNodeAdded(NNavigationType::ActionNode, key, nullptr);
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addActionNode(QString title, QString& key, QString targetExpanderKey, NFilledIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    if (targetExpanderKey.isEmpty()) return NNavigationType::TargetNodeInvalid;
+    const auto result = d->_navigationModel->addActionNode(title, key, targetExpanderKey,
+        NRegularIconType::None, icon);
+    if (result == NNavigationType::Success) {
+        d->_refreshNode(key);
+        emit navigationNodeAdded(NNavigationType::ActionNode, key, nullptr);
+    }
+    return result;
+}
+
 NNavigationType::NodeOperateReturnType NNavigationBar::addSeparatorNode(QString& key, QString parentKey) {
     const auto result = d_ptr->_navigationModel->addSeparatorNode(key, parentKey);
     if (result == NNavigationType::Success) {
@@ -771,7 +817,7 @@ void NNavigationBar::navigation(QString pageKey, bool isLogClicked) {
         node = d->_footerModel->getNavigationNode(pageKey);
     }
 
-    if (node && !node->isDecorative()) {
+    if (node && !node->isDecorative() && node->getNodeType() != NNavigationType::ActionNode) {
         if (!isLogClicked && d->_router->containsPage(pageKey)) {
             d->_router->replaceRoute(pageKey);
             return;

@@ -42,6 +42,22 @@ NNavigationType::NodeOperateReturnType NNavigationView::addExpanderNode(QString 
     return d_ptr->_navigationBar->addExpanderNode(title, page, key, parentKey, icon);
 }
 
+NNavigationType::NodeOperateReturnType NNavigationView::addActionNode(QString title, QString& key, NRegularIconType::Icon icon) {
+    return d_ptr->_navigationBar->addActionNode(title, key, icon);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addActionNode(QString title, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon) {
+    return d_ptr->_navigationBar->addActionNode(title, key, targetExpanderKey, icon);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addActionNode(QString title, QString& key, NFilledIconType::Icon icon) {
+    return d_ptr->_navigationBar->addActionNode(title, key, icon);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addActionNode(QString title, QString& key, QString targetExpanderKey, NFilledIconType::Icon icon) {
+    return d_ptr->_navigationBar->addActionNode(title, key, targetExpanderKey, icon);
+}
+
 NNavigationType::NodeOperateReturnType NNavigationView::addSeparatorNode(QString& key, QString parentKey) {
     return d_ptr->_navigationBar->addSeparatorNode(key, parentKey);
 }

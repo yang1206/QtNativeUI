@@ -171,7 +171,8 @@ enum NavigationNodeType {
     FooterNode, // 页脚节点
     ExpanderNode, // 分组节点
     SeparatorNode, // 分隔线
-    HeaderNode // 静态分组标题
+    HeaderNode, // 静态分组标题
+    ActionNode // 无页面操作项
 };
 Q_ENUM_CREATE(NavigationNodeType)
 

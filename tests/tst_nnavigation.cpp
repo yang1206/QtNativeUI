@@ -103,6 +103,9 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void actionNodesDoNotNavigate();
+    void actionOnlyCompactMenu();
+    void actionNodeStateAndLifetime();
     void expanderPageActivation();
     void expanderPageGuardsAndLifetime();
     void expanderPageCompactMenu();
@@ -189,6 +192,148 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::actionNodesDoNotNavigate() {
+    NNavigationView view;
+    configure(view);
+    QString action;
+    QSignalSpy added(&view, &NNavigationView::navigationNodeAdded);
+    QCOMPARE(view.addActionNode("Refresh", action, icon), NNavigationType::Success);
+    QCOMPARE(view.count(), 0);
+    QVERIFY(!view.router()->containsPage(action));
+    QCOMPARE(added.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ActionNode);
+    QVERIFY(!added.first().at(2).value<QWidget*>());
+    auto* home = new QWidget;
+    auto* document = new QWidget;
+    view.addPageNode("Home", home, icon);
+    view.addPageNode("Document", document, icon);
+    view.navigateTo(key(document));
+    view.show();
+    QTest::qWait(30);
+    auto* tree = view.findChild<QTreeView*>();
+    const auto actionIndex = tree->model()->index(0, 0);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    view.setNodeKeyPoints(action, 3);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(actionIndex).center());
+    tree->setCurrentIndex(actionIndex);
+    QTest::keyClick(tree, Qt::Key_Return);
+    QTest::keyClick(tree, Qt::Key_Space);
+    QCOMPARE(invoked.size(), 3);
+    QCOMPARE(clicked.size(), 3);
+    QCOMPARE(clicked.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ActionNode);
+    QCOMPARE(selected.size(), 0);
+    QCOMPARE(view.currentWidget(), document);
+    QCOMPARE(view.historyCount(), 1);
+    QCOMPARE(view.count(), 2);
+    QCOMPARE(view.getNodeKeyPoints(action), 3);
+    QVERIFY(!tree->selectionModel()->isSelected(actionIndex));
+    QVERIFY(tree->selectionModel()->isSelected(tree->model()->index(2, 0)));
+    view.navigation(action);
+    view.navigation(action, false);
+    view.navigateTo(action);
+    QCOMPARE(invoked.size(), 3);
+    QCOMPARE(clicked.size(), 3);
+    QCOMPARE(view.currentWidget(), document);
+    QCOMPARE(view.historyCount(), 1);
+    view.navigateBack();
+    QCOMPARE(view.currentWidget(), home);
+}
+
+void TestNNavigation::actionOnlyCompactMenu() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    QString group, nested, action, nestedAction;
+    view.addExpanderNode("Actions", group, icon);
+    QCOMPARE(view.addActionNode("Refresh", action, group, NFilledIconType::ArrowClockwise16Filled), NNavigationType::Success);
+    view.addExpanderNode("More actions", nested, group, icon);
+    QCOMPARE(view.addActionNode("Export", nestedAction, nested, icon), NNavigationType::Success);
+    view.setDisplayMode(NNavigationType::Compact);
+    view.show();
+    QTest::qWait(350);
+    auto* tree = view.findChild<QTreeView*>();
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(tree->model()->index(1, 0)).center());
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().size(), 2);
+    auto* item = menu->actions().first();
+    auto* submenu = menu->actions().last()->menu();
+    QVERIFY(submenu);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    item->trigger();
+    submenu->actions().first()->trigger();
+    QCOMPARE(invoked.size(), 2);
+    QCOMPARE(selected.size(), 0);
+    QCOMPARE(view.currentWidget(), home);
+    view.setNodeTitle(action, "Reload");
+    QCOMPARE(item->text(), QString("Reload"));
+    view.setNodeEnabled(action, false);
+    QVERIFY(!item->isEnabled());
+    item->trigger();
+    QCOMPARE(invoked.size(), 2);
+    view.setNodeVisible(action, false);
+    QVERIFY(!item->isVisible());
+    menu->close();
+}
+
+void TestNNavigation::actionNodeStateAndLifetime() {
+    NNavigationView view;
+    configure(view);
+    auto* page = new QWidget;
+    view.addPageNode("Home", page, icon);
+    QString group, action, rootAction;
+    view.addExpanderNode("Tools", group, icon);
+    QCOMPARE(view.addActionNode("Refresh", action, group, icon), NNavigationType::Success);
+    QCOMPARE(view.addActionNode("Root action", rootAction, NFilledIconType::Folder16Filled), NNavigationType::Success);
+    auto* tree = view.findChild<QTreeView*>();
+    QAbstractItemModelTester tester(tree->model(), QAbstractItemModelTester::FailureReportingMode::QtTest);
+    QSignalSpy moved(&view, &NNavigationView::navigationNodeMoved);
+    QCOMPARE(view.moveNavigationNode(action, QString(), 1), NNavigationType::Success);
+    QCOMPARE(moved.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ActionNode);
+    QCOMPARE(view.moveNavigationNode(action, group), NNavigationType::Success);
+    QString invalid = "unchanged";
+    QCOMPARE(view.addActionNode("Bad parent", invalid, action, icon), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(invalid, QString("unchanged"));
+    view.setNodeKeyPoints(action, 3);
+    QCOMPARE(view.getNodeKeyPoints(action), 3);
+    view.show();
+    QTest::qWait(30);
+    auto* search = view.findChild<NAutoSuggestBox*>();
+    auto* popup = view.findChild<QWidget*>("NAutoSuggestPopup");
+    QVERIFY(popup);
+    auto* results = popup->findChild<QListView*>();
+    QVERIFY(results);
+    search->setFocus();
+    search->setText("Refresh");
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+    view.setNodeEnabled(group, false);
+    QTRY_COMPARE(results->model()->rowCount(), 0);
+    view.setNodeEnabled(group, true);
+    view.setNodeVisible(group, false);
+    QTRY_COMPARE(results->model()->rowCount(), 0);
+    view.setNodeVisible(group, true);
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy clicked(&view, &NNavigationView::navigationNodeClicked);
+    QSignalSpy removed(&view, &NNavigationView::navigationNodeRemoved);
+    connect(&view, &NNavigationView::itemInvoked, &view, [&](auto type, const QString& key) {
+        if (type == NNavigationType::ActionNode) view.removeNavigationNode(key);
+    });
+    auto* input = search->findChild<NLineEdit*>();
+    QVERIFY(input);
+    QTest::keyClick(input, Qt::Key_Down);
+    QTest::keyClick(input, Qt::Key_Return);
+    QCOMPARE(invoked.size(), 1);
+    QCOMPARE(clicked.size(), 0);
+    QCOMPARE(removed.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ActionNode);
+    QCOMPARE(view.currentWidget(), page);
+    QCOMPARE(view.historyCount(), 0);
+    QVERIFY(!view.isNodeVisible(action));
 }
 
 void TestNNavigation::expanderPageActivation() {
