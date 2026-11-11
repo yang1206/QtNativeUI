@@ -37,6 +37,13 @@ QVariant NNavigationModel::data(const QModelIndex& index, int role) const {
     return {};
 }
 
+Qt::ItemFlags NNavigationModel::flags(const QModelIndex& index) const {
+    if (!index.isValid() || index.model() != this) return Qt::NoItemFlags;
+    auto* node = static_cast<NNavigationNode*>(index.internalPointer());
+    return node->isEffectivelyEnabled() && node->isEffectivelyVisible()
+        ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags;
+}
+
 NNavigationType::NodeOperateReturnType NNavigationModel::insertNode(
     const QString& title, QString& key, const QString& parentKey, bool expander, int keyPoints,
     NRegularIconType::Icon regular, NFilledIconType::Icon filled) {
@@ -58,6 +65,12 @@ NNavigationType::NodeOperateReturnType NNavigationModel::insertNode(
     _nodesMap.insert(node->getNodeKey(), node);
     endInsertRows();
     node->setModelIndex(index(row, 0, parentIndex));
+    connect(node, &NNavigationNode::presentationChanged, this, [this, node] {
+        QList<NNavigationNode*> subtree{node};
+        for (int i = 0; i < subtree.size(); ++i) subtree.append(subtree.at(i)->getChildrenNodes());
+        for (auto* child : subtree) emit dataChanged(child->getModelIndex(), child->getModelIndex());
+        emit nodeChanged(node->getNodeKey());
+    });
     key = node->getNodeKey();
     return NNavigationType::Success;
 }

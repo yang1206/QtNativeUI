@@ -51,6 +51,7 @@ void NAutoSuggestDelegate::paint(QPainter*                   painter,
     initStyleOption(&viewOption, index);
     NAutoSuggestModel* model      = dynamic_cast<NAutoSuggestModel*>(const_cast<QAbstractItemModel*>(index.model()));
     NAutoSuggestion*   suggestion = model->getSuggestion(index.row());
+    if (!suggestion) return;
     if (option.state.testFlag(QStyle::State_HasFocus)) {
         viewOption.state &= ~QStyle::State_HasFocus;
     }
@@ -74,8 +75,10 @@ void NAutoSuggestDelegate::paint(QPainter*                   painter,
 
 
     NRegularIconType::Icon icon = suggestion->getIcon();
-    if (icon != NRegularIconType::None) {
-        QIcon iconObj = nIcon->fromRegular(icon);
+    const auto filledIcon = suggestion->getFilledIcon();
+    const bool hasIcon = icon != NRegularIconType::None || filledIcon != NFilledIconType::None;
+    if (hasIcon) {
+        QIcon iconObj = icon != NRegularIconType::None ? nIcon->fromRegular(icon) : nIcon->fromFilled(filledIcon);
         QRect iconRect(optionRect.x() + 8, optionRect.y() + (optionRect.height() - 16) / 2, 16, 16);
         iconObj.paint(
             painter, iconRect, Qt::AlignCenter, option.state & QStyle::State_Enabled ? QIcon::Normal : QIcon::Disabled);
@@ -84,7 +87,7 @@ void NAutoSuggestDelegate::paint(QPainter*                   painter,
 
     painter->setPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode));
     QRect textRect = optionRect;
-    textRect.setLeft(icon != NRegularIconType::None ? optionRect.left() + 32 : optionRect.left() + 10);
+    textRect.setLeft(hasIcon ? optionRect.left() + 32 : optionRect.left() + 10);
     painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, suggestion->getText());
 
     painter->restore();

@@ -333,7 +333,7 @@ void NNavigationStyle::navigationNodeStateChange(QVariantMap data) {
         if (!node) return;
         const qreal start = _expandAnimationTargetNode == node ? _pRotate : (expanding ? 0.0 : -180.0);
         const qreal end = expanding ? -180.0 : 0.0;
-        // 子项可见性由 QTreeView 的展开动画管理，快照不能再叠加透明遮蔽。
+        // 子项的滑动与裁剪由导航树管理，快照不能再叠加透明遮蔽。
         // 反向操作从当前角度接续，旧动画不能在完成时清掉新目标。
         _expandAnimation->stop();
         _expandAnimationTargetNode = node;

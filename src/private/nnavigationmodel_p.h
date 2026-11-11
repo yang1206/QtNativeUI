@@ -21,6 +21,12 @@ class NNavigationModel : public QAbstractItemModel {
     [[nodiscard]] int         rowCount(const QModelIndex& parent = QModelIndex()) const override;
     [[nodiscard]] int         columnCount(const QModelIndex& parent = QModelIndex()) const override;
     [[nodiscard]] QVariant    data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+    Qt::ItemFlags flags(const QModelIndex& index) const override;
+
+  signals:
+    void nodeChanged(const QString& key);
+
+  public:
 
     NNavigationType::NodeOperateReturnType
     addExpanderNode(QString expanderTitle, QString& expanderKey, NRegularIconType::Icon icon);

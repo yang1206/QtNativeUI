@@ -71,6 +71,8 @@ class NNavigationBarPrivate : public QObject {
     NNavigationType::NavigationDisplayMode _currentDisplayMode{NNavigationType::NavigationDisplayMode::Maximal};
 
     QPointer<NNavigationNode> _displayedNode;
+    QString _selectedKey;
+    QPointer<NMenu> _compactMenu;
     QPropertyAnimation* _widthAnimation{nullptr};
     QPropertyAnimation* _viewWidthAnimation{nullptr};
 
@@ -78,6 +80,12 @@ class NNavigationBarPrivate : public QObject {
     QVBoxLayout* _navigationSuggestLayout{nullptr}; // 搜索框布局
 
     void _resetNodeSelected();
+    NNavigationNode* _findNode(const QString& key) const;
+    void _invokeNode(const QString& key);
+    void _refreshNode(const QString& key);
+    void _syncSuggestion(NNavigationNode* node);
+    void _updateFooterLayout();
+    void _updateCompactMenu();
     void _expandSelectedNodeParent();
     void _expandOrCollpaseExpanderNode(NNavigationNode* node, bool isExpand);
 

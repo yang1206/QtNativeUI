@@ -21,6 +21,7 @@
 
 NAutoSuggestion::NAutoSuggestion(QObject* parent) : QObject(parent) {
     _pIcon = NRegularIconType::None;
+    _pFilledIcon = NFilledIconType::None;
     _pText = "";
     _pKey  = QUuid::createUuid().toString().remove("{").remove("}").remove("-");
     _pData = QVariantMap();
@@ -105,9 +106,28 @@ void NAutoSuggestBoxPrivate::setupUI() {
     setupLineEdit();
 }
 
+void NAutoSuggestBoxPrivate::refreshSuggestions() {
+    if (_lineEdit && (_lineEdit->hasFocus() || _listView->hasFocus()))
+        onTextChanged(_lineEdit->text());
+    else {
+        _model->clearSuggestions();
+        _currentIndex = -1;
+    }
+}
+
 void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
     Q_Q(NAutoSuggestBox);
+    // 数据改变或新查询替换正在关闭的结果，旧动画不能再清空新结果。
+    for (auto* animation : findChildren<QPropertyAnimation*>(QString(), Qt::FindDirectChildrenOnly)) {
+        animation->stop();
+        animation->deleteLater();
+    }
+    _isExpandAnimationFinished = true;
+    _isCloseAnimationFinished = true;
+    _lastSize = {};
+    _currentIndex = -1;
     if (text.isEmpty()) {
+        _model->clearSuggestions();
         _startCloseAnimation();
         return;
     }
@@ -157,6 +177,7 @@ void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
         }
         _startExpandAnimation();
     } else {
+        _model->clearSuggestions();
         _startCloseAnimation();
     }
 }
@@ -184,7 +205,7 @@ void NAutoSuggestBoxPrivate::_startSizeAnimation(QSize oldSize, QSize newSize) {
         return;
     }
     _popupLayout->removeWidget(_listView);
-    QPropertyAnimation* expandAnimation = new QPropertyAnimation(_popup, "size");
+    QPropertyAnimation* expandAnimation = new QPropertyAnimation(_popup, "size", this);
     connect(expandAnimation, &QPropertyAnimation::valueChanged, this, [=]() { _listView->resize(_popup->size()); });
     connect(expandAnimation, &QPropertyAnimation::finished, this, [=]() { _popupLayout->addWidget(_listView); });
     expandAnimation->setDuration(300);
@@ -201,7 +222,7 @@ void NAutoSuggestBoxPrivate::_startExpandAnimation() {
     }
     _isCloseAnimationFinished           = true;
     _isExpandAnimationFinished          = false;
-    QPropertyAnimation* expandAnimation = new QPropertyAnimation(_listView, "pos");
+    QPropertyAnimation* expandAnimation = new QPropertyAnimation(_listView, "pos", this);
     connect(expandAnimation, &QPropertyAnimation::finished, this, [=]() {
         _isExpandAnimationFinished = true;
         _listView->clearSelection();
@@ -219,13 +240,13 @@ void NAutoSuggestBoxPrivate::_startCloseAnimation() {
     }
     _isExpandAnimationFinished               = true;
     _isCloseAnimationFinished                = false;
-    QPropertyAnimation* baseWidgetsAnimation = new QPropertyAnimation(_popup, "size");
+    QPropertyAnimation* baseWidgetsAnimation = new QPropertyAnimation(_popup, "size", this);
     baseWidgetsAnimation->setDuration(300);
     baseWidgetsAnimation->setEasingCurve(QEasingCurve::InOutSine);
     baseWidgetsAnimation->setStartValue(_popup->size());
     baseWidgetsAnimation->setEndValue(QSize(_popup->width(), 0));
     baseWidgetsAnimation->start(QAbstractAnimation::DeleteWhenStopped);
-    QPropertyAnimation* closeAnimation = new QPropertyAnimation(_listView, "pos");
+    QPropertyAnimation* closeAnimation = new QPropertyAnimation(_listView, "pos", this);
     connect(closeAnimation, &QPropertyAnimation::finished, this, [=]() {
         _isCloseAnimationFinished = true;
         _model->clearSuggestions();

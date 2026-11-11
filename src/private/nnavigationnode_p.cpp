@@ -5,7 +5,9 @@ NNavigationNode::NNavigationNode(QString nodeTitle, NNavigationNode* parent) : Q
     _pDepth           = 0;
     _pKeyPoints       = 0;
     _nodeKey          = QUuid::createUuid().toString().remove("{").remove("}").remove("-");
-    _nodeTitle        = nodeTitle;
+    _pNodeTitle       = nodeTitle;
+    _pIsEnabled       = true;
+    _pIsHidden        = false;
     _pIsRootNode      = false;
     _pIsFooterNode    = false;
     _pIsHasFooterPage = false;
@@ -14,13 +16,24 @@ NNavigationNode::NNavigationNode(QString nodeTitle, NNavigationNode* parent) : Q
     _pIsVisible       = false;
     _pIcon            = NRegularIconType::None;
     _pFilledIcon      = NFilledIconType::None;
+    connect(this, &NNavigationNode::pNodeTitleChanged, this, &NNavigationNode::presentationChanged);
+    connect(this, &NNavigationNode::pIconChanged, this, &NNavigationNode::presentationChanged);
+    connect(this, &NNavigationNode::pFilledIconChanged, this, &NNavigationNode::presentationChanged);
+    connect(this, &NNavigationNode::pIsEnabledChanged, this, &NNavigationNode::presentationChanged);
+    connect(this, &NNavigationNode::pIsHiddenChanged, this, &NNavigationNode::presentationChanged);
 }
 
 NNavigationNode::~NNavigationNode() { qDeleteAll(_pChildrenNodes); }
 
 QString NNavigationNode::getNodeKey() const { return _nodeKey; }
 
-QString NNavigationNode::getNodeTitle() const { return _nodeTitle; }
+bool NNavigationNode::isEffectivelyEnabled() const {
+    return _pIsEnabled && (!_pParentNode || _pParentNode->isEffectivelyEnabled());
+}
+
+bool NNavigationNode::isEffectivelyVisible() const {
+    return !_pIsHidden && (!_pParentNode || _pParentNode->isEffectivelyVisible());
+}
 
 void NNavigationNode::setIsExpanded(bool isExpanded) {
     _isExpanded = isExpanded;

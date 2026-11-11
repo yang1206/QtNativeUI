@@ -6,7 +6,11 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QPalette>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QScroller>
+#include <QVariantAnimation>
+#include <QtMath>
 
 #include "QtNativeUI/NScrollBar.h"
 #include "QtNativeUI/NTheme.h"
@@ -22,7 +26,16 @@ NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
     viewPalette.setColor(QPalette::Base, Qt::transparent);
     viewPalette.setColor(QPalette::Window, Qt::transparent);
     setPalette(viewPalette);
-    setAnimated(true);
+    // Compose the transparent row snapshots in logical coordinates. QTreeView's
+    // native animation mixes its logical offset with physical source pixels.
+    setAnimated(false);
+    _groupAnimation = new QVariantAnimation(this);
+    _groupAnimation->setEasingCurve(QEasingCurve::InOutQuad);
+    connect(_groupAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        _visibleGroupHeight = value.toReal();
+        viewport()->update();
+    });
+    connect(_groupAnimation, &QVariantAnimation::finished, this, &NNavigationTreeView::finishGroupAnimation);
     setHeaderHidden(true);
     setRootIsDecorated(false);
     setExpandsOnDoubleClick(false);
@@ -46,6 +59,7 @@ NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
     _navigationStyle->setParent(this);
     _navigationStyle->setNavigationView(this);
     setStyle(_navigationStyle);
+    connect(nTheme, &NTheme::themeModeChanged, this, &NNavigationTreeView::finishGroupAnimation);
 
     QScroller::grabGesture(this->viewport(), QScroller::LeftMouseButtonGesture);
     QScroller*          scroller   = QScroller::scroller(this->viewport());
@@ -75,7 +89,163 @@ NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
 
 }
 
-NNavigationTreeView::~NNavigationTreeView() {}
+NNavigationTreeView::~NNavigationTreeView() {
+    _groupAnimation->stop();
+    for (const auto& connection : _animationModelConnections) disconnect(connection);
+}
+
+void NNavigationTreeView::setModel(QAbstractItemModel* model) {
+    finishGroupAnimation();
+    for (const auto& connection : _animationModelConnections) disconnect(connection);
+    _animationModelConnections.clear();
+    QTreeView::setModel(model);
+    if (!model) return;
+    const auto invalidate = [this] { finishGroupAnimation(); };
+    _animationModelConnections = {
+        connect(model, &QAbstractItemModel::dataChanged, this, invalidate),
+        connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, this, invalidate),
+        connect(model, &QAbstractItemModel::rowsAboutToBeInserted, this, invalidate),
+        connect(model, &QAbstractItemModel::layoutAboutToBeChanged, this, invalidate),
+        connect(model, &QAbstractItemModel::modelAboutToBeReset, this, invalidate),
+        connect(model, &QObject::destroyed, this, invalidate)
+    };
+}
+
+QPixmap NNavigationTreeView::renderRows(const QRect& rect) const {
+    if (rect.isEmpty()) return {};
+    const qreal dpr = devicePixelRatioF();
+    QPixmap result(qCeil(rect.width() * dpr), qCeil(rect.height() * dpr));
+    result.setDevicePixelRatio(dpr);
+    result.fill(Qt::transparent);
+    QPainter painter(&result);
+    painter.setFont(font());
+    painter.setLayoutDirection(layoutDirection());
+    painter.translate(-rect.topLeft());
+    painter.setClipRect(rect);
+    drawTree(&painter, rect);
+    return result;
+}
+
+int NNavigationTreeView::expandedChildrenHeight(const QModelIndex& index) const {
+    int height = 0;
+    // Match the viewport-bounded snapshot budget even for very large groups.
+    const int limit = viewport()->height() * 2;
+    for (auto child = indexBelow(index); child.isValid() && height < limit; child = indexBelow(child)) {
+        auto parent = child.parent();
+        while (parent.isValid() && parent != index) parent = parent.parent();
+        if (parent != index) break;
+        height += visualRect(child).height();
+    }
+    return height;
+}
+
+void NNavigationTreeView::setNodeExpanded(const QModelIndex& index, bool expanded) {
+    if (!index.isValid() || isExpanded(index) == expanded) return;
+    const QPersistentModelIndex group(index);
+    const bool reversing = _animatedGroup == group && _groupAnimation->state() == QAbstractAnimation::Running;
+    if (!reversing) finishGroupAnimation();
+    const QRect row = visualRect(group);
+    const int top = row.bottom() + 1;
+    if (!isVisible() || row.isEmpty() || top < 0 || top >= viewport()->height()) {
+        QTreeView::setExpanded(group, expanded);
+        return;
+    }
+
+    _groupAnimation->stop();
+    if (!reversing) {
+        _animatedGroup = group;
+        _groupTop = top;
+        if (expanded) {
+            _followingRows = renderRows(QRect(0, top, viewport()->width(), viewport()->height() - top));
+            _visibleGroupHeight = 0;
+        } else {
+            _groupHeight = expandedChildrenHeight(group);
+            _groupRows = renderRows(QRect(0, top, viewport()->width(), _groupHeight));
+            _visibleGroupHeight = _groupHeight;
+        }
+    }
+    // Keep the scroll range stable until the moving rows reach their destination.
+    QTreeView::setExpanded(group, expanded);
+    if (!group.isValid() || _animatedGroup != group) return;
+    if (!reversing) {
+        if (expanded) {
+            _groupHeight = expandedChildrenHeight(group);
+            _groupRows = renderRows(QRect(0, top, viewport()->width(), _groupHeight));
+        } else {
+            _followingRows = renderRows(QRect(0, top, viewport()->width(), viewport()->height() - top));
+        }
+    }
+    if (_groupHeight <= 0) {
+        finishGroupAnimation();
+        return;
+    }
+    const qreal start = _visibleGroupHeight;
+    const qreal end = expanded ? _groupHeight : 0;
+    _groupAnimation->setDuration(qMax(1, qRound(250 * qAbs(end - start) / _groupHeight)));
+    _groupAnimation->setStartValue(start);
+    _groupAnimation->setEndValue(end);
+    _groupAnimation->start();
+}
+
+void NNavigationTreeView::finishGroupAnimation() {
+    if (!_groupAnimation) return;
+    const bool active = !_groupRows.isNull() || !_followingRows.isNull() || _animatedGroup.isValid();
+    _groupAnimation->stop();
+    _animatedGroup = {};
+    _groupRows = _followingRows = QPixmap();
+    if (active) {
+        QTreeView::updateGeometries();
+        viewport()->update();
+    }
+}
+
+void NNavigationTreeView::paintEvent(QPaintEvent* event) {
+    if (!_groupRows.isNull() && _groupRows.devicePixelRatioF() != devicePixelRatioF()) finishGroupAnimation();
+    if (!_animatedGroup.isValid() || _groupAnimation->state() != QAbstractAnimation::Running) {
+        QTreeView::paintEvent(event);
+        return;
+    }
+    QPainter painter(viewport());
+    const QRect prefix(0, 0, viewport()->width(), _groupTop);
+    painter.setClipRegion(event->region().intersected(prefix));
+    drawTree(&painter, event->region().intersected(prefix));
+
+    const qreal height = qRound(_visibleGroupHeight * devicePixelRatioF()) / devicePixelRatioF();
+    const qreal boundary = _groupTop + height;
+    // Disjoint clips keep transparent child rows from painting over following
+    // siblings. Drawing the whole pixmap lets Qt apply its DPR exactly once.
+    painter.setClipRegion(event->region());
+    painter.setClipRect(QRectF(0, _groupTop, viewport()->width(), height), Qt::IntersectClip);
+    painter.drawPixmap(QPointF(0, boundary - _groupHeight), _groupRows);
+    painter.setClipRegion(event->region());
+    painter.setClipRect(QRectF(0, boundary, viewport()->width(), viewport()->height() - boundary), Qt::IntersectClip);
+    painter.drawPixmap(QPointF(0, boundary), _followingRows);
+}
+
+void NNavigationTreeView::updateGeometries() {
+    if (!_animatedGroup.isValid()) QTreeView::updateGeometries();
+}
+
+void NNavigationTreeView::resizeEvent(QResizeEvent* event) {
+    finishGroupAnimation();
+    QTreeView::resizeEvent(event);
+}
+
+void NNavigationTreeView::hideEvent(QHideEvent* event) {
+    finishGroupAnimation();
+    QTreeView::hideEvent(event);
+}
+
+void NNavigationTreeView::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange
+        || event->type() == QEvent::StyleChange) finishGroupAnimation();
+    QTreeView::changeEvent(event);
+}
+
+void NNavigationTreeView::scrollContentsBy(int dx, int dy) {
+    finishGroupAnimation();
+    QTreeView::scrollContentsBy(dx, dy);
+}
 
 NToolTip* NNavigationTreeView::compactToolTip() {
     if (!_compactToolTip)

@@ -20,13 +20,22 @@ class NNavigationNode : public QObject {
     Q_PROPERTY_CREATE(bool, IsHasFooterPage)
     Q_PROPERTY_CREATE(bool, IsExpanderNode)
     Q_PROPERTY_CREATE(bool, IsVisible)
+    Q_PROPERTY_CREATE(QString, NodeTitle)
+    Q_PROPERTY_CREATE(bool, IsEnabled)
+    Q_PROPERTY_CREATE(bool, IsHidden)
 
   public:
     explicit NNavigationNode(QString nodeTitle, NNavigationNode* parent = nullptr);
     ~NNavigationNode();
 
     QString getNodeKey() const;
-    QString getNodeTitle() const;
+    bool isEffectivelyEnabled() const;
+    bool isEffectivelyVisible() const;
+
+  signals:
+    void presentationChanged();
+
+  public:
 
     void setIsExpanded(bool isExpanded);
     bool getIsExpanded() const;
@@ -47,7 +56,6 @@ class NNavigationNode : public QObject {
 
   private:
     QString _nodeKey   = "";
-    QString _nodeTitle = "";
     bool    _isExpanded{false};
 };
 

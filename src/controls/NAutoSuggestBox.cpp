@@ -64,6 +64,7 @@ QString NAutoSuggestBox::addSuggestion(const QString& text, const QVariantMap& d
     suggestion->setText(text);
     suggestion->setData(data);
     d->_suggestions.append(suggestion);
+    d->refreshSuggestions();
     return suggestion->getKey();
 }
 
@@ -74,6 +75,7 @@ QString NAutoSuggestBox::addSuggestion(NRegularIconType::Icon icon, const QStrin
     suggestion->setText(text);
     suggestion->setData(data);
     d->_suggestions.append(suggestion);
+    d->refreshSuggestions();
     return suggestion->getKey();
 }
 
@@ -84,6 +86,7 @@ QString NAutoSuggestBox::addSuggestion(NFilledIconType::Icon icon, const QString
     suggestion->setText(text);
     suggestion->setData(data);
     d->_suggestions.append(suggestion);
+    d->refreshSuggestions();
     return suggestion->getKey();
 }
 
@@ -96,8 +99,7 @@ void NAutoSuggestBox::removeSuggestion(const QString& key) {
             break;
         }
     }
-    if (d->_lineEdit)
-        d->onTextChanged(d->_lineEdit->text());
+    d->refreshSuggestions();
 }
 
 void NAutoSuggestBox::removeSuggestion(int index) {
@@ -107,8 +109,7 @@ void NAutoSuggestBox::removeSuggestion(int index) {
         suggestion->deleteLater();
 
         // 更新过滤后的列表
-        if (d->_lineEdit)
-            d->onTextChanged(d->_lineEdit->text());
+        d->refreshSuggestions();
     }
 }
 

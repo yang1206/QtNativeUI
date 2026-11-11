@@ -21,6 +21,12 @@ QVariant NNavigationFooterModel::data(const QModelIndex& index, int role) const 
     return QVariant();
 }
 
+Qt::ItemFlags NNavigationFooterModel::flags(const QModelIndex& index) const {
+    auto* node = data(index, Qt::UserRole).value<NNavigationNode*>();
+    return node && node->isEffectivelyEnabled() && node->isEffectivelyVisible()
+        ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags;
+}
+
 NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QString                footerTitle,
                                                                              QString&               footerKey,
                                                                              bool                   isHasFooterPage,
@@ -39,6 +45,10 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
     endInsertRows();
 
     node->setModelIndex(this->index(_footerNodeList.count() - 1));
+    connect(node, &NNavigationNode::presentationChanged, this, [this, node] {
+        emit dataChanged(node->getModelIndex(), node->getModelIndex());
+        emit nodeChanged(node->getNodeKey());
+    });
     return NNavigationType::Success;
 }
 
@@ -60,6 +70,10 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
     endInsertRows();
 
     node->setModelIndex(this->index(_footerNodeList.count() - 1));
+    connect(node, &NNavigationNode::presentationChanged, this, [this, node] {
+        emit dataChanged(node->getModelIndex(), node->getModelIndex());
+        emit nodeChanged(node->getNodeKey());
+    });
     return NNavigationType::Success;
 }
 

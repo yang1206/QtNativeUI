@@ -11,6 +11,8 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
     Q_D(NNavigationView);
     d->q_ptr = this;
     d->setupUI();
+    connect(d->_navigationBar, &NNavigationBar::itemInvoked, this, &NNavigationView::itemInvoked);
+    connect(d->_navigationBar, &NNavigationBar::selectionChanged, this, &NNavigationView::selectionChanged);
 
     setMinimumWidth(300);
     setMinimumHeight(200);
@@ -31,6 +33,46 @@ void NNavigationView::setHeaderWidget(QWidget* widget) {
 QWidget* NNavigationView::headerWidget() const {
     Q_D(const NNavigationView);
     return d->_navigationBar->headerWidget();
+}
+
+bool NNavigationView::setNodeTitle(const QString& key, const QString& title) {
+    return d_ptr->_navigationBar->setNodeTitle(key, title);
+}
+
+QString NNavigationView::getNodeTitle(const QString& key) const {
+    return d_ptr->_navigationBar->getNodeTitle(key);
+}
+
+bool NNavigationView::setNodeIcon(const QString& key, NRegularIconType::Icon icon) {
+    return d_ptr->_navigationBar->setNodeIcon(key, icon);
+}
+
+bool NNavigationView::setNodeIcon(const QString& key, NFilledIconType::Icon icon) {
+    return d_ptr->_navigationBar->setNodeIcon(key, icon);
+}
+
+NRegularIconType::Icon NNavigationView::getNodeIcon(const QString& key) const {
+    return d_ptr->_navigationBar->getNodeIcon(key);
+}
+
+NFilledIconType::Icon NNavigationView::getNodeFilledIcon(const QString& key) const {
+    return d_ptr->_navigationBar->getNodeFilledIcon(key);
+}
+
+bool NNavigationView::setNodeEnabled(const QString& key, bool enabled) {
+    return d_ptr->_navigationBar->setNodeEnabled(key, enabled);
+}
+
+bool NNavigationView::isNodeEnabled(const QString& key) const {
+    return d_ptr->_navigationBar->isNodeEnabled(key);
+}
+
+bool NNavigationView::setNodeVisible(const QString& key, bool visible) {
+    return d_ptr->_navigationBar->setNodeVisible(key, visible);
+}
+
+bool NNavigationView::isNodeVisible(const QString& key) const {
+    return d_ptr->_navigationBar->isNodeVisible(key);
 }
 
 void NNavigationView::setSearchVisible(bool visible) {

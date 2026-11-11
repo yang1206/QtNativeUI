@@ -4,6 +4,7 @@
 #include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include "../../include/QtNativeUI/NNavigationRouter.h"
 #include "../private/nnavigationbar_p.h"
@@ -52,7 +53,7 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     d->_navigationView  = new NNavigationTreeView(this);
     d->_navigationView->setModel(d->_navigationModel);
     connect(d->_navigationView, &NNavigationTreeView::navigationClicked, this, [=](const QModelIndex& index) {
-        d->onTreeViewClicked(index);
+        if (index.isValid()) d->_invokeNode(static_cast<NNavigationNode*>(index.internalPointer())->getNodeKey());
     });
     auto syncExpanded = [d](const QModelIndex& index, bool expanded) {
         auto* node = static_cast<NNavigationNode*>(index.internalPointer());
@@ -110,12 +111,12 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
                 if (suggestData.value("NNodeType").toString() == "Stacked") {
                     node = d->_navigationModel->getNavigationNode(suggestData.value("NPageKey").toString());
                     if (node) {
-                        d->onTreeViewClicked(node->getModelIndex());
+                        d->_invokeNode(node->getNodeKey());
                     }
                 } else {
                     node = d->_footerModel->getNavigationNode(suggestData.value("NPageKey").toString());
                     if (node) {
-                        d->onFooterViewClicked(node->getModelIndex());
+                        d->_invokeNode(node->getNodeKey());
                     }
                 }
             });
@@ -152,9 +153,11 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
         d->_footerView->viewport()->update();
     });
     connect(d->_footerView, &NBaseListView::clicked, this, [=](const QModelIndex& index) {
-        d->onFooterViewClicked(index);
+        if (auto* node = index.data(Qt::UserRole).value<NNavigationNode*>()) d->_invokeNode(node->getNodeKey());
     });
     connect(d->_searchButton, &NToolButton::clicked, this, [d] { d->_showSearchAndFocus(); });
+    connect(d->_navigationModel, &NNavigationModel::nodeChanged, d, &NNavigationBarPrivate::_refreshNode);
+    connect(d->_footerModel, &NNavigationFooterModel::nodeChanged, d, &NNavigationBarPrivate::_refreshNode);
 
     // 布局设置
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
@@ -516,7 +519,8 @@ void NNavigationBar::removeNavigationNode(QString nodeKey) {
         const QString suggestion = d->_suggestKeyMap.take(entry.first);
         if (!suggestion.isEmpty()) d->_navigationSuggestBox->removeSuggestion(suggestion);
     }
-    d->_footerView->setFixedHeight(40 * qMin(3, d->_footerModel->getFooterNodeCount()));
+    d->_updateFooterLayout();
+    d->_updateCompactMenu();
     d->_resetNodeSelected();
     for (const auto& entry : removed) emit navigationNodeRemoved(entry.second, entry.first);
 }
@@ -559,6 +563,78 @@ int NNavigationBar::getNodeKeyPoints(QString nodeKey) const {
     }
 
     return node->getKeyPoints();
+}
+
+bool NNavigationBar::setNodeTitle(const QString& nodeKey, const QString& title) {
+    auto* node = d_ptr->_findNode(nodeKey);
+    if (!node) return false;
+    if (node->getNodeTitle() != title) node->setNodeTitle(title);
+    return true;
+}
+
+QString NNavigationBar::getNodeTitle(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    return node ? node->getNodeTitle() : QString();
+}
+
+bool NNavigationBar::setNodeIcon(const QString& nodeKey, NRegularIconType::Icon icon) {
+    auto* node = d_ptr->_findNode(nodeKey);
+    if (!node) return false;
+    const bool changed = node->getFilledIcon() != NFilledIconType::None || node->getIcon() != icon;
+    if (changed) {
+        const QSignalBlocker blocker(node);
+        node->setFilledIcon(NFilledIconType::None);
+        node->setIcon(icon);
+    }
+    if (changed) emit node->presentationChanged();
+    return true;
+}
+
+bool NNavigationBar::setNodeIcon(const QString& nodeKey, NFilledIconType::Icon icon) {
+    auto* node = d_ptr->_findNode(nodeKey);
+    if (!node) return false;
+    const bool changed = node->getIcon() != NRegularIconType::None || node->getFilledIcon() != icon;
+    if (changed) {
+        const QSignalBlocker blocker(node);
+        node->setIcon(NRegularIconType::None);
+        node->setFilledIcon(icon);
+    }
+    if (changed) emit node->presentationChanged();
+    return true;
+}
+
+NRegularIconType::Icon NNavigationBar::getNodeIcon(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    return node ? node->getIcon() : NRegularIconType::None;
+}
+
+NFilledIconType::Icon NNavigationBar::getNodeFilledIcon(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    return node ? node->getFilledIcon() : NFilledIconType::None;
+}
+
+bool NNavigationBar::setNodeEnabled(const QString& nodeKey, bool enabled) {
+    auto* node = d_ptr->_findNode(nodeKey);
+    if (!node) return false;
+    if (node->getIsEnabled() != enabled) node->setIsEnabled(enabled);
+    return true;
+}
+
+bool NNavigationBar::isNodeEnabled(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    return node && node->getIsEnabled();
+}
+
+bool NNavigationBar::setNodeVisible(const QString& nodeKey, bool visible) {
+    auto* node = d_ptr->_findNode(nodeKey);
+    if (!node) return false;
+    if (node->getIsHidden() == visible) node->setIsHidden(!visible);
+    return true;
+}
+
+bool NNavigationBar::isNodeVisible(const QString& nodeKey) const {
+    auto* node = d_ptr->_findNode(nodeKey);
+    return node && !node->getIsHidden();
 }
 
 void NNavigationBar::setSearchVisible(bool visible) {

@@ -2,10 +2,12 @@
 #define NNavigationTreeView_H
 
 #include <QTreeView>
+#include <QPixmap>
 
 class NNavigationStyle;
 class NToolTip;
 class NScrollBar;
+class QVariantAnimation;
 
 class NNavigationTreeView : public QTreeView {
     Q_OBJECT
@@ -15,6 +17,8 @@ class NNavigationTreeView : public QTreeView {
     ~NNavigationTreeView();
 
     void navigationNodeStateChange(QVariantMap data);
+    void setNodeExpanded(const QModelIndex& index, bool expanded);
+    void setModel(QAbstractItemModel* model) override;
 
   public slots:
     void onCustomContextMenuRequested(const QPoint& pos);
@@ -23,6 +27,12 @@ class NNavigationTreeView : public QTreeView {
     void navigationClicked(const QModelIndex& index);
 
   protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    void scrollContentsBy(int dx, int dy) override;
+    void updateGeometries() override;
     virtual void mouseMoveEvent(QMouseEvent* event) override;
     virtual void mouseDoubleClickEvent(QMouseEvent* event) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
@@ -32,9 +42,18 @@ class NNavigationTreeView : public QTreeView {
 
   private:
     NToolTip* compactToolTip();
+    QPixmap renderRows(const QRect& rect) const;
+    int expandedChildrenHeight(const QModelIndex& index) const;
+    void finishGroupAnimation();
 
     NNavigationStyle* _navigationStyle{nullptr};
     NToolTip*         _compactToolTip{nullptr};
+    QVariantAnimation* _groupAnimation{nullptr};
+    QPersistentModelIndex _animatedGroup;
+    QPixmap _groupRows, _followingRows;
+    int _groupTop{0}, _groupHeight{0};
+    qreal _visibleGroupHeight{0};
+    QList<QMetaObject::Connection> _animationModelConnections;
 };
 
 #endif // NNavigationTreeView_H

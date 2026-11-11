@@ -149,13 +149,17 @@ void NNavigationFooterDelegate::paint(QPainter*                   painter,
     painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
     itemRect = option.rect;
 
-    if (index.row() == 0) {
+    int firstVisibleRow = 0;
+    while (_pListView && firstVisibleRow < index.row() && _pListView->isRowHidden(firstVisibleRow)) ++firstVisibleRow;
+    if (index.row() == firstVisibleRow) {
         painter->setPen(NThemeColor(NFluentColorKey::DividerStrokeColorDefault, _themeMode));
         painter->drawLine(option.rect.x(), itemRect.y() + 1, option.rect.x() + option.rect.width(), itemRect.y() + 1);
     }
 
-    QColor textColor = NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode);
-    painter->setPen(index == _pPressIndex ? NThemeColor(NFluentColorKey::TextFillColorSecondary, _themeMode)
+    const bool enabled = option.state & QStyle::State_Enabled;
+    QColor textColor = NThemeColor(enabled ? NFluentColorKey::TextFillColorPrimary
+                                          : NFluentColorKey::TextFillColorDisabled, _themeMode);
+    painter->setPen(enabled && index == _pPressIndex ? NThemeColor(NFluentColorKey::TextFillColorSecondary, _themeMode)
                                           : textColor);
 
     NRegularIconType::Icon regularIcon = node->getIcon();
@@ -200,7 +204,7 @@ void NNavigationFooterDelegate::paint(QPainter*                   painter,
         painter->restore();
     }
 
-    painter->setPen(index == _pPressIndex ? NThemeColor(NFluentColorKey::TextFillColorSecondary, _themeMode)
+    painter->setPen(enabled && index == _pPressIndex ? NThemeColor(NFluentColorKey::TextFillColorSecondary, _themeMode)
                                           : textColor);
     QRect textRect;
     if (regularIcon != NRegularIconType::None || filledIcon != NFilledIconType::None) {

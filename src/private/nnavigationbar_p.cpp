@@ -31,15 +31,123 @@ NNavigationBarPrivate::NNavigationBarPrivate(QObject* parent) : QObject{parent} 
 NNavigationBarPrivate::~NNavigationBarPrivate() {}
 
 void NNavigationBarPrivate::syncSelection(const QString& key) {
+    Q_Q(NNavigationBar);
+    QPointer<NNavigationBar> self(q);
+    const bool changed = _selectedKey != key;
+    _selectedKey = key;
     if (auto* node = _navigationModel->getNavigationNode(key)) onTreeViewClicked(node->getModelIndex(), false);
     else if (auto* node = _footerModel->getNavigationNode(key)) onFooterViewClicked(node->getModelIndex(), false);
+    else if (key.isEmpty()) {
+        _navigationModel->setSelectedNode(nullptr);
+        _footerModel->setSelectedNode(nullptr);
+        _footerView->clearSelection();
+        _footerView->setCurrentIndex({});
+        _resetNodeSelected();
+    }
+    if (self && changed && _selectedKey == key) emit q->selectionChanged(key);
+}
+
+NNavigationNode* NNavigationBarPrivate::_findNode(const QString& key) const {
+    auto* node = _navigationModel->getNavigationNode(key);
+    return node ? node : _footerModel->getNavigationNode(key);
+}
+
+void NNavigationBarPrivate::_invokeNode(const QString& key) {
+    Q_Q(NNavigationBar);
+    QPointer<NNavigationNode> node = _findNode(key);
+    if (!node || !node->isEffectivelyEnabled() || !node->isEffectivelyVisible()) return;
+    const auto type = node->getIsFooterNode() ? NNavigationType::FooterNode
+        : (node->getIsExpanderNode() ? NNavigationType::ExpanderNode : NNavigationType::PageNode);
+    QPointer<NNavigationBar> self(q);
+    emit q->itemInvoked(type, key);
+    // 应用可以在触发回调中移除或禁用入口。
+    if (!self || !node || !node->isEffectivelyEnabled() || !node->isEffectivelyVisible()) return;
+    if (node->getIsFooterNode()) onFooterViewClicked(node->getModelIndex());
+    else onTreeViewClicked(node->getModelIndex());
+}
+
+void NNavigationBarPrivate::_syncSuggestion(NNavigationNode* node) {
+    if (node->getIsExpanderNode()) return;
+    const QString key = node->getNodeKey();
+    const QString old = _suggestKeyMap.take(key);
+    if (node->isEffectivelyVisible() && node->isEffectivelyEnabled() && !node->getNodeTitle().isEmpty()) {
+        const QVariantMap data{{"NNodeType", node->getIsFooterNode() ? "Footer" : "Stacked"}, {"NPageKey", key}};
+        const auto suggestion = node->getIcon() != NRegularIconType::None
+            ? _navigationSuggestBox->addSuggestion(node->getIcon(), node->getNodeTitle(), data)
+            : _navigationSuggestBox->addSuggestion(node->getFilledIcon(), node->getNodeTitle(), data);
+        _suggestKeyMap.insert(key, suggestion);
+    }
+    // 先加入新条目，移除旧条目时搜索框会刷新当前查询。
+    if (!old.isEmpty()) _navigationSuggestBox->removeSuggestion(old);
+}
+
+void NNavigationBarPrivate::_refreshNode(const QString& key) {
+    auto* node = _findNode(key);
+    if (!node) return;
+    QList<NNavigationNode*> subtree{node};
+    for (int i = 0; i < subtree.size(); ++i) subtree.append(subtree.at(i)->getChildrenNodes());
+    for (auto* child : subtree) {
+        const QModelIndex index = child->getModelIndex();
+        if (!child->getIsFooterNode()) {
+            const bool hidden = child->getIsHidden();
+            if (_navigationView->isRowHidden(index.row(), index.parent()) != hidden)
+                _navigationView->setRowHidden(index.row(), index.parent(), hidden);
+        }
+        _syncSuggestion(child);
+    }
+    _updateFooterLayout();
+    _updateCompactMenu();
+    _resetNodeSelected();
+}
+
+void NNavigationBarPrivate::_updateFooterLayout() {
+    int visible = 0;
+    for (int row = 0; row < _footerModel->getFooterNodeCount(); ++row) {
+        const auto index = _footerModel->index(row, 0);
+        auto* node = index.data(Qt::UserRole).value<NNavigationNode*>();
+        const bool hidden = node->getIsHidden();
+        if (_footerView->isRowHidden(row) != hidden) _footerView->setRowHidden(row, hidden);
+        if (!hidden) ++visible;
+    }
+    _footerView->setFixedHeight(40 * qMin(3, visible));
+    _footerView->setVisible(_currentDisplayMode != NNavigationType::Minimal && visible > 0);
+    auto* selected = _footerModel->getSelectedNode();
+    if (selected && !selected->getIsHidden()) {
+        _footerView->selectionModel()->setCurrentIndex(selected->getModelIndex(), QItemSelectionModel::ClearAndSelect);
+    } else if (selected || (_footerView->currentIndex().isValid()
+               && _footerView->isRowHidden(_footerView->currentIndex().row()))) {
+        _footerView->clearSelection();
+        _footerView->setCurrentIndex({});
+    }
+    _footerView->viewport()->update();
+}
+
+void NNavigationBarPrivate::_updateCompactMenu() {
+    if (!_compactMenu) return;
+    std::function<void(QMenu*)> update = [&](QMenu* menu) {
+        for (auto* action : menu->actions()) {
+            auto* node = _findNode(action->data().toString());
+            action->setVisible(node && node->isEffectivelyVisible());
+            action->setEnabled(node && node->isEffectivelyEnabled());
+            if (node) {
+                action->setText(node->getNodeTitle());
+                action->setIcon(node->getIcon() != NRegularIconType::None
+                    ? nIcon->fromRegular(node->getIcon()) : nIcon->fromFilled(node->getFilledIcon()));
+            }
+            if (action->menu()) update(action->menu());
+        }
+    };
+    update(_compactMenu);
+    auto* root = _findNode(_compactMenu->property("navigationNodeKey").toString());
+    if (!root || !root->isEffectivelyEnabled() || !root->isEffectivelyVisible()) _compactMenu->close();
 }
 
 bool NNavigationBarPrivate::eventFilter(QObject* watched, QEvent* event) {
     if (watched == _footerView && event->type() == QEvent::KeyPress) {
         auto* key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter || key->key() == Qt::Key_Space) {
-            onFooterViewClicked(_footerView->currentIndex());
+            if (auto* node = _footerView->currentIndex().data(Qt::UserRole).value<NNavigationNode*>())
+                _invokeNode(node->getNodeKey());
             return true;
         }
     }
@@ -116,7 +224,10 @@ void NNavigationBarPrivate::_resetNodeSelected() {
     auto* selected = _navigationModel->getSelectedNode();
     auto* marker = selected;
     if (marker && _currentDisplayMode != NNavigationType::Maximal) marker = marker->getOriginalNode();
-    while (marker && !marker->getIsVisible() && !marker->getParentNode()->getIsRootNode()) marker = marker->getParentNode();
+    while (marker && (!marker->getIsVisible() || !marker->isEffectivelyVisible())) {
+        auto* parent = marker->getParentNode();
+        marker = parent && !parent->getIsRootNode() ? parent : nullptr;
+    }
     _navigationModel->setSelectedExpandedNode(marker != selected ? marker : nullptr);
     if (marker) {
         _navigationView->selectionModel()->setCurrentIndex(marker->getModelIndex(), QItemSelectionModel::ClearAndSelect);
@@ -159,12 +270,12 @@ void NNavigationBarPrivate::_expandOrCollpaseExpanderNode(NNavigationNode* node,
                 data.insert("Collapse", QVariant::fromValue(node));
                 node->setIsExpanded(isExpand);
                 _navigationView->navigationNodeStateChange(data);
-                _navigationView->collapse(index);
+                _navigationView->setNodeExpanded(index, false);
             } else {
                 data.insert("Expand", QVariant::fromValue(node));
                 node->setIsExpanded(true);
                 _navigationView->navigationNodeStateChange(data);
-                _navigationView->expand(index);
+                _navigationView->setNodeExpanded(index, true);
             }
         }
     }
@@ -182,12 +293,7 @@ void NNavigationBarPrivate::_addStackedPage(QWidget* page, QString pageKey) {
             pageComponent->setRouteKey(pageKey);
             NNavigationManager::getInstance()->registerPageComponent(pageComponent);
         }
-        // 添加搜索建议
-        if (_navigationSuggestBox && !node->getNodeTitle().isEmpty()) {
-            QVariantMap data{{"NNodeType", "Stacked"}, {"NPageKey", pageKey}};
-            QString suggestKey = _navigationSuggestBox->addSuggestion(node->getNodeTitle(), data);
-            _suggestKeyMap.insert(pageKey, suggestKey);
-        }
+        _syncSuggestion(node);
     }
     connect(page, &QObject::destroyed, this, [q, pageKey] { q->removeNavigationNode(pageKey); });
     Q_EMIT q->navigationNodeAdded(NNavigationType::PageNode, pageKey, page);
@@ -208,40 +314,37 @@ void NNavigationBarPrivate::_addFooterPage(QWidget* page, QString footerKey) {
         }
     }
     NNavigationNode* node = _footerModel->getNavigationNode(footerKey);
-    if (node && _navigationSuggestBox && !node->getNodeTitle().isEmpty()) {
-        QVariantMap suggestData;
-        suggestData["NNodeType"] = "Footer";
-        suggestData["NPageKey"]  = footerKey;
-        QString suggestKey       = _navigationSuggestBox->addSuggestion(node->getNodeTitle(), suggestData);
-        _suggestKeyMap.insert(footerKey, suggestKey);
-    }
-    _footerView->setVisible(_currentDisplayMode != NNavigationType::Minimal);
-    _footerView->setFixedHeight(40 * qMin(3, _footerModel->getFooterNodeCount()));
-    _footerView->viewport()->update();
+    if (node) _syncSuggestion(node);
+    _updateFooterLayout();
     Q_EMIT q->navigationNodeAdded(NNavigationType::FooterNode, footerKey, page);
     if (page && _router->currentRouteKey().isEmpty()) _router->navigateTo(footerKey);
 }
 
 void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
     Q_Q(NNavigationBar);
+    if (_compactMenu) _compactMenu->close();
     auto* menu = new NMenu(q);
+    _compactMenu = menu;
+    menu->setProperty("navigationNodeKey", node->getNodeKey());
     menu->setAttribute(Qt::WA_DeleteOnClose);
     std::function<void(NMenu*, NNavigationNode*)> appendChildren = [&](NMenu* parent, NNavigationNode* group) {
         for (auto* child : group->getChildrenNodes()) {
             if (child->getIsExpanderNode()) {
                 auto* submenu = new NMenu(child->getNodeTitle(), parent);
-                parent->addMenu(submenu);
+                parent->addMenu(submenu)->setData(child->getNodeKey());
                 appendChildren(submenu, child);
             } else {
                 QIcon icon = child->getIcon() != NRegularIconType::None
                     ? nIcon->fromRegular(child->getIcon()) : nIcon->fromFilled(child->getFilledIcon());
                 auto* action = parent->addAction(icon, child->getNodeTitle());
                 const QString key = child->getNodeKey();
-                connect(action, &QAction::triggered, q, [q, key] { q->navigation(key); });
+                action->setData(key);
+                connect(action, &QAction::triggered, q, [this, key] { _invokeNode(key); });
             }
         }
     };
     appendChildren(menu, node);
+    _updateCompactMenu();
     const auto corner = _navigationView->viewport()->mapToGlobal(_navigationView->visualRect(node->getModelIndex()).topRight());
     menu->popup(corner + QPoint(10, 0));
 }
@@ -259,7 +362,7 @@ void NNavigationBarPrivate::_doComponentAnimation(NNavigationType::NavigationDis
     _navigationSuggestBox->setVisible(mode == NNavigationType::Maximal && _pIsSearchVisible);
     _searchButton->setVisible(mode == NNavigationType::Compact && _pIsSearchVisible);
     _navigationView->setVisible(mode != NNavigationType::Minimal);
-    _footerView->setVisible(mode != NNavigationType::Minimal && _footerModel->getFooterNodeCount() > 0);
+    _updateFooterLayout();
     if (_headerWidget) _headerWidget->setVisible(mode == NNavigationType::Maximal);
     if (mode == NNavigationType::Maximal && previous != mode) _handleNavigationExpandState(false);
     _doNavigationBarWidthAnimation(mode, animate);

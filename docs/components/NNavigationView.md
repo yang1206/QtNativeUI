@@ -53,14 +53,15 @@ NNavigationView* navView = new NNavigationView();
 
 // 添加页面
 navView->addPageNode("用户列表", new UserListPage(), NRegularIconType::People24Regular);
-navView->addPageNode("用户详情", new UserDetailPage(), NRegularIconType::Person24Regular);
+auto* detailPage = new UserDetailPage();
+navView->addPageNode("用户详情", detailPage, NRegularIconType::Person24Regular);
 navView->addPageNode("编辑用户", new EditUserPage(), NRegularIconType::Edit24Regular);
 
 // 导航到指定页面并传递参数
 QVariantMap params;
 params["userId"] = 123;
 params["mode"] = "edit";
-navView->navigateTo("用户详情", params);
+navView->navigateTo(detailPage->property("NPageKey").toString(), params);
 
 // 监听路由变化
 connect(navView, &NNavigationView::routeChanged, 
@@ -85,15 +86,19 @@ connect(navView, &NNavigationView::routeBack,
 NNavigationView* navView = new NNavigationView();
 
 // 添加带徽章的页面
-navView->addPageNode("消息", new MessagePage(), 5, NRegularIconType::Mail24Regular);
-navView->addPageNode("通知", new NotificationPage(), 99, NRegularIconType::Alert24Regular);
+auto* messages = new MessagePage();
+auto* notifications = new NotificationPage();
+navView->addPageNode("消息", messages, 5, NRegularIconType::Mail24Regular);
+navView->addPageNode("通知", notifications, 99, NRegularIconType::Alert24Regular);
+const QString messagesKey = messages->property("NPageKey").toString();
+const QString notificationsKey = notifications->property("NPageKey").toString();
 
 // 动态更新徽章
-navView->setNodeKeyPoints("消息", 3);  // 更新消息数量
-navView->setNodeKeyPoints("通知", 0);  // 清除通知徽章
+navView->setNodeKeyPoints(messagesKey, 3);  // 更新消息数量
+navView->setNodeKeyPoints(notificationsKey, 0);  // 清除通知徽章
 
 // 获取当前徽章数量
-int messageCount = navView->getNodeKeyPoints("消息");
+int messageCount = navView->getNodeKeyPoints(messagesKey);
 ```
 
 ### 页脚节点
@@ -110,6 +115,26 @@ QString settingsKey, helpKey;
 navView->addFooterNode("设置", new SettingsPage(), settingsKey, 0, NRegularIconType::Settings24Regular);
 navView->addFooterNode("帮助", new HelpPage(), helpKey, 0, NRegularIconType::QuestionCircle24Regular);
 ```
+
+### 动态更新导航入口
+
+节点操作使用节点键，标题不是节点键。页面添加成功后，可通过页面的 `NPageKey` 属性获取键；分组和页脚的键通过添加方法的输出参数获取。
+
+```cpp
+const QString settingsKey = settingsPage->property("NPageKey").toString();
+navView->setNodeTitle(settingsKey, "应用设置");
+navView->setNodeIcon(settingsKey, NFilledIconType::Settings24Filled);
+navView->setNodeEnabled(settingsKey, false);
+navView->setNodeVisible(settingsKey, false);
+```
+
+标题和图标同步到导航树、页脚、搜索建议及已打开的紧凑菜单。设置 Regular 图标会清除 Filled 图标，反之亦然；传入对应枚举的 `None` 可清除图标。
+
+禁用项不能通过鼠标、键盘、搜索或紧凑菜单触发。隐藏项不占导航空间，也不出现在搜索和菜单中。分组的禁用或隐藏状态对其子项生效；恢复分组时，子项自身的设置保留。
+
+禁用和隐藏只控制导航入口，不删除页面或历史，不改变当前页面。程序仍可通过 `navigation()`、`navigateTo()` 或返回历史进入相应页面，路由守卫照常执行。隐藏状态与分组展开状态相互独立。
+
+`isNodeEnabled()` 和 `isNodeVisible()` 返回节点自身的设置，不包含祖先分组的限制；折叠分组不会将其子项的 `isNodeVisible()` 改为 `false`。
 
 ### 自定义头部和搜索
 
@@ -247,6 +272,23 @@ navView->setPageTransitionDuration(300);
 | `hasNavigationHistory()` | 是否有导航历史 | - |
 | `router()` | 获取当前视图的路由器 | - |
 
+### 节点状态
+
+以下方法也适用于独立使用的 `NNavigationBar`。设置方法返回 `bool`：节点存在时返回 `true`，键无效时返回 `false`。重复设置相同值不会刷新节点。
+
+| 方法 | 说明 |
+|------|------|
+| `setNodeTitle(const QString& key, const QString& title)` | 设置标题，可为空 |
+| `getNodeTitle(const QString& key)` | 获取标题，无效键返回空字符串 |
+| `setNodeIcon(const QString& key, NRegularIconType::Icon icon)` | 设置 Regular 图标 |
+| `setNodeIcon(const QString& key, NFilledIconType::Icon icon)` | 设置 Filled 图标 |
+| `getNodeIcon(const QString& key)` | 获取 Regular 图标，无效键或未设置时返回 `None` |
+| `getNodeFilledIcon(const QString& key)` | 获取 Filled 图标，无效键或未设置时返回 `None` |
+| `setNodeEnabled(const QString& key, bool enabled)` | 设置是否启用，默认启用 |
+| `isNodeEnabled(const QString& key)` | 获取节点自身的启用设置，无效键返回 `false` |
+| `setNodeVisible(const QString& key, bool visible)` | 设置是否显示，默认显示 |
+| `isNodeVisible(const QString& key)` | 获取节点自身的显示设置，无效键返回 `false` |
+
 ### 页面管理
 
 | 方法 | 说明 | 参数 |
@@ -268,7 +310,9 @@ navView->setPageTransitionDuration(300);
 
 | 信号 | 说明 | 参数 |
 |------|------|------|
-| `navigationNodeClicked(NNavigationType::NavigationNodeType, QString)` | 导航节点被点击 | 节点类型、键值 |
+| `itemInvoked(NNavigationType::NavigationNodeType, QString)` | 用户通过鼠标、Enter / Space、搜索或紧凑菜单触发入口，先于相应展开或路由操作发出 | 节点类型、键值 |
+| `selectionChanged(QString)` | 当前选中页面键改变；清空选中时键为空 | 新的页面键 |
+| `navigationNodeClicked(NNavigationType::NavigationNodeType, QString)` | 页面节点选中变化，或无页面页脚动作被执行；程序导航也可触发 | 节点类型、键值 |
 | `navigationNodeAdded(NNavigationType::NavigationNodeType, QString, QWidget*)` | 导航节点被添加 | 节点类型、键值、页面 |
 | `navigationNodeRemoved(NNavigationType::NavigationNodeType, QString)` | 导航节点被移除 | 节点类型、键值 |
 | `displayModeChanged(NNavigationType::NavigationDisplayMode)` | 显示模式改变 | 新的显示模式 |
@@ -277,6 +321,10 @@ navView->setPageTransitionDuration(300);
 | `routeBack(const QString&, const QString&, const QVariantMap&)` | 路由返回 | 来源页面、目标页面、参数 |
 | `navigationStateChanged(bool)` | 导航状态改变 | 是否有历史记录 |
 | `paneOpenChanged(bool)` | 导航面板展开状态改变 | 是否展开 |
+
+`itemInvoked` 包括分组和无页面页脚动作；重复触发当前项、路由被守卫拒绝时仍会发出。禁用、隐藏的项不会发出，程序导航也不会发出。可以在回调中禁用、隐藏或移除该项，阻止这次入口操作。
+
+`selectionChanged` 只在页面键变化时发出，支持程序导航和历史返回。重复选择当前页、只更新路由参数、展开分组或执行无页面动作均不会发出；守卫拒绝时也不会发出。该信号表示选中状态变化，不表示页面动画完成。
 
 ### 枚举
 

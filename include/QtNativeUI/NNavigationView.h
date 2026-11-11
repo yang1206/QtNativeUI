@@ -85,6 +85,17 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     void setNodeKeyPoints(QString nodeKey, int keyPoints);
     int  getNodeKeyPoints(QString nodeKey) const;
 
+    bool setNodeTitle(const QString& nodeKey, const QString& title);
+    QString getNodeTitle(const QString& nodeKey) const;
+    bool setNodeIcon(const QString& nodeKey, NRegularIconType::Icon icon);
+    bool setNodeIcon(const QString& nodeKey, NFilledIconType::Icon icon);
+    NRegularIconType::Icon getNodeIcon(const QString& nodeKey) const;
+    NFilledIconType::Icon getNodeFilledIcon(const QString& nodeKey) const;
+    bool setNodeEnabled(const QString& nodeKey, bool enabled);
+    bool isNodeEnabled(const QString& nodeKey) const;
+    bool setNodeVisible(const QString& nodeKey, bool visible);
+    bool isNodeVisible(const QString& nodeKey) const;
+
     void navigation(QString pageKey, bool isLogClicked = true);
     void setNavigationBarVisible(bool visible);
     bool isNavigationBarVisible() const;
@@ -114,6 +125,8 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     int      count() const;
 
   signals:
+    void itemInvoked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
+    void selectionChanged(QString nodeKey);
     void navigationNodeClicked(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
     void navigationNodeAdded(NNavigationType::NavigationNodeType nodeType, QString nodeKey, QWidget* page);
     void navigationNodeRemoved(NNavigationType::NavigationNodeType nodeType, QString nodeKey);
