@@ -26,6 +26,22 @@ NNavigationView::NNavigationView(QWidget* parent) : QWidget(parent), d_ptr(new N
 
 NNavigationView::~NNavigationView() {}
 
+NNavigationType::NodeOperateReturnType NNavigationView::addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon) {
+    return d_ptr->_navigationBar->addExpanderNode(title, page, key, icon);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addExpanderNode(QString title, QWidget* page, QString& key, QString parentKey, NRegularIconType::Icon icon) {
+    return d_ptr->_navigationBar->addExpanderNode(title, page, key, parentKey, icon);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addExpanderNode(QString title, QWidget* page, QString& key, NFilledIconType::Icon icon) {
+    return d_ptr->_navigationBar->addExpanderNode(title, page, key, icon);
+}
+
+NNavigationType::NodeOperateReturnType NNavigationView::addExpanderNode(QString title, QWidget* page, QString& key, QString parentKey, NFilledIconType::Icon icon) {
+    return d_ptr->_navigationBar->addExpanderNode(title, page, key, parentKey, icon);
+}
+
 NNavigationType::NodeOperateReturnType NNavigationView::addSeparatorNode(QString& key, QString parentKey) {
     return d_ptr->_navigationBar->addSeparatorNode(key, parentKey);
 }

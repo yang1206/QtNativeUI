@@ -46,6 +46,25 @@ navView->addPageNode("计算器", new CalculatorPage(), toolsKey, NRegularIconTy
 navView->addPageNode("日历", new CalendarPage(), toolsKey, NRegularIconType::Calendar24Regular);
 ```
 
+### 分组首页与子页面
+
+```cpp
+QString projectKey, archiveKey;
+navView->addExpanderNode("项目", new ProjectOverviewPage(), projectKey,
+                         NRegularIconType::Folder24Regular);
+navView->addPageNode("文档", new DocsPage(), projectKey, NRegularIconType::Document24Regular);
+navView->addExpanderNode("归档", new ArchiveOverviewPage(), archiveKey, projectKey,
+                         NFilledIconType::Folder24Filled);
+```
+
+带页面的 `addExpanderNode()` 重载在输出键之前接收 `QWidget* page`，其余参数和 Regular / Filled 图标重载与普通分组一致；独立的 `NNavigationBar` 也提供相同接口。页面不能为空或已注册到其他节点，分组类型仍为 `ExpanderNode`。分类首页计入页面总数，可使用路由参数、守卫、历史返回和页面生命周期。
+
+完整面板中，点击标题或按 Enter / Space 进入分类首页，不改变该分组的展开状态；点击箭头或用左右方向键展开、收起，不触发页面导航。普通无页面分组仍可点击整行展开。紧凑模式中，有子项的分组打开菜单，第一项为分类首页，后续为子项；无子项时直接进入首页。
+
+分类首页进入搜索建议。`navigation()`、`navigateTo()` 和历史返回只导航页面；程序导航不会展开或收起目标分组本身。分类首页被选中时发出 `selectionChanged`，`navigationNodeClicked` 的类型为 `ExpanderNode`。点击箭头或仅打开该分组的紧凑菜单不发出 `itemInvoked`，选择首页时才发出。
+
+移动分组会保留其首页、子项、选中状态和历史。移除分组或销毁已注册的分类首页，会移除该分组及其所有子项的导航入口；其他页面实例按普通移除规则处理。
+
 ### 分隔线与分组标题
 
 ```cpp
@@ -286,6 +305,8 @@ navView->setPageTransitionDuration(300);
 | 方法 | 说明 | 参数 |
 |------|------|------|
 | `addExpanderNode(QString title, QString& key, NRegularIconType::Icon icon)` | 添加展开节点 | 标题、键值、图标 |
+| `addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon)` | 添加带分类首页的根级分组 | 标题、页面、输出键、图标（也支持 Filled） |
+| `addExpanderNode(QString title, QWidget* page, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon)` | 添加带分类首页的嵌套分组 | 标题、页面、输出键、父分组键、图标（也支持 Filled） |
 | `addPageNode(QString title, QWidget* page, NRegularIconType::Icon icon)` | 添加页面节点 | 标题、页面、图标 |
 | `addFooterNode(QString title, QWidget* page, QString& key, int keyPoints, NRegularIconType::Icon icon)` | 添加页脚节点 | 标题、页面、键值、徽章、图标 |
 | `addSeparatorNode(QString& key, QString targetExpanderKey = QString())` | 添加静态分隔线 | 输出键、目标分组键（空字符串为根级） |
@@ -356,7 +377,7 @@ navView->setPageTransitionDuration(300);
 |------|------|------|
 | `currentWidget()` | 获取当前页面控件 | - |
 | `currentIndex()` | 获取当前页面索引 | - |
-| `count()` | 获取页面总数，不含分组、标题、分隔线和无页面的页脚 | - |
+| `count()` | 获取页面总数，包含分类首页，不含无页面的分组、标题、分隔线和页脚动作 | - |
 
 ### 动画设置
 
@@ -396,7 +417,7 @@ navView->setPageTransitionDuration(300);
 |----|------|
 | `PageNode` | 页面入口 |
 | `FooterNode` | 页脚页面或动作 |
-| `ExpanderNode` | 可折叠分组 |
+| `ExpanderNode` | 可折叠分组，可包含分类首页 |
 | `SeparatorNode` | 静态分隔线 |
 | `HeaderNode` | 静态分组标题 |
 

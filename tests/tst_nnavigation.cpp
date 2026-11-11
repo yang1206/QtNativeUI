@@ -103,6 +103,9 @@ class GroupFrameDelegate : public QStyledItemDelegate {
 class TestNNavigation : public QObject {
     Q_OBJECT
   private slots:
+    void expanderPageActivation();
+    void expanderPageGuardsAndLifetime();
+    void expanderPageCompactMenu();
     void instanceIsolationAndPlainPages();
     void guardsAndLifecycle();
     void mouseActivationHonorsGuards();
@@ -186,6 +189,145 @@ void TestNNavigation::invocationIsDistinctFromSelection() {
     view.navigateBack();
     QCOMPARE(invoked.size(), 3);
     QCOMPARE(selected.size(), 3);
+}
+
+void TestNNavigation::expanderPageActivation() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    auto* overview = new QWidget;
+    QString group;
+    QSignalSpy added(&view, &NNavigationView::navigationNodeAdded);
+    QCOMPARE(view.addExpanderNode("Projects", overview, group, icon), NNavigationType::Success);
+    QCOMPARE(group, key(overview));
+    QCOMPARE(added.size(), 1);
+    QCOMPARE(added.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ExpanderNode);
+    QCOMPARE(added.first().at(2).value<QWidget*>(), overview);
+    auto* child = new QWidget;
+    view.addPageNode("Document", child, group, icon);
+    view.show();
+    QTest::qWait(30);
+    auto* tree = view.findChild<QTreeView*>();
+    const auto index = tree->model()->index(1, 0);
+    const auto arrow = [&] { const auto r = tree->visualRect(index); return QPoint(r.right() - 20, r.center().y()); };
+    QSignalSpy invoked(&view, &NNavigationView::itemInvoked);
+    QSignalSpy selected(&view, &NNavigationView::selectionChanged);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, arrow());
+    QVERIFY(tree->isExpanded(index));
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(invoked.size(), 0);
+    QTest::qWait(300);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, tree->visualRect(index).center());
+    QCOMPARE(view.currentWidget(), overview);
+    QVERIFY(tree->isExpanded(index));
+    QCOMPARE(invoked.size(), 1);
+    QCOMPARE(selected.size(), 1);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, arrow());
+    QVERIFY(!tree->isExpanded(index));
+    QCOMPARE(view.currentWidget(), overview);
+    QCOMPARE(invoked.size(), 1);
+    view.navigateTo(key(child));
+    QTest::qWait(300);
+    tree->setCurrentIndex(index);
+    QTest::keyClick(tree, Qt::Key_Left);
+    QVERIFY(!tree->isExpanded(index));
+    QCOMPARE(view.currentWidget(), child);
+    QTest::keyClick(tree, Qt::Key_Right);
+    QVERIFY(tree->isExpanded(index));
+    QCOMPARE(view.currentWidget(), child);
+    QTest::keyClick(tree, Qt::Key_Return);
+    QCOMPARE(view.currentWidget(), overview);
+    const int history = view.historyCount();
+    QTest::keyClick(tree, Qt::Key_Space);
+    QCOMPARE(view.historyCount(), history);
+    QCOMPARE(invoked.size(), 3);
+    view.navigateBack();
+    QCOMPARE(view.currentWidget(), child);
+    view.navigation(group, false);
+    QCOMPARE(view.currentWidget(), overview);
+    QCOMPARE(view.historyCount(), history - 1);
+}
+
+void TestNNavigation::expanderPageGuardsAndLifetime() {
+    NNavigationView view;
+    configure(view);
+    auto* home = new QWidget;
+    view.addPageNode("Home", home, icon);
+    auto* overview = new GuardedPage;
+    overview->enterAllowed = false;
+    QString parent, group;
+    view.addExpanderNode("Parent", parent, icon);
+    QCOMPARE(view.addExpanderNode("Projects", overview, group, parent, NFilledIconType::Folder16Filled), NNavigationType::Success);
+    auto* child = new QWidget;
+    view.addPageNode("Child", child, group, icon);
+    auto* tree = view.findChild<QTreeView*>();
+    QAbstractItemModelTester tester(tree->model(), QAbstractItemModelTester::FailureReportingMode::QtTest);
+    view.navigateTo(group);
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(view.historyCount(), 0);
+    overview->enterAllowed = true;
+    view.navigateTo(group);
+    QCOMPARE(view.currentWidget(), overview);
+    QCOMPARE(overview->enters, 1);
+    QCOMPARE(view.moveNavigationNode(group, QString(), 0), NNavigationType::Success);
+    QCOMPARE(view.currentWidget(), overview);
+    QCOMPARE(view.getNodeParentKey(key(child)), group);
+    QString invalid = "unchanged";
+    QCOMPARE(view.addExpanderNode("Duplicate", overview, invalid, icon), NNavigationType::PageInvalid);
+    QCOMPARE(view.addExpanderNode("Null", nullptr, invalid, icon), NNavigationType::PageInvalid);
+    auto* unused = new QWidget;
+    QCOMPARE(view.addExpanderNode("Bad parent", unused, invalid, key(home), icon), NNavigationType::TargetNodeTypeError);
+    QCOMPARE(invalid, QString("unchanged"));
+    delete unused;
+    QSignalSpy removed(&view, &NNavigationView::navigationNodeRemoved);
+    delete overview;
+    QCOMPARE(view.count(), 1);
+    QCOMPARE(removed.size(), 2);
+    QCOMPARE(removed.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::ExpanderNode);
+    QCOMPARE(view.currentWidget(), home);
+    QVERIFY(!view.router()->containsPage(group));
+}
+
+void TestNNavigation::expanderPageCompactMenu() {
+    NNavigationView view;
+    configure(view);
+    view.addPageNode("Home", new QWidget, icon);
+    QString group, nested;
+    auto* overview = new QWidget;
+    auto* nestedPage = new QWidget;
+    QCOMPARE(view.addExpanderNode("Projects", overview, group, NFilledIconType::Folder16Filled), NNavigationType::Success);
+    QCOMPARE(view.addExpanderNode("Nested", nestedPage, nested, group, icon), NNavigationType::Success);
+    view.addPageNode("Child", new QWidget, nested, icon);
+    view.setDisplayMode(NNavigationType::Compact);
+    view.show();
+    QTest::qWait(350);
+    auto* tree = view.findChild<QTreeView*>();
+    tree->setCurrentIndex(tree->model()->index(1, 0));
+    QTest::keyClick(tree, Qt::Key_Return);
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().first()->data().toString(), group);
+    QCOMPARE(menu->actions().first()->text(), QString("Projects"));
+    auto* submenu = menu->actions().last()->menu();
+    QVERIFY(submenu);
+    QCOMPARE(submenu->actions().first()->data().toString(), nested);
+    submenu->actions().first()->trigger();
+    QCOMPARE(view.currentWidget(), nestedPage);
+    menu->actions().first()->trigger();
+    QCOMPARE(view.currentWidget(), overview);
+    menu->close();
+    view.setDisplayMode(NNavigationType::Maximal);
+    QTest::qWait(350);
+    auto* search = view.findChild<NAutoSuggestBox*>();
+    search->setText("Projects");
+    auto* popup = view.findChild<QWidget*>("NAutoSuggestPopup");
+    QVERIFY(popup);
+    auto* results = popup->findChild<QListView*>();
+    QVERIFY(results);
+    QTRY_COMPARE(results->model()->rowCount(), 1);
+    view.setNodeEnabled(group, false);
+    QTRY_COMPARE(results->model()->rowCount(), 0);
 }
 
 void TestNNavigation::decorativeNodesDoNotNavigate() {

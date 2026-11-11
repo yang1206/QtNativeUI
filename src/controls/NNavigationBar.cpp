@@ -55,6 +55,13 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
     connect(d->_navigationView, &NNavigationTreeView::navigationClicked, this, [=](const QModelIndex& index) {
         if (index.isValid()) d->_invokeNode(static_cast<NNavigationNode*>(index.internalPointer())->getNodeKey());
     });
+    connect(d->_navigationView, &NNavigationTreeView::expansionRequested, this, [d](const QModelIndex& index, bool expanded) {
+        if (!index.isValid()) return;
+        auto* node = static_cast<NNavigationNode*>(index.internalPointer());
+        if (!node->getIsExpanderNode() || !node->isEffectivelyEnabled() || !node->isEffectivelyVisible()) return;
+        d->_expandOrCollpaseExpanderNode(node, expanded);
+        d->_resetNodeSelected();
+    });
     auto syncExpanded = [d](const QModelIndex& index, bool expanded) {
         auto* node = static_cast<NNavigationNode*>(index.internalPointer());
         if (node) node->setIsExpanded(expanded);
@@ -190,6 +197,54 @@ NNavigationBar::NNavigationBar(QWidget* parent) : QWidget{parent}, d_ptr(new NNa
 }
 
 NNavigationBar::~NNavigationBar() {}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+        return NNavigationType::PageInvalid;
+    const auto result = d->_navigationModel->addExpanderNode(title, key, icon);
+    if (result == NNavigationType::Success) {
+        d->_addStackedPage(page, key);
+        d->_resetNodeSelected();
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, QString parentKey, NRegularIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+        return NNavigationType::PageInvalid;
+    const auto result = d->_navigationModel->addExpanderNode(title, key, parentKey, icon);
+    if (result == NNavigationType::Success) {
+        d->_addStackedPage(page, key);
+        d->_resetNodeSelected();
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, NFilledIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+        return NNavigationType::PageInvalid;
+    const auto result = d->_navigationModel->addExpanderNode(title, key, icon);
+    if (result == NNavigationType::Success) {
+        d->_addStackedPage(page, key);
+        d->_resetNodeSelected();
+    }
+    return result;
+}
+
+NNavigationType::NodeOperateReturnType NNavigationBar::addExpanderNode(QString title, QWidget* page, QString& key, QString parentKey, NFilledIconType::Icon icon) {
+    Q_D(NNavigationBar);
+    if (!page || NNavigationManager::getInstance()->routerForKey(page->property("NPageKey").toString()))
+        return NNavigationType::PageInvalid;
+    const auto result = d->_navigationModel->addExpanderNode(title, key, parentKey, icon);
+    if (result == NNavigationType::Success) {
+        d->_addStackedPage(page, key);
+        d->_resetNodeSelected();
+    }
+    return result;
+}
 
 NNavigationType::NodeOperateReturnType NNavigationBar::addSeparatorNode(QString& key, QString parentKey) {
     const auto result = d_ptr->_navigationModel->addSeparatorNode(key, parentKey);
@@ -717,14 +772,14 @@ void NNavigationBar::navigation(QString pageKey, bool isLogClicked) {
     }
 
     if (node && !node->isDecorative()) {
-        if (!isLogClicked && !node->getIsExpanderNode() && (!node->getIsFooterNode() || node->getIsHasFooterPage())) {
+        if (!isLogClicked && d->_router->containsPage(pageKey)) {
             d->_router->replaceRoute(pageKey);
             return;
         }
         if (node->getIsFooterNode()) {
             d->onFooterViewClicked(node->getModelIndex(), isLogClicked);
         } else {
-            if (!node->getIsExpanderNode()) {
+            if (!node->getIsExpanderNode() || node->hasPage()) {
                 d->onTreeViewClicked(node->getModelIndex(), isLogClicked);
             }
         }

@@ -8,6 +8,7 @@
 #include <QPalette>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QScroller>
 #include <QVariantAnimation>
 #include <QtMath>
@@ -42,7 +43,17 @@ NNavigationTreeView::NNavigationTreeView(QWidget* parent) : QTreeView(parent) {
     setAutoScroll(false);
     setMouseTracking(true);
     setSelectionMode(QAbstractItemView::NoSelection);
-    connect(this, &QTreeView::clicked, this, &NNavigationTreeView::navigationClicked);
+    connect(this, &QTreeView::clicked, this, [this](const QModelIndex& index) {
+        auto* node = static_cast<NNavigationNode*>(index.internalPointer());
+        if (node->getIsExpanderNode() && node->hasPage() && node->getIsHasChild() && (_arrowClick || width() <= 60)) {
+            const QPersistentModelIndex current(index);
+            QPointer<NNavigationTreeView> self(this);
+            emit expansionRequested(index, !isExpanded(index));
+            if (self && current.isValid()) setCurrentIndex(current);
+        } else {
+            emit navigationClicked(index);
+        }
+    });
 
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
@@ -306,7 +317,13 @@ void NNavigationTreeView::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void NNavigationTreeView::mouseReleaseEvent(QMouseEvent* event) {
+    const auto index = indexAt(event->position().toPoint());
+    const auto row = visualRect(index);
+    _arrowClick = index.isValid() && event->position().x() >= row.right() - 40;
+    QPointer<NNavigationTreeView> self(this);
     QTreeView::mouseReleaseEvent(event);
+    if (!self) return;
+    _arrowClick = false;
 
     if (event->button() == Qt::LeftButton) {
         _navigationStyle->setPressIndex(QModelIndex());
@@ -314,6 +331,19 @@ void NNavigationTreeView::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void NNavigationTreeView::keyPressEvent(QKeyEvent* event) {
+    const QPersistentModelIndex current(currentIndex());
+    auto* node = current.isValid() ? static_cast<NNavigationNode*>(current.internalPointer()) : nullptr;
+    const bool activate = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Space;
+    if (node && node->getIsExpanderNode() && node->getIsHasChild()
+        && ((event->key() == Qt::Key_Right && !isExpanded(current))
+            || (event->key() == Qt::Key_Left && isExpanded(current))
+            || (activate && width() <= 60 && node->hasPage()))) {
+        QPointer<NNavigationTreeView> self(this);
+        event->accept();
+        emit expansionRequested(current, event->key() != Qt::Key_Left);
+        if (self && current.isValid()) setCurrentIndex(current);
+        return;
+    }
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Space) {
         if (currentIndex().isValid()) emit navigationClicked(currentIndex());
         event->accept();

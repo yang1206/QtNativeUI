@@ -31,6 +31,8 @@ class NNavigationNode : public QObject {
     QString getNodeKey() const;
     bool isEffectivelyEnabled() const;
     bool isEffectivelyVisible() const;
+    bool hasPage() const { return _hasPage || getIsHasFooterPage(); }
+    void setHasPage(bool hasPage) { _hasPage = hasPage; }
     NNavigationType::NavigationNodeType getNodeType() const { return _nodeType; }
     bool getIsExpanderNode() const { return _nodeType == NNavigationType::ExpanderNode; }
     bool getIsFooterNode() const { return _nodeType == NNavigationType::FooterNode; }
@@ -65,6 +67,7 @@ class NNavigationNode : public QObject {
     QString _nodeKey   = "";
     const NNavigationType::NavigationNodeType _nodeType;
     bool    _isExpanded{false};
+    bool    _hasPage{false};
 };
 
 #endif // NNAVIGATIONNODE_H

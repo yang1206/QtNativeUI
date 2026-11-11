@@ -70,7 +70,7 @@ bool NNavigationNode::getIsHasPageChild() const {
         return false;
     }
     for (auto childNode : _pChildrenNodes) {
-        if (childNode->getNodeType() == NNavigationType::PageNode) {
+        if (childNode->hasPage()) {
             return true;
         }
         if (childNode->getIsHasPageChild()) {

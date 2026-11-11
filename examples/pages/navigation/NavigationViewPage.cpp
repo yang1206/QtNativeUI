@@ -69,7 +69,8 @@ void showNodeStateDemo(QWidget* parent) {
     auto* home = makePage("首页", "点击导航项切换页面，下方记录会分别显示用户触发和选中变化。重复点击当前页，只增加用户触发次数。");
     nav->addPageNode("首页", home, NRegularIconType::Home16Regular);
     QString groupKey;
-    nav->addExpanderNode("工作区", groupKey, NRegularIconType::Folder16Regular);
+    auto* workspace = makePage("工作区首页", "工作区同时拥有首页和子页面。点击导航标题进入本页，点击右侧箭头展开或收起子项；键盘 Enter / Space 进入首页，左右方向键控制展开状态。紧凑模式菜单的第一项也可进入首页。");
+    nav->addExpanderNode("工作区", workspace, groupKey, NRegularIconType::Folder16Regular);
     auto* documents = makePage("文档页面", "可在下方修改此入口的标题、图标和状态。隐藏或禁用当前入口时，页面内容仍然保留。");
     auto* draft = new NLineEdit(documents);
     draft->setProperty("demoRole", "nodeMoveDraft");
@@ -98,7 +99,7 @@ void showNodeStateDemo(QWidget* parent) {
     };
     const QList<DemoNode> nodes{
         {home->property("NPageKey").toString(), "首页", "页面", NRegularIconType::Home16Regular, true},
-        {groupKey, "工作区", "分组", NRegularIconType::Folder16Regular, false},
+        {groupKey, "工作区", "分组首页", NRegularIconType::Folder16Regular, true},
         {documents->property("NPageKey").toString(), "文档", "页面", NRegularIconType::Document16Regular, true},
         {reports->property("NPageKey").toString(), "报表", "页面", NRegularIconType::Document16Regular, true},
         {settingsKey, "设置", "页脚页面", NRegularIconType::Settings16Regular, true},
@@ -546,7 +547,7 @@ NavigationViewPage::NavigationViewPage(QWidget* parent)
 
     auto* stateLayout = new QVBoxLayout;
     stateLayout->setSpacing(12);
-    auto* stateDescription = new NLabel("编辑节点状态、调整顺序与所属分组，观察移动、用户触发和选中变化事件。",
+    auto* stateDescription = new NLabel("工作区包含分类首页和子页面：点击标题进入首页，点击箭头展开子项。还可编辑节点状态、调整顺序与所属分组，并观察导航事件。",
                                         NLabelType::Body, this);
     stateDescription->setWordWrap(true);
     stateLayout->addWidget(stateDescription);

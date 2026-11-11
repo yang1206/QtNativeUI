@@ -66,7 +66,7 @@ void NNavigationBarPrivate::_invokeNode(const QString& key) {
 }
 
 void NNavigationBarPrivate::_syncSuggestion(NNavigationNode* node) {
-    if (node->getIsExpanderNode() || node->isDecorative()) return;
+    if ((node->getIsExpanderNode() && !node->hasPage()) || node->isDecorative()) return;
     const QString key = node->getNodeKey();
     const QString old = _suggestKeyMap.take(key);
     if (node->isEffectivelyVisible() && node->isEffectivelyEnabled() && !node->getNodeTitle().isEmpty()) {
@@ -129,6 +129,10 @@ void NNavigationBarPrivate::_updateCompactMenu() {
     std::function<void(QMenu*)> update = [&](QMenu* menu) {
         for (auto* action : menu->actions()) {
             auto* node = _findNode(action->data().toString());
+            if (action->property("navigationGroupSeparator").toBool()) {
+                action->setVisible(node && node->isEffectivelyVisible() && node->getIsHasChild());
+                continue;
+            }
             action->setVisible(node && node->isEffectivelyVisible());
             action->setEnabled(node && !node->isDecorative() && node->isEffectivelyEnabled());
             if (node) {
@@ -174,7 +178,7 @@ void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool log
     if (!index.isValid() || index.model() != _navigationModel) return;
     auto* node = static_cast<NNavigationNode*>(index.internalPointer());
     if (node->isDecorative()) return;
-    if (node->getIsExpanderNode()) {
+    if (node->getIsExpanderNode() && !node->hasPage()) {
         _expandOrCollpaseExpanderNode(node, !_navigationView->isExpanded(index));
         _resetNodeSelected();
         return;
@@ -194,7 +198,7 @@ void NNavigationBarPrivate::onTreeViewClicked(const QModelIndex& index, bool log
     _navigationModel->setSelectedNode(node);
     if (_currentDisplayMode == NNavigationType::Maximal) _expandSelectedNodeParent();
     _resetNodeSelected();
-    emit q->navigationNodeClicked(NNavigationType::PageNode, node->getNodeKey());
+    emit q->navigationNodeClicked(node->getNodeType(), node->getNodeKey());
 }
 
 void NNavigationBarPrivate::onFooterViewClicked(const QModelIndex& index, bool logRoute) {
@@ -261,7 +265,7 @@ void NNavigationBarPrivate::_expandSelectedNodeParent() {
 void NNavigationBarPrivate::_expandOrCollpaseExpanderNode(NNavigationNode* node, bool isExpand) {
     if (_currentDisplayMode == NNavigationType::Compact) {
         if (!isExpand) return;
-        if (!node->getIsHasPageChild())
+        if (!node->hasPage() && !node->getIsHasPageChild())
             return;
         _showCompactMenu(node);
     } else {
@@ -286,10 +290,11 @@ void NNavigationBarPrivate::_expandOrCollpaseExpanderNode(NNavigationNode* node,
 
 void NNavigationBarPrivate::_addStackedPage(QWidget* page, QString pageKey) {
     Q_Q(NNavigationBar);
+    NNavigationNode* node = _navigationModel->getNavigationNode(pageKey);
+    if (node) node->setHasPage(true);
     page->setProperty("NPageKey", pageKey);
     _router->registerPage(pageKey, page);
 
-    NNavigationNode* node = _navigationModel->getNavigationNode(pageKey);
     if (node) {
         NPageComponent* pageComponent = qobject_cast<NPageComponent*>(page);
         if (pageComponent) {
@@ -299,7 +304,7 @@ void NNavigationBarPrivate::_addStackedPage(QWidget* page, QString pageKey) {
         _syncSuggestion(node);
     }
     connect(page, &QObject::destroyed, this, [q, pageKey] { q->removeNavigationNode(pageKey); });
-    Q_EMIT q->navigationNodeAdded(NNavigationType::PageNode, pageKey, page);
+    Q_EMIT q->navigationNodeAdded(node ? node->getNodeType() : NNavigationType::PageNode, pageKey, page);
     if (_router->currentRouteKey().isEmpty()) _router->navigateTo(pageKey);
 }
 
@@ -330,7 +335,23 @@ void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
     _compactMenu = menu;
     menu->setProperty("navigationNodeKey", node->getNodeKey());
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    const auto appendItem = [this, q](NMenu* parent, NNavigationNode* item) {
+        const QIcon icon = item->getIcon() != NRegularIconType::None
+            ? nIcon->fromRegular(item->getIcon()) : nIcon->fromFilled(item->getFilledIcon());
+        auto* action = parent->addAction(icon, item->getNodeTitle());
+        const QString key = item->getNodeKey();
+        action->setData(key);
+        connect(action, &QAction::triggered, q, [this, key] { _invokeNode(key); });
+    };
     std::function<void(NMenu*, NNavigationNode*)> appendChildren = [&](NMenu* parent, NNavigationNode* group) {
+        if (group->hasPage()) {
+            appendItem(parent, group);
+            if (group->getIsHasChild()) {
+                auto* separator = parent->QMenu::addSeparator();
+                separator->setData(group->getNodeKey());
+                separator->setProperty("navigationGroupSeparator", true);
+            }
+        }
         for (auto* child : group->getChildrenNodes()) {
             if (child->getNodeType() == NNavigationType::SeparatorNode) {
                 parent->QMenu::addSeparator()->setData(child->getNodeKey());
@@ -346,12 +367,7 @@ void NNavigationBarPrivate::_showCompactMenu(NNavigationNode* node) {
                 parent->addMenu(submenu)->setData(child->getNodeKey());
                 appendChildren(submenu, child);
             } else {
-                QIcon icon = child->getIcon() != NRegularIconType::None
-                    ? nIcon->fromRegular(child->getIcon()) : nIcon->fromFilled(child->getFilledIcon());
-                auto* action = parent->addAction(icon, child->getNodeTitle());
-                const QString key = child->getNodeKey();
-                action->setData(key);
-                connect(action, &QAction::triggered, q, [this, key] { _invokeNode(key); });
+                appendItem(parent, child);
             }
         }
     };

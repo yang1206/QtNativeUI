@@ -24,6 +24,10 @@ class QTNATIVEUI_EXPORT NNavigationBar : public QWidget {
     QWidget* headerWidget() const;
 
     // 导航节点操作函数
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon);
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, NFilledIconType::Icon icon);
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon);
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, QString targetExpanderKey, NFilledIconType::Icon icon);
     NNavigationType::NodeOperateReturnType addSeparatorNode(QString& nodeKey, QString targetExpanderKey = QString());
     NNavigationType::NodeOperateReturnType addHeaderNode(QString title, QString& nodeKey, QString targetExpanderKey = QString());
     NNavigationType::NodeOperateReturnType

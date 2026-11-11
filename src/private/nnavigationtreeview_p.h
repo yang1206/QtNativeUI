@@ -25,6 +25,7 @@ class NNavigationTreeView : public QTreeView {
 
   signals:
     void navigationClicked(const QModelIndex& index);
+    void expansionRequested(const QModelIndex& index, bool expanded);
 
   protected:
     void paintEvent(QPaintEvent* event) override;
@@ -54,6 +55,7 @@ class NNavigationTreeView : public QTreeView {
     int _groupTop{0}, _groupHeight{0};
     qreal _visibleGroupHeight{0};
     QList<QMetaObject::Connection> _animationModelConnections;
+    bool _arrowClick{false};
 };
 
 #endif // NNavigationTreeView_H

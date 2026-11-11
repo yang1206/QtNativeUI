@@ -30,6 +30,10 @@ class QTNATIVEUI_EXPORT NNavigationView : public QWidget {
     bool isSearchVisible() const;
 
     // 导航节点操作
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, NRegularIconType::Icon icon);
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, NFilledIconType::Icon icon);
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, QString targetExpanderKey, NRegularIconType::Icon icon);
+    NNavigationType::NodeOperateReturnType addExpanderNode(QString title, QWidget* page, QString& key, QString targetExpanderKey, NFilledIconType::Icon icon);
     NNavigationType::NodeOperateReturnType addSeparatorNode(QString& nodeKey, QString targetExpanderKey = QString());
     NNavigationType::NodeOperateReturnType addHeaderNode(QString title, QString& nodeKey, QString targetExpanderKey = QString());
     NNavigationType::NodeOperateReturnType
