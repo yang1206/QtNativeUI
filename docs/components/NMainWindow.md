@@ -94,14 +94,14 @@ mainWindow->show();
 NMainWindow* mainWindow = new NMainWindow();
 
 // 获取主题切换按钮
-NWindowButton* themeBtn = mainWindow->systemButton(NMainWindow::Theme);
+auto* themeBtn = mainWindow->systemButton(NMainWindow::Theme);
 if (themeBtn) {
     // 自定义主题按钮的工具提示
     themeBtn->setToolTip("切换亮色/暗色主题");
 }
 
 // 获取置顶按钮
-NWindowButton* pinBtn = mainWindow->systemButton(NMainWindow::Pin);
+auto* pinBtn = mainWindow->systemButton(NMainWindow::Pin);
 if (pinBtn) {
     pinBtn->setToolTip("窗口置顶");
 }
@@ -110,6 +110,10 @@ mainWindow->show();
 ```
 
 ### 自定义标题栏控件
+
+`setTitleBarWidget()` 接管标题栏控件的所有权，并删除原标题栏。重复设置当前控件不会改变它；传入 `nullptr` 会创建默认的 `NWindowBar`。使用普通 `QWidget` 作为标题栏时，`windowBar()` 返回 `nullptr`。同一个标题栏不能同时安装到多个窗口。
+
+使用 `NWindowBar` 时，系统按钮、菜单以及通过 `addWidget()` / `insertWidget()` 添加的控件会自动注册命中区域。使用其他标题栏时，通过 `setSystemButton()` 绑定窗口操作，通过 `setHitTestVisible()` 标记其他交互控件。
 
 ```cpp
 NMainWindow* mainWindow = new NMainWindow();
@@ -132,6 +136,37 @@ mainWindow->setTitleBarWidget(customTitleBar);
 mainWindow->setHitTestVisible(customBtn, true);
 
 mainWindow->show();
+```
+
+### 替换系统按钮
+
+默认标题栏中的按钮可以替换为任意 `QAbstractButton`。新按钮应无父控件，或属于当前窗口。标题栏会接管新按钮、删除旧按钮，并自动绑定对应的窗口操作。按钮初始化时会同步窗口状态，不会因此触发 `toggled()` 等用户操作回调。
+
+```cpp
+auto* closeButton = new NPushButton("关闭");
+mainWindow->setSystemButton(NMainWindow::Close, closeButton);
+QAbstractButton* current = mainWindow->systemButton(NMainWindow::Close);
+
+// 移除按钮
+mainWindow->setSystemButton(NMainWindow::Pin, nullptr);
+
+// 恢复默认标题栏及其按钮
+mainWindow->setTitleBarWidget(nullptr);
+```
+
+对于普通 `QWidget` 标题栏，先将按钮加入标题栏布局，再调用 `setSystemButton()`。主窗口负责窗口操作和原生注册，按钮的布局、所有权和自定义图标由调用方管理。替换或移除角色时，不会删除该布局中的按钮，但旧按钮不再触发对应的窗口操作。一个按钮只能承担一个系统角色。
+
+```cpp
+auto* titleBar = new QWidget;
+auto* layout = new QHBoxLayout(titleBar);
+auto* maximizeButton = new NPushButton("最大化 / 还原");
+auto* closeButton = new NPushButton("关闭");
+layout->addStretch();
+layout->addWidget(maximizeButton);
+layout->addWidget(closeButton);
+mainWindow->setTitleBarWidget(titleBar);
+mainWindow->setSystemButton(NMainWindow::Maximize, maximizeButton);
+mainWindow->setSystemButton(NMainWindow::Close, closeButton);
 ```
 
 ## 信号处理
@@ -381,16 +416,15 @@ int main(int argc, char *argv[])
 | 方法 | 说明 | 返回值 |
 |------|------|--------|
 | `windowBar() const` | 获取窗口标题栏组件 | NWindowBar* |
-| `setWindowBar(NWindowBar* bar)` | 设置自定义标题栏组件 | void |
-| `setTitleBarWidget(QWidget* widget)` | 设置自定义标题栏控件 | void |
+| `setTitleBarWidget(QWidget* widget)` | 设置并接管标题栏，传入 nullptr 恢复默认标题栏 | void |
 | `titleBarWidget() const` | 获取当前标题栏控件 | QWidget* |
 
 ### 系统按钮
 
 | 方法 | 说明 | 返回值 |
 |------|------|--------|
-| `systemButton(SystemButtonType type) const` | 获取指定类型的系统按钮 | NWindowButton* |
-| `setSystemButton(SystemButtonType type, QAbstractButton* button)` | 设置自定义系统按钮 | void |
+| `systemButton(SystemButtonType type) const` | 获取当前实际绑定的系统按钮 | QAbstractButton* |
+| `setSystemButton(SystemButtonType type, QAbstractButton* button)` | 替换或注册系统按钮，传入 nullptr 移除 | void |
 
 ### 菜单栏
 
@@ -413,7 +447,6 @@ int main(int argc, char *argv[])
 | 方法 | 说明 | 返回值 |
 |------|------|--------|
 | `setNativeSystemButtonsVisible(bool visible)` | 设置原生系统按钮可见性 | void |
-| `nativeSystemButtonsVisible() const` | 获取原生系统按钮可见性 | bool |
 | `setSystemButtonAreaCallback(const std::function<QRect(const QSize&)>& callback)` | 设置系统按钮区域回调 | void |
 
 ### 高级功能

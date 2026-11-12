@@ -77,6 +77,9 @@ void NWindowButton::paintEvent(QPaintEvent* event) {
     constexpr int iconSize = 16;
     QIcon         icon;
     switch (d->buttonType) {
+        case WindowIcon:
+            icon = this->icon();
+            break;
         case Minimize:
             icon = nIcon->fromRegular(NRegularIconType::Subtract20Regular, iconSize, iconColor);
             break;

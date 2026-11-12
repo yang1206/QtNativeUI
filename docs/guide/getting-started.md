@@ -213,10 +213,10 @@ window.setMenuBar(menuBar);
 NMainWindow window;
 
 // 获取主题切换按钮
-NWindowButton* themeBtn = window.systemButton(NMainWindow::Theme);
+auto* themeBtn = window.systemButton(NMainWindow::Theme);
 if (themeBtn) {
     // 自定义按钮行为
-    connect(themeBtn, &NWindowButton::clicked, []() {
+    connect(themeBtn, &QAbstractButton::clicked, []() {
         qDebug() << "主题按钮被点击";
     });
 }

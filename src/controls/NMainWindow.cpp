@@ -14,8 +14,7 @@ NMainWindow::NMainWindow(QWidget* parent) : QMainWindow(parent), d_ptr(new NMain
 
     Q_D(NMainWindow);
     d->setupFrameless();
-    setupDefaultWindowBar();
-    connectWindowBarSignals();
+    setTitleBarWidget(nullptr);
 }
 
 NMainWindow::~NMainWindow() { delete d_ptr; }
@@ -29,59 +28,6 @@ void NMainWindow::paintEvent(QPaintEvent* event) {
     }
 
     QMainWindow::paintEvent(event);
-}
-
-void NMainWindow::setupDefaultWindowBar() {
-    Q_D(NMainWindow);
-
-    d->windowBar = new NWindowBar(this);
-    d->windowBar->setHostWidget(this);
-    d->frameless->setTitleBar(d->windowBar);
-    d->registerSystemButtons(d->windowBar);
-    setMenuWidget(d->windowBar);
-}
-
-void NMainWindow::connectWindowBarSignals() {
-    Q_D(NMainWindow);
-
-    if (!d->windowBar)
-        return;
-
-    connect(d->windowBar, &NWindowBar::minimizeRequested, this, &QWidget::showMinimized);
-
-    connect(d->windowBar, &NWindowBar::pinRequested, this, [this](bool pinned) {
-        setWindowFlag(Qt::WindowStaysOnTopHint, pinned);
-        show();
-        emit pinButtonToggled(pinned);
-    });
-
-    connect(d->windowBar, &NWindowBar::themeRequested, this, [this]() {
-        const bool isDark = nTheme->isDarkMode();
-        bool willBeDark;
-        if (!isDark) {
-            nTheme->setThemeMode(NThemeType::ThemeMode::Dark);
-            willBeDark = true;
-        } else {
-            nTheme->setThemeMode(NThemeType::ThemeMode::Light);
-            willBeDark = false;
-        }
-        emit themeToggled(willBeDark);
-    });
-
-    connect(d->windowBar, &NWindowBar::maximizeRequested, this, [this]() {
-        bool willMaximize = !isMaximized();
-        if (willMaximize) {
-            showMaximized();
-        } else {
-            showNormal();
-        }
-        emit maximizeButtonToggled(willMaximize);
-    });
-
-    connect(d->windowBar, &NWindowBar::closeRequested, this, [this]() {
-        close();
-        emit windowClosed();
-    });
 }
 
 void NMainWindow::setWindowEffect(WindowEffectType type) {
@@ -157,97 +103,36 @@ QVariant NMainWindow::windowAttribute(const QString& key) const {
 
 NWindowBar* NMainWindow::windowBar() const {
     Q_D(const NMainWindow);
-    return d->windowBar;
-}
-
-void NMainWindow::setWindowBar(NWindowBar* bar) {
-    Q_D(NMainWindow);
-
-    if (d->windowBar) {
-        disconnect(d->windowBar, nullptr, this, nullptr);
-        d->windowBar->deleteLater();
-    }
-
-    d->windowBar = bar;
-
-    if (bar) {
-        bar->setHostWidget(this);
-        d->frameless->setTitleBar(bar);
-        d->registerSystemButtons(bar);
-        setMenuWidget(bar);
-        connectWindowBarSignals();
-    }
+    return qobject_cast<NWindowBar*>(d->titleBar.data());
 }
 
 void NMainWindow::setSystemButton(SystemButtonType type, QAbstractButton* button) {
     Q_D(NMainWindow);
-
-    if (type == Pin || type == Theme) {
-        d->frameless->setHitTestVisible(button, true);
-        return;
-    }
-
-    NFramelessHelper::SystemButtonType helperType;
-    switch (type) {
-        case WindowIcon:
-            helperType = NFramelessHelper::WindowIcon;
-            break;
-        case Minimize:
-            helperType = NFramelessHelper::Minimize;
-            break;
-        case Maximize:
-            helperType = NFramelessHelper::Maximize;
-            break;
-        case Close:
-            helperType = NFramelessHelper::Close;
-            break;
-        default:
-            return;
-    }
-
-    d->frameless->setSystemButton(helperType, button);
+    d->setSystemButton(type, button);
 }
 
-NWindowButton* NMainWindow::systemButton(SystemButtonType type) const {
+QAbstractButton* NMainWindow::systemButton(SystemButtonType type) const {
     Q_D(const NMainWindow);
-    if (!d->windowBar)
-        return nullptr;
-
-    NWindowButton::SystemButtonType buttonType;
-    switch (type) {
-        case Theme:
-            buttonType = NWindowButton::Theme;
-            break;
-        case Pin:
-            buttonType = NWindowButton::Pin;
-            break;
-        case Minimize:
-            buttonType = NWindowButton::Minimize;
-            break;
-        case Maximize:
-            buttonType = NWindowButton::Maximize;
-            break;
-        case Close:
-            buttonType = NWindowButton::Close;
-            break;
-        default:
-            return nullptr;
-    }
-    return d->windowBar->systemButton(buttonType);
+    const int index = static_cast<int>(type);
+    return d->titleBar && index >= 0 && index < int(d->systemButtons.size())
+               ? d->systemButtons[index].data() : nullptr;
 }
 
 void NMainWindow::setHitTestVisible(QWidget* widget, bool visible) {
     Q_D(NMainWindow);
-    d->frameless->setHitTestVisible(widget, visible);
+    if (widget && (!visible || (d->titleBar && d->titleBar->isAncestorOf(widget))))
+        d->frameless->setHitTestVisible(widget, visible);
 }
 
 void NMainWindow::setTitleBarWidget(QWidget* widget) {
     Q_D(NMainWindow);
-    d->frameless->setTitleBar(widget);
-    setMenuWidget(widget);
+    d->setTitleBar(widget);
 }
 
-QWidget* NMainWindow::titleBarWidget() const { return menuWidget(); }
+QWidget* NMainWindow::titleBarWidget() const {
+    Q_D(const NMainWindow);
+    return d->titleBar;
+}
 
 QWK::WidgetWindowAgent* NMainWindow::windowAgent() const {
     Q_D(const NMainWindow);
@@ -255,22 +140,11 @@ QWK::WidgetWindowAgent* NMainWindow::windowAgent() const {
 }
 
 void NMainWindow::setMenuBar(QMenuBar* menuBar) {
-    Q_D(NMainWindow);
-
-    if (auto oldMenuBar = this->menuBar()) {
-        setHitTestVisible(oldMenuBar, false);
-    }
-
-    if (d->windowBar) {
-        d->windowBar->setMenuBar(menuBar);
-    }
-
-    if (menuBar) {
-        setHitTestVisible(menuBar, true);
-    }
+    if (auto* bar = windowBar())
+        bar->setMenuBar(menuBar);
 }
 
 QMenuBar* NMainWindow::menuBar() const {
-    Q_D(const NMainWindow);
-    return d->windowBar ? d->windowBar->menuBar() : nullptr;
+    auto* bar = windowBar();
+    return bar ? bar->menuBar() : nullptr;
 }

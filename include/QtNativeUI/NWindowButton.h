@@ -39,7 +39,8 @@ public:
         Close,       ///< Close button - closes the window
         Pin,         ///< Pin button - toggles window stay-on-top state
         Theme,       ///< Theme button - toggles between light/dark themes
-        Custom       ///< Custom button - user-defined functionality
+        Custom,      ///< Custom button - user-defined functionality
+        WindowIcon   ///< Application icon and native system menu target
     };
     Q_ENUM(SystemButtonType)
 

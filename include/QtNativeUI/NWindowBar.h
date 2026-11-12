@@ -144,10 +144,13 @@ class QTNATIVEUI_EXPORT NWindowBar : public QFrame {
      *
      * @param type Button type
      * @return Button component pointer, returns nullptr if button doesn't exist
-     * @see setSystemButtonVisible(), NWindowButton
-     * @note Not supported on macOS (uses native system buttons)
+     * @see setSystemButton(), NWindowButton
+     * @note Native macOS traffic-light buttons are not represented by this API
      */
-    NWindowButton* systemButton(NWindowButton::SystemButtonType type) const;
+    QAbstractButton* systemButton(NWindowButton::SystemButtonType type) const;
+
+    /** Replaces an owned button. nullptr removes it. Buttons cannot be shared between title bars. */
+    void setSystemButton(NWindowButton::SystemButtonType type, QAbstractButton* button);
 
     /**
      * @brief Set menu bar
@@ -192,6 +195,8 @@ class QTNATIVEUI_EXPORT NWindowBar : public QFrame {
     void insertWidget(int index, QWidget* widget, int stretch = 0);
 
   Q_SIGNALS:
+    void systemButtonChanged(NWindowButton::SystemButtonType type, QAbstractButton* button);
+    void menuBarChanged(QMenuBar* menuBar);
     /**
      * @brief 最小化按钮点击信号
      *
@@ -235,6 +240,9 @@ class QTNATIVEUI_EXPORT NWindowBar : public QFrame {
     bool eventFilter(QObject* obj, QEvent* event) override;
 
   private:
+    friend class NMainWindowPrivate;
+    QList<QWidget*> interactiveWidgets() const;
+    Q_SIGNAL void interactiveWidgetAdded(QWidget* widget);
     void setupUI();
     void updateButtonStates();
 

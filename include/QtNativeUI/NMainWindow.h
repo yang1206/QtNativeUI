@@ -221,25 +221,10 @@ class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
      * automatically creates a default NWindowBar that includes window icon, title, 
      * theme button, pin button, and standard minimize/maximize/close buttons.
      * 
-     * @return Current title bar component pointer, never nullptr
-     * @see setWindowBar(), NWindowBar
+     * @return Current NWindowBar, or nullptr when using another title bar widget
+     * @see setTitleBarWidget(), NWindowBar
      */
     NWindowBar* windowBar() const;
-
-    /**
-     * @brief Set custom window title bar component
-     * 
-     * Replaces the default title bar component. The new title bar will automatically 
-     * integrate with QWindowKit, providing correct window dragging, system buttons, 
-     * and hit testing functionality.
-     * 
-     * @param bar New title bar component, if nullptr the current title bar is removed
-     * @note The old title bar component will be automatically deleted
-     * @note On macOS, native system buttons (traffic lights) remain visible by default.
-     *       To hide them, call setNativeSystemButtonsVisible(false) in showEvent.
-     * @see windowBar(), setNativeSystemButtonsVisible()
-     */
-    void setWindowBar(NWindowBar* bar);
 
     /**
      * @brief Set custom system button implementation
@@ -248,31 +233,36 @@ class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
      * This allows complete customization of button appearance and behavior while 
      * maintaining integration with QWindowKit to ensure correct window operation functionality.
      * 
-     * For WindowIcon, Minimize, Maximize, Close types, buttons are registered with 
+     * For WindowIcon, Minimize, Maximize, Close types, buttons are registered with
      * QWindowKit as system buttons, gaining native window operation behavior 
      * (such as Windows 11 Snap Layout support).
      * 
      * For Theme, Pin types, buttons are set as clickable areas but don't interfere 
      * with window dragging.
      * 
-     * @param type System button type to replace
-     * @param button Custom button component, if nullptr the custom button is removed
-     * @see SystemButtonType, setSystemButtonVisible()
+     * With NWindowBar, replaces the owned button in its layout and deletes the old
+     * button. With another title bar, the caller adds the button to that title
+     * bar's layout; this method registers and connects it without taking ownership.
+     * Minimize, Maximize, Close, Pin and Theme receive their window operations.
+     *
+     * @param type System button role
+     * @param button Replacement button, or nullptr to remove the role
+     * @note Buttons cannot be shared between windows or assigned multiple roles.
+     * @see SystemButtonType, systemButton()
      */
     void setSystemButton(SystemButtonType type, QAbstractButton* button);
 
     /**
      * @brief Get system button component of specified type
      * 
-     * Returns the button component of the specified type in the title bar, which can 
-     * be used for further customization of button properties and behavior. This is a 
-     * convenience method that internally forwards to windowBar()->systemButton().
+     * Returns the actual button currently registered for the role, including
+     * caller-supplied buttons in a custom title bar.
      * 
      * @param type Button type
      * @return Button component pointer, returns nullptr if button doesn't exist
-     * @see setSystemButtonVisible(), NWindowButton
+     * @see setSystemButton(), NWindowButton
      */
-    NWindowButton* systemButton(SystemButtonType type) const;
+    QAbstractButton* systemButton(SystemButtonType type) const;
     /**
      * @brief Set widget hit test visibility
      * 
@@ -296,8 +286,15 @@ class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
      * QWindowKit as the title bar area and set as the window's menu widget to properly 
      * integrate with QMainWindow's layout.
      * 
-     * @param widget Title bar widget
-     * @see titleBarWidget(), setMenuWidget()
+     * The window takes ownership of the widget and deletes the previous title bar.
+     * Passing the current widget is a no-op. Passing nullptr creates a default
+     * NWindowBar. Hide titleBarWidget() to hide the title bar.
+     * An NWindowBar's buttons, menu and added widgets are registered automatically.
+     * Other title bars use setSystemButton() and setHitTestVisible().
+     *
+     * @param widget Title bar widget, or nullptr to restore the default
+     * @note A title bar already installed in another window cannot be shared.
+     * @see titleBarWidget(), windowBar()
      */
     void setTitleBarWidget(QWidget* widget);
 
@@ -399,8 +396,7 @@ class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
     void paintEvent(QPaintEvent* event) override;
 
   private:
-    void setupDefaultWindowBar();
-    void connectWindowBarSignals();
+    using QMainWindow::setMenuWidget;
 
     NMainWindowPrivate* d_ptr;
     Q_DECLARE_PRIVATE(NMainWindow)

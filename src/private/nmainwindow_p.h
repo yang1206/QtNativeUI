@@ -2,6 +2,8 @@
 #define QTNATIVEUI_NMAINWINDOW_P_H
 
 #include "QtNativeUI/NMainWindow.h"
+#include <QPointer>
+#include <array>
 
 class NFramelessHelper;
 class NWindowBar;
@@ -14,11 +16,20 @@ public:
     ~NMainWindowPrivate();
 
     void setupFrameless();
-    void registerSystemButtons(NWindowBar* bar);
+    void setTitleBar(QWidget* widget);
+    void setSystemButton(NMainWindow::SystemButtonType type, QAbstractButton* button);
+    void bindSystemButton(NMainWindow::SystemButtonType type, QAbstractButton* button, bool connectClick);
+    void triggerSystemButton(NMainWindow::SystemButtonType type, bool checked = false);
+    void syncMenuBar(QMenuBar* menu);
+    void disconnectTitleBar();
 
     NMainWindow*      q_ptr         = nullptr;
     NFramelessHelper* frameless     = nullptr;
-    NWindowBar*       windowBar     = nullptr;
+    QPointer<QWidget> titleBar;
+    QPointer<QMenuBar> menuBar;
+    std::array<QPointer<QAbstractButton>, 6> systemButtons;
+    std::array<QMetaObject::Connection, 6> buttonConnections;
+    QList<QMetaObject::Connection> titleBarConnections;
 };
 
 #endif // QTNATIVEUI_NMAINWINDOW_P_H

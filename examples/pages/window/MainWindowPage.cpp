@@ -225,8 +225,38 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         window->show();
     });
 
+    auto* replaceButtons = new NPushButton("替换系统按钮");
+    replaceButtons->setFixedSize(140, 40);
+    connect(replaceButtons, &NPushButton::clicked, this, [] {
+        auto* window = new NMainWindow;
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->setWindowTitle("替换系统按钮");
+        window->resize(800, 500);
+
+        auto* maximize = new NPushButton("最大化 / 还原");
+        auto* close = new NPushButton("关闭");
+        maximize->setFixedWidth(120);
+        close->setFixedWidth(64);
+        window->setSystemButton(NMainWindow::Maximize, maximize);
+        window->setSystemButton(NMainWindow::Close, close);
+
+        auto* central = new QWidget(window);
+        auto* layout = new QVBoxLayout(central);
+        layout->setContentsMargins(20, 20, 20, 20);
+        auto* label = new QLabel("标题栏中的最大化和关闭按钮已替换为 NPushButton。", central);
+        label->setWordWrap(true);
+        layout->addWidget(label);
+        auto* reset = new NPushButton("恢复默认标题栏", central);
+        connect(reset, &NPushButton::clicked, window, [window] { window->setTitleBarWidget(nullptr); });
+        layout->addWidget(reset);
+        layout->addStretch();
+        window->setCentralWidget(central);
+        window->show();
+    });
+
     buttonLayout->addWidget(themeButton);
     buttonLayout->addWidget(pinButton);
+    buttonLayout->addWidget(replaceButtons);
     buttonLayout->addStretch();
 
     addSection("系统按钮", buttonLayout);
@@ -267,15 +297,17 @@ MainWindowPage::MainWindowPage(QWidget* parent)
 
         NPushButton* closeBtn = new NPushButton("×", titleBar);
         closeBtn->setFixedSize(30, 30);
-        connect(closeBtn, &QPushButton::clicked, window, &QWidget::close);
+        NPushButton* maximizeBtn = new NPushButton("最大化 / 还原", titleBar);
 
         titleBarLayout->addWidget(titleLabel);
         titleBarLayout->addStretch();
+        titleBarLayout->addWidget(maximizeBtn);
         titleBarLayout->addWidget(closeBtn);
 
         titleBar->setFixedHeight(40);
         window->setTitleBarWidget(titleBar);
-        window->setHitTestVisible(closeBtn, true);
+        window->setSystemButton(NMainWindow::Maximize, maximizeBtn);
+        window->setSystemButton(NMainWindow::Close, closeBtn);
 
         QWidget*     central = new QWidget(window);
         QVBoxLayout* layout  = new QVBoxLayout(central);

@@ -4,6 +4,8 @@
 #include "QtNativeUI/NWindowBar.h"
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPointer>
+#include <array>
 
 class NWindowButton;
 
@@ -15,22 +17,17 @@ public:
     ~NWindowBarPrivate();
 
     NWindowBar* q_ptr = nullptr;
-    QWidget* hostWidget = nullptr;
+    QPointer<QWidget> hostWidget;
 
     QHBoxLayout* mainLayout = nullptr;
     QHBoxLayout* leftLayout = nullptr;
     QHBoxLayout* centerLayout = nullptr;
     QHBoxLayout* rightLayout = nullptr;
 
-    QLabel* iconLabel = nullptr;
     QLabel* titleLabel = nullptr;
-    QMenuBar* menuBar = nullptr;
-
-    NWindowButton* minButton = nullptr;
-    NWindowButton* maxButton = nullptr;
-    NWindowButton* closeButton = nullptr;
-    NWindowButton* pinButton = nullptr;
-    NWindowButton* themeButton = nullptr;
+    QPointer<QMenuBar> menuBar;
+    std::array<QPointer<QAbstractButton>, 7> buttons;
+    std::array<QMetaObject::Connection, 7> buttonConnections;
 
     bool titleVisible = true;
     bool iconVisible = true;

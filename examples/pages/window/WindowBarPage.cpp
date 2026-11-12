@@ -41,7 +41,7 @@ WindowBarPage::WindowBarPage(QWidget* parent)
         "2. 设置自定义标题栏：\n"
         "   NWindowBar* customBar = new NWindowBar(mainWindow);\n"
         "   customBar->setTitle(\"自定义标题栏\");\n"
-        "   mainWindow->setWindowBar(customBar);\n\n"
+        "   mainWindow->setTitleBarWidget(customBar);\n\n"
         "3. 添加菜单栏：\n"
         "   QMenuBar* menuBar = new QMenuBar();\n"
         "   mainWindow->setMenuBar(menuBar);\n\n"

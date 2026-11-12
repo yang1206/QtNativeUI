@@ -1,5 +1,6 @@
 #include "QtNativeUI/NWindowBar.h"
 #include <QEvent>
+#include <QSignalBlocker>
 #include "../private/nwindowbar_p.h"
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NWindowButton.h"
@@ -12,7 +13,13 @@ NWindowBar::NWindowBar(QWidget* parent) : QFrame(parent), d_ptr(new NWindowBarPr
     setupUI();
 }
 
-NWindowBar::~NWindowBar() = default;
+NWindowBar::~NWindowBar() {
+    Q_D(NWindowBar);
+    if (d->hostWidget)
+        d->hostWidget->removeEventFilter(this);
+    for (const auto& connection : d->buttonConnections)
+        disconnect(connection);
+}
 
 void NWindowBar::setupUI() {
     Q_D(NWindowBar);
@@ -36,11 +43,15 @@ void NWindowBar::setupUI() {
     d->rightLayout->setContentsMargins(0, 0, 0, 0);
     d->rightLayout->setSpacing(0);
 
+    // Setters may show widgets, so their layouts must already belong to this bar.
+    d->mainLayout->addLayout(d->leftLayout, 0);
+    d->mainLayout->addLayout(d->centerLayout, 1);
+    d->mainLayout->addLayout(d->rightLayout, 0);
+
 #ifndef Q_OS_MAC
-    d->iconLabel = new QLabel(this);
-    d->iconLabel->setFixedSize(16, 16);
-    d->iconLabel->setScaledContents(true);
-    d->leftLayout->addWidget(d->iconLabel);
+    auto* iconButton = new NWindowButton(NWindowButton::WindowIcon);
+    iconButton->setFixedSize(16, 32);
+    setSystemButton(NWindowButton::WindowIcon, iconButton);
 #endif
 
     d->titleLabel = new QLabel(this);
@@ -58,30 +69,12 @@ void NWindowBar::setupUI() {
 #endif
 
 #ifndef Q_OS_MAC
-    d->pinButton = new NWindowButton(NWindowButton::Pin, this);
-    d->pinButton->setCheckable(true);
-    d->themeButton = new NWindowButton(NWindowButton::Theme, this);
-    d->themeButton->setCheckable(true);
-    d->minButton   = new NWindowButton(NWindowButton::Minimize, this);
-    d->maxButton   = new NWindowButton(NWindowButton::Maximize, this);
-    d->closeButton = new NWindowButton(NWindowButton::Close, this);
-
-    d->rightLayout->addWidget(d->themeButton);
-    d->rightLayout->addWidget(d->pinButton);
-    d->rightLayout->addWidget(d->minButton);
-    d->rightLayout->addWidget(d->maxButton);
-    d->rightLayout->addWidget(d->closeButton);
-
-    connect(d->pinButton, &NWindowButton::clicked, this, [this](bool checked) { emit pinRequested(checked); });
-    connect(d->themeButton, &NWindowButton::clicked, this, &NWindowBar::themeRequested);
-    connect(d->minButton, &NWindowButton::clicked, this, &NWindowBar::minimizeRequested);
-    connect(d->maxButton, &NWindowButton::clicked, this, &NWindowBar::maximizeRequested);
-    connect(d->closeButton, &NWindowButton::clicked, this, &NWindowBar::closeRequested);
+    for (const auto type : {NWindowButton::Theme, NWindowButton::Pin, NWindowButton::Minimize,
+                            NWindowButton::Maximize, NWindowButton::Close}) {
+        setSystemButton(type, new NWindowButton(type));
+    }
 #endif
 
-    d->mainLayout->addLayout(d->leftLayout, 0);
-    d->mainLayout->addLayout(d->centerLayout, 1);
-    d->mainLayout->addLayout(d->rightLayout, 0);
 }
 
 QWidget* NWindowBar::hostWidget() const {
@@ -91,6 +84,9 @@ QWidget* NWindowBar::hostWidget() const {
 
 void NWindowBar::setHostWidget(QWidget* widget) {
     Q_D(NWindowBar);
+
+    if (d->hostWidget == widget)
+        return;
 
     if (d->hostWidget) {
         d->hostWidget->removeEventFilter(this);
@@ -102,6 +98,7 @@ void NWindowBar::setHostWidget(QWidget* widget) {
         widget->installEventFilter(this);
         setTitle(widget->windowTitle());
         setIcon(widget->windowIcon());
+        updateButtonStates();
     }
 }
 
@@ -116,21 +113,13 @@ void NWindowBar::setTitle(const QString& title) {
 }
 
 QIcon NWindowBar::icon() const {
-    Q_D(const NWindowBar);
-    if (!d->iconLabel)
-        return QIcon();
-    return d->iconLabel->pixmap().isNull() ? QIcon() : QIcon(d->iconLabel->pixmap());
+    auto* button = systemButton(NWindowButton::WindowIcon);
+    return button ? button->icon() : QIcon();
 }
 
 void NWindowBar::setIcon(const QIcon& icon) {
-    Q_D(NWindowBar);
-    if (!d->iconLabel)
-        return;
-    if (icon.isNull()) {
-        d->iconLabel->clear();
-    } else {
-        d->iconLabel->setPixmap(icon.pixmap(16, 16));
-    }
+    if (auto* button = systemButton(NWindowButton::WindowIcon))
+        button->setIcon(icon);
 }
 
 bool NWindowBar::titleVisible() const {
@@ -146,47 +135,111 @@ void NWindowBar::setTitleVisible(bool visible) {
 
 bool NWindowBar::iconVisible() const {
     Q_D(const NWindowBar);
-    return d->iconLabel ? d->iconLabel->isVisible() : false;
+    return systemButton(NWindowButton::WindowIcon) && d->iconVisible;
 }
 
 void NWindowBar::setIconVisible(bool visible) {
     Q_D(NWindowBar);
-    if (d->iconLabel) {
-        d->iconLabel->setVisible(visible);
-    }
+    d->iconVisible = visible;
+    if (auto* button = systemButton(NWindowButton::WindowIcon))
+        button->setVisible(visible);
 }
 
-NWindowButton* NWindowBar::systemButton(NWindowButton::SystemButtonType type) const {
+QAbstractButton* NWindowBar::systemButton(NWindowButton::SystemButtonType type) const {
     Q_D(const NWindowBar);
-    switch (type) {
-        case NWindowButton::Minimize:
-            return d->minButton;
-        case NWindowButton::Maximize:
-            return d->maxButton;
-        case NWindowButton::Close:
-            return d->closeButton;
-        case NWindowButton::Pin:
-            return d->pinButton;
-        case NWindowButton::Theme:
-            return d->themeButton;
-        default:
-            return nullptr;
+    const int index = static_cast<int>(type);
+    return index >= 0 && index < int(d->buttons.size()) && type != NWindowButton::Custom
+               ? d->buttons[index].data() : nullptr;
+}
+
+void NWindowBar::setSystemButton(NWindowButton::SystemButtonType type, QAbstractButton* button) {
+    Q_D(NWindowBar);
+    const int index = static_cast<int>(type);
+    if (index < 0 || index >= int(d->buttons.size()) || type == NWindowButton::Custom)
+        return;
+    auto* previous = d->buttons[index].data();
+    if (previous == button)
+        return;
+    if (button) {
+        if (button->parentWidget() && button->window() != window())
+            return;
+        if (auto* owner = qobject_cast<NWindowBar*>(button->parentWidget())) {
+            if (owner != this) {
+                for (int i = 0; i < int(d->buttons.size()); ++i) {
+                    if (owner->systemButton(static_cast<NWindowButton::SystemButtonType>(i)) == button)
+                        return;
+                }
+            }
+        }
+        for (const auto& assigned : d->buttons) {
+            if (assigned == button)
+                return;
+        }
     }
+
+    disconnect(d->buttonConnections[index]);
+    d->buttons[index] = button;
+    auto* layout = type == NWindowButton::WindowIcon ? d->leftLayout : d->rightLayout;
+    if (previous) {
+        layout->removeWidget(previous);
+        previous->hide();
+        previous->deleteLater();
+    }
+    if (button) {
+        int position = 0;
+        if (type != NWindowButton::WindowIcon) {
+            for (const auto ordered : {NWindowButton::Theme, NWindowButton::Pin, NWindowButton::Minimize,
+                                      NWindowButton::Maximize, NWindowButton::Close}) {
+                if (ordered == type)
+                    break;
+                if (d->buttons[ordered])
+                    ++position;
+            }
+        }
+        layout->insertWidget(position, button);
+        if (type == NWindowButton::Pin)
+            button->setCheckable(true);
+        if (type == NWindowButton::WindowIcon) {
+            if (d->hostWidget)
+                button->setIcon(d->hostWidget->windowIcon());
+            button->setVisible(d->iconVisible);
+        } else {
+            button->show();
+        }
+        d->buttonConnections[index] = connect(button, &QAbstractButton::clicked, this, [this, type](bool checked) {
+            switch (type) {
+                case NWindowButton::Minimize: emit minimizeRequested(); break;
+                case NWindowButton::Maximize: emit maximizeRequested(); break;
+                case NWindowButton::Close: emit closeRequested(); break;
+                case NWindowButton::Pin: emit pinRequested(checked); break;
+                case NWindowButton::Theme: emit themeRequested(); break;
+                default: break;
+            }
+        });
+        updateButtonStates();
+    }
+    emit systemButtonChanged(type, button);
 }
 
 void NWindowBar::setMenuBar(QMenuBar* menuBar) {
     Q_D(NWindowBar);
 
+    if (d->menuBar == menuBar)
+        return;
+
     if (d->menuBar) {
         d->leftLayout->removeWidget(d->menuBar);
+        d->menuBar->hide();
         d->menuBar->deleteLater();
     }
 
     d->menuBar = menuBar;
 
     if (menuBar) {
-        d->leftLayout->insertWidget(2, menuBar);
+        d->leftLayout->insertWidget(d->leftLayout->count() - 1, menuBar);
+        menuBar->show();
     }
+    emit menuBarChanged(menuBar);
 }
 
 QMenuBar* NWindowBar::menuBar() const {
@@ -196,12 +249,30 @@ QMenuBar* NWindowBar::menuBar() const {
 
 void NWindowBar::addWidget(QWidget* widget, int stretch) {
     Q_D(NWindowBar);
+    if (!widget)
+        return;
     d->centerLayout->addWidget(widget, stretch);
+    emit interactiveWidgetAdded(widget);
 }
 
 void NWindowBar::insertWidget(int index, QWidget* widget, int stretch) {
     Q_D(NWindowBar);
+    if (!widget)
+        return;
     d->centerLayout->insertWidget(index, widget, stretch);
+    emit interactiveWidgetAdded(widget);
+}
+
+QList<QWidget*> NWindowBar::interactiveWidgets() const {
+    Q_D(const NWindowBar);
+    QList<QWidget*> widgets;
+    if (d->menuBar)
+        widgets.append(d->menuBar);
+    for (int i = 0; i < d->centerLayout->count(); ++i) {
+        if (auto* widget = d->centerLayout->itemAt(i)->widget())
+            widgets.append(widget);
+    }
+    return widgets;
 }
 
 bool NWindowBar::eventFilter(QObject* obj, QEvent* event) {
@@ -229,8 +300,18 @@ bool NWindowBar::eventFilter(QObject* obj, QEvent* event) {
 void NWindowBar::updateButtonStates() {
     Q_D(NWindowBar);
 
-    if (d->hostWidget && d->maxButton) {
-        bool maximized = d->hostWidget->isMaximized();
-        d->maxButton->setMaximized(maximized);
+    if (!d->hostWidget)
+        return;
+    if (auto* button = systemButton(NWindowButton::Maximize)) {
+        const QSignalBlocker blocker(button);
+        const bool maximized = d->hostWidget->isMaximized();
+        if (auto* windowButton = qobject_cast<NWindowButton*>(button))
+            windowButton->setMaximized(maximized);
+        if (button->isCheckable())
+            button->setChecked(maximized);
+    }
+    if (auto* button = systemButton(NWindowButton::Pin)) {
+        const QSignalBlocker blocker(button);
+        button->setChecked(d->hostWidget->windowFlags().testFlag(Qt::WindowStaysOnTopHint));
     }
 }
