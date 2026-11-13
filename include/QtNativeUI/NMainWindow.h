@@ -20,6 +20,8 @@ class NMainWindowPrivate;
 class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
     Q_OBJECT
     Q_PROPERTY(WindowEffectType windowEffect READ windowEffect WRITE setWindowEffect NOTIFY windowEffectChanged)
+    Q_PROPERTY(Qt::WindowStates windowState READ windowState WRITE setWindowState NOTIFY windowStateChanged)
+    Q_PROPERTY(bool alwaysOnTop READ isAlwaysOnTop WRITE setAlwaysOnTop NOTIFY alwaysOnTopChanged)
 
   public:
     /**
@@ -60,41 +62,28 @@ class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
     explicit NMainWindow(QWidget* parent = nullptr);
     ~NMainWindow() override;
 
+    /** Sets the stay-on-top flag while preserving visibility and window state. */
+    void setAlwaysOnTop(bool enabled);
+    bool isAlwaysOnTop() const;
+
     /**
      * @brief Set window backdrop effect type
      * 
-     * Sets the window backdrop effect through the QWindowKit library. Different platforms 
-     * have varying implementations and support:
-     * 
-     * **Windows Platform:**
-     * - None: Standard window background, no effects
-     * - Blur: DWM blur effect, calls DwmEnableBlurBehindWindow API
-     * - Acrylic: Windows 10+ acrylic material, calls SetWindowCompositionAttribute API
-     * - Mica: Windows 11+ mica material, calls DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW)
-     * - MicaAlt: Windows 11+ mica alternative material, calls DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TABBEDWINDOW)
-     * 
-     * **macOS Platform:**
-     * - None: Standard window background
-     * - Blur: NSVisualEffectView blur effect, supports automatic light/dark mode switching
-     * - GlassRegular: macOS 26+ Liquid Glass regular effect
-     * - GlassClear: macOS 26+ Liquid Glass clear effect
-     * - Acrylic/Mica/MicaAlt: Not supported, fall back to None
-     * 
-     * On macOS versions below 26, GlassRegular and GlassClear automatically fall back to Blur.
-     * 
-     * **Linux Platform:**
-     * - All effect types fall back to None due to lack of unified window effect APIs in X11/Wayland
-     * 
-     * @param type The backdrop effect type to set
-     * @note After setting effects, the window background becomes transparent to allow effects to show through. 
-     *       If the platform doesn't support the specified effect, it will automatically fall back to a supported type
+     * Applies the requested effect and falls back when a native call fails.
+     * Windows: MicaAlt -> Mica -> Blur -> None; Mica/Acrylic -> Blur -> None.
+     * macOS: GlassRegular/GlassClear -> Blur -> None. Windows materials are unsupported.
+     * Linux and other unsupported platform effects use None.
+     * None paints the theme's solid background; invalid enum values also use None.
+     *
+     * @param type Requested backdrop effect
+     * @note windowEffect() returns the effect actually applied after fallback.
      * @see windowEffect(), WindowEffectType
      */
     void setWindowEffect(WindowEffectType type);
 
     /**
      * @brief Get current window effect type
-     * @return Currently set window effect type
+     * @return Applied window effect type after fallback
      * @see setWindowEffect()
      */
     WindowEffectType windowEffect() const;
@@ -362,37 +351,25 @@ class QTNATIVEUI_EXPORT NMainWindow : public QMainWindow {
      */
     void themeToggled(bool isDark);
 
-    /**
-     * @brief Window pin state toggle signal
-     * 
-     * Emitted when the user clicks the pin button to change the window's stay-on-top state.
-     * 
-     * @param pinned true indicates window is pinned, false indicates pin is cancelled
-     * @see Qt::WindowStaysOnTopHint
-     */
-    void pinButtonToggled(bool pinned);
+    /** Emitted when the actual stay-on-top flag changes. */
+    void alwaysOnTopChanged(bool enabled);
 
-    /**
-     * @brief Window maximize state toggle signal
-     * 
-     * Emitted when the user clicks the maximize button to change the window's maximize state.
-     * 
-     * @param maximized true indicates window is maximized, false indicates window is restored
-     * @see showMaximized(), showNormal()
-     */
-    void maximizeButtonToggled(bool maximized);
+    /** Emitted when the actual Qt window state changes, including system operations. */
+    void windowStateChanged(Qt::WindowStates state);
 
     /**
      * @brief Window close signal
      * 
-     * Emitted when the user clicks the close button to close the window. 
-     * This signal is emitted after the close() call.
+     * Emitted after a close request is accepted and the window is hidden.
+     * Covers close(), title-bar buttons and system close requests. A rejected
+     * close, hide(), or minimization does not emit this signal.
      * 
      * @see close()
      */
     void windowClosed();
 
   protected:
+    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
 
   private:

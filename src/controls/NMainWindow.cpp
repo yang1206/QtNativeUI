@@ -15,9 +15,65 @@ NMainWindow::NMainWindow(QWidget* parent) : QMainWindow(parent), d_ptr(new NMain
     Q_D(NMainWindow);
     d->setupFrameless();
     setTitleBarWidget(nullptr);
+    d->syncWindowHandle();
 }
 
 NMainWindow::~NMainWindow() { delete d_ptr; }
+
+void NMainWindow::setAlwaysOnTop(bool enabled) {
+    Q_D(NMainWindow);
+    if (isAlwaysOnTop() == enabled)
+        return;
+    const bool visible = isVisible();
+    const auto state = windowState();
+    QPointer<NMainWindow> guard(this);
+    ++d->changingWindowFlags;
+    setWindowFlag(Qt::WindowStaysOnTopHint, enabled);
+    if (!guard)
+        return;
+    if (visible) {
+        setWindowState(state);
+        if (!guard)
+            return;
+        show();
+        if (!guard)
+            return;
+    }
+    --d->changingWindowFlags;
+    d->syncWindowState();
+}
+
+bool NMainWindow::isAlwaysOnTop() const {
+    return windowFlags().testFlag(Qt::WindowStaysOnTopHint);
+}
+
+bool NMainWindow::event(QEvent* event) {
+    Q_D(NMainWindow);
+    const auto type = event->type();
+    if (type == QEvent::Close)
+        d->closeAccepted = false;
+    QPointer<NMainWindow> guard(this);
+    const bool handled = QMainWindow::event(event);
+    if (!guard)
+        return handled;
+
+    if (type == QEvent::Close) {
+        d->closeAccepted = event->isAccepted();
+        if (d->closeAccepted && isHidden()) {
+            d->closeAccepted = false;
+            emit windowClosed();
+        }
+    } else if (type == QEvent::HideToParent && d->closeAccepted && isHidden()) {
+        d->closeAccepted = false;
+        emit windowClosed();
+    } else if (type == QEvent::WindowStateChange || type == QEvent::WinIdChange
+               || type == QEvent::ParentChange || type == QEvent::Show) {
+        if (type == QEvent::Show)
+            d->closeAccepted = false;
+        d->syncWindowHandle();
+    }
+    return handled;
+}
 
 void NMainWindow::paintEvent(QPaintEvent* event) {
     Q_D(NMainWindow);
@@ -32,12 +88,7 @@ void NMainWindow::paintEvent(QPaintEvent* event) {
 
 void NMainWindow::setWindowEffect(WindowEffectType type) {
     Q_D(NMainWindow);
-    const WindowEffectType previous = windowEffect();
     d->frameless->setWindowEffect(static_cast<NFramelessHelper::WindowEffectType>(type));
-    const WindowEffectType current = windowEffect();
-    if (current != previous) {
-        emit windowEffectChanged(current);
-    }
 }
 
 NMainWindow::WindowEffectType NMainWindow::windowEffect() const {

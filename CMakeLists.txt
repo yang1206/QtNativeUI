@@ -478,6 +478,10 @@ target_link_libraries(QtNativeUI
         QWKWidgets
 )
 
+if(WIN32)
+    target_link_libraries(QtNativeUI PRIVATE dwmapi)
+endif()
+
 
 if (QtNativeUI_INSTALL)
     include(GNUInstallDirs)

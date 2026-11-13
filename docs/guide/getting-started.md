@@ -222,7 +222,7 @@ if (themeBtn) {
 }
 
 // 监听窗口操作
-connect(&window, &NMainWindow::pinButtonToggled, [](bool pinned) {
+connect(&window, &NMainWindow::alwaysOnTopChanged, [](bool pinned) {
     qDebug() << "窗口置顶状态：" << pinned;
 });
 ```

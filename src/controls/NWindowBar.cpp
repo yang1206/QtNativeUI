@@ -1,9 +1,47 @@
 #include "QtNativeUI/NWindowBar.h"
 #include <QEvent>
 #include <QSignalBlocker>
+#include <QWidgetItem>
 #include "../private/nwindowbar_p.h"
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NWindowButton.h"
+
+namespace {
+class TitleBarMenuItem final : public QWidgetItem {
+  public:
+    explicit TitleBarMenuItem(QMenuBar* menu) : QWidgetItem(menu) {}
+
+    QSize sizeHint() const override {
+        QSize hint = QWidgetItem::sizeHint();
+        auto* menu = static_cast<QMenuBar*>(widget());
+        if (isEmpty() || !menu->isRightToLeft() || menu->isNativeMenuBar())
+            return hint;
+        QRect actions;
+        for (auto* action : menu->actions())
+            actions |= menu->actionGeometry(action);
+        if (actions.isValid()) {
+            // RTL action rectangles are mirrored within the menu's current width.
+            const int leadingMargin = menu->width() - actions.right() - 1;
+            hint.rwidth() += leadingMargin - actions.left();
+        }
+        return hint.boundedTo(menu->maximumSize()).expandedTo(menu->minimumSize());
+    }
+
+    QSize minimumSize() const override {
+        return QWidgetItem::minimumSize().boundedTo(sizeHint());
+    }
+};
+
+class TitleBarLeftLayout final : public QHBoxLayout {
+  public:
+    void insertMenuBar(QMenuBar* menu) {
+        addChildWidget(menu);
+        auto* item = new TitleBarMenuItem(menu);
+        item->setAlignment(Qt::AlignLeading);
+        insertItem(count() - 1, item);
+    }
+};
+}
 
 NWindowBarPrivate::NWindowBarPrivate()  = default;
 NWindowBarPrivate::~NWindowBarPrivate() = default;
@@ -31,7 +69,7 @@ void NWindowBar::setupUI() {
     d->mainLayout->setContentsMargins(0, 0, 0, 0);
     d->mainLayout->setSpacing(0);
 
-    d->leftLayout = new QHBoxLayout();
+    d->leftLayout = new TitleBarLeftLayout();
     d->leftLayout->setContentsMargins(8, 0, 0, 0);
     d->leftLayout->setSpacing(8);
 
@@ -236,7 +274,7 @@ void NWindowBar::setMenuBar(QMenuBar* menuBar) {
     d->menuBar = menuBar;
 
     if (menuBar) {
-        d->leftLayout->insertWidget(d->leftLayout->count() - 1, menuBar);
+        static_cast<TitleBarLeftLayout*>(d->leftLayout)->insertMenuBar(menuBar);
         menuBar->show();
     }
     emit menuBarChanged(menuBar);

@@ -15,6 +15,10 @@ void NDialogPrivate::setupFrameless()
 
     frameless = new NFramelessHelper(q, q);
     frameless->setup();
+    QObject::connect(frameless, &NFramelessHelper::windowEffectChanged, q,
+                     [q](NFramelessHelper::WindowEffectType type) {
+        emit q->windowEffectChanged(static_cast<NDialog::WindowEffectType>(type));
+    });
 }
 
 void NDialogPrivate::setupLayout()

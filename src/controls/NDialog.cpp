@@ -34,12 +34,7 @@ void NDialog::paintEvent(QPaintEvent* event) {
 
 void NDialog::setWindowEffect(WindowEffectType type) {
     Q_D(NDialog);
-    const WindowEffectType previous = windowEffect();
     d->frameless->setWindowEffect(static_cast<NFramelessHelper::WindowEffectType>(type));
-    const WindowEffectType current = windowEffect();
-    if (current != previous) {
-        emit windowEffectChanged(current);
-    }
 }
 
 NDialog::WindowEffectType NDialog::windowEffect() const {

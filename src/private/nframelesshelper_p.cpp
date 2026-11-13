@@ -4,7 +4,13 @@
 #include <QApplication>
 #include <QOperatingSystemVersion>
 #include <QPalette>
+#include <QPointer>
 #include <QWidget>
+#ifdef Q_OS_WIN
+#include <QLibrary>
+#include <QtCore/qt_windows.h>
+#include <dwmapi.h>
+#endif
 
 #include "QtNativeUI/NTheme.h"
 #include <QWKWidgets/widgetwindowagent.h>
@@ -17,6 +23,70 @@ NFramelessHelper::NFramelessHelper(QWidget* host, QObject* parent)
 
 NFramelessHelper::~NFramelessHelper() = default;
 
+#ifdef Q_OS_WIN
+namespace {
+bool setAccentBlur(HWND window, bool enabled) {
+    struct AccentPolicy { int state; int flags; DWORD color; int animation; };
+    struct CompositionData { int attribute; void* data; SIZE_T size; };
+    using SetComposition = BOOL(WINAPI*)(HWND, CompositionData*);
+    static const auto setComposition = reinterpret_cast<SetComposition>(
+        QLibrary::resolve(QStringLiteral("user32"), "SetWindowCompositionAttribute"));
+    if (!setComposition)
+        return false;
+    // WCA_ACCENT_POLICY; ACCENT_ENABLE_BLURBEHIND / ACCENT_DISABLED.
+    AccentPolicy policy{enabled ? 3 : 0, 0, 0, 0};
+    CompositionData data{19, &policy, sizeof(policy)};
+    return setComposition(window, &data) != FALSE;
+}
+}
+
+bool NFramelessHelper::applyWindowsBackdrop(quintptr windowId, WindowEffectType type,
+                                           const QMargins& defaultMargins) {
+    const auto window = reinterpret_cast<HWND>(windowId);
+    if (!IsWindow(window))
+        return false;
+    const MARGINS restore{defaultMargins.left(), defaultMargins.right(),
+                          defaultMargins.top(), defaultMargins.bottom()};
+    constexpr DWORD systemBackdrop = 38; // DWMWA_SYSTEMBACKDROP_TYPE.
+    constexpr DWORD legacyMica = 1029;
+    if (type == None) {
+        const BOOL disabled = FALSE;
+        DwmSetWindowAttribute(window, legacyMica, &disabled, sizeof(disabled));
+        const DWORD none = 1; // DWMSBT_NONE.
+        DwmSetWindowAttribute(window, systemBackdrop, &none, sizeof(none));
+        setAccentBlur(window, false);
+        DWM_BLURBEHIND blur{};
+        blur.dwFlags = DWM_BB_ENABLE;
+        DwmEnableBlurBehindWindow(window, &blur);
+        return SUCCEEDED(DwmExtendFrameIntoClientArea(window, &restore));
+    }
+    if (type == Blur) {
+        if (FAILED(DwmExtendFrameIntoClientArea(window, &restore)))
+            return false;
+        if (QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows8)
+            return setAccentBlur(window, true);
+        DWM_BLURBEHIND blur{};
+        blur.dwFlags = DWM_BB_ENABLE;
+        blur.fEnable = TRUE;
+        return SUCCEEDED(DwmEnableBlurBehindWindow(window, &blur));
+    }
+    if (type != Mica && type != MicaAlt && type != Acrylic)
+        return false;
+    const MARGINS extend{65536, 0, 0, 0};
+    if (FAILED(DwmExtendFrameIntoClientArea(window, &extend)))
+        return false;
+    const DWORD backdrop = type == Mica ? 2 : type == MicaAlt ? 4 : 3;
+    bool applied = SUCCEEDED(DwmSetWindowAttribute(window, systemBackdrop, &backdrop, sizeof(backdrop)));
+    if (!applied && type == Mica) {
+        const BOOL enabled = TRUE;
+        applied = SUCCEEDED(DwmSetWindowAttribute(window, legacyMica, &enabled, sizeof(enabled)));
+    }
+    if (!applied)
+        DwmExtendFrameIntoClientArea(window, &restore);
+    return applied;
+}
+#endif
+
 void NFramelessHelper::setup()
 {
     if (!m_host || m_windowAgent)
@@ -27,6 +97,7 @@ void NFramelessHelper::setup()
 
     m_windowAgent = new QWK::WidgetWindowAgent(m_host);
     m_windowAgent->setup(m_host);
+    m_host->installEventFilter(this);
 
 #ifdef Q_OS_MAC
     m_host->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
@@ -36,37 +107,63 @@ void NFramelessHelper::setup()
     updateBackgroundColor();
 }
 
-void NFramelessHelper::setupThemeConnection()
-{
-#ifdef Q_OS_MAC
-    connect(nTheme, &NTheme::themeModeChanged, this, [this]() {
-        if (m_windowEffect == Blur) {
-            m_windowAgent->setWindowAttribute(QStringLiteral("blur-effect"),
-                                              nTheme->isDarkMode() ? "dark" : "light");
+bool NFramelessHelper::eventFilter(QObject* object, QEvent* event) {
+#ifdef Q_OS_WIN
+    if (object == m_host) {
+        const auto refresh = [this] {
+            if (m_windowEffect != None && m_host->effectiveWinId()
+                && m_effectWindowId != quintptr(m_host->effectiveWinId()))
+                setWindowEffect(m_windowEffect);
+        };
+        if (event->type() == QEvent::ShowToParent && m_windowEffect != None) {
+            QPointer<QWidget> guard(m_host);
+            // Showing can reset DWM state while retaining the same native handle.
+            m_effectWindowId = 0;
+            refresh();
+            if (!guard)
+                return true;
+        } else if (event->type() == QEvent::WinIdChange) {
+            // Refresh after QWindowKit finishes initializing the new native handle.
+            QMetaObject::invokeMethod(this, refresh, Qt::QueuedConnection);
         }
-        QEvent event(QEvent::StyleChange);
-        QApplication::sendEvent(m_host, &event);
-    });
-#elif defined(Q_OS_WIN)
-    m_windowAgent->setWindowAttribute(QStringLiteral("dark-mode"), nTheme->isDarkMode());
-
-    connect(nTheme, &NTheme::themeModeChanged, this, [this]() {
-        m_windowAgent->setWindowAttribute(QStringLiteral("dark-mode"), nTheme->isDarkMode());
-
-        if (m_windowEffect == None) {
-            updateBackgroundColor();
-            QPalette pal = m_host->palette();
-            pal.setColor(QPalette::Window, m_backgroundColor);
-            m_host->setPalette(pal);
-            m_host->update();
-        }
-
-        QEvent event(QEvent::StyleChange);
-        QApplication::sendEvent(m_host, &event);
-    });
+    }
 #endif
+    return QObject::eventFilter(object, event);
 }
 
+void NFramelessHelper::setupThemeConnection()
+{
+#ifdef Q_OS_WIN
+    m_windowAgent->setWindowAttribute(QStringLiteral("dark-mode"), nTheme->isDarkMode());
+#endif
+    connect(nTheme, &NTheme::themeModeChanged, this, [this]() {
+        QPointer<NFramelessHelper> guard(this);
+#ifdef Q_OS_WIN
+        m_windowAgent->setWindowAttribute(QStringLiteral("dark-mode"), nTheme->isDarkMode());
+#elif defined(Q_OS_MAC)
+        if (m_windowEffect == Blur
+            && !m_windowAgent->setWindowAttribute(QStringLiteral("blur-effect"),
+                nTheme->isDarkMode() ? QStringLiteral("dark") : QStringLiteral("light"))) {
+            if (!guard)
+                return;
+            setWindowEffect(None);
+        }
+#endif
+        if (!guard)
+            return;
+        if (m_windowEffect == None) {
+            updateBackgroundColor();
+            QPalette palette = m_host->palette();
+            palette.setColor(QPalette::Window, m_backgroundColor);
+            m_host->setPalette(palette);
+            if (!guard)
+                return;
+            m_host->update();
+        }
+        QEvent event(QEvent::StyleChange);
+        QApplication::sendEvent(m_host, &event);
+    });
+}
 void NFramelessHelper::updateBackgroundColor()
 {
     m_backgroundColor = nTheme->isDarkMode()
@@ -89,103 +186,94 @@ bool NFramelessHelper::isGlassEffect(WindowEffectType type) const
     return type == GlassRegular || type == GlassClear;
 }
 
-void NFramelessHelper::clearMacBackdropEffects()
-{
-#ifdef Q_OS_MAC
-    m_windowAgent->setWindowAttribute(QStringLiteral("blur-effect"), QStringLiteral("none"));
-    m_windowAgent->setWindowAttribute(QStringLiteral("glass-effect"), QStringLiteral("none"));
-#endif
-}
-
 NFramelessHelper::WindowEffectType NFramelessHelper::applyBackdropEffect(WindowEffectType type)
 {
-    bool needsRepaint = false;
-    WindowEffectType applied = type;
-
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
 #ifdef Q_OS_WIN
-    static const QStringList effectKeys = {
-        QString(),
-        QStringLiteral("dwm-blur"),
-        QStringLiteral("acrylic-material"),
-        QStringLiteral("mica"),
-        QStringLiteral("mica-alt")
-    };
-
-    for (int i = 1; i < effectKeys.size(); ++i) {
-        m_windowAgent->setWindowAttribute(effectKeys[i], false);
+    if (QGuiApplication::platformName() != QStringLiteral("windows"))
+        return None;
+#else
+    if (QGuiApplication::platformName() != QStringLiteral("cocoa"))
+        return None;
+#endif
+    QPointer<NFramelessHelper> guard(this);
+    auto* agent = m_windowAgent;
+    const quint64 revision = m_effectRevision;
+    const auto current = [guard, revision] { return guard && guard->m_effectRevision == revision; };
+    // QWindowKit only caches attributes until a native window exists.
+    if (type != None) {
+        const auto id = m_host->winId();
+        if (!current() || !id)
+            return None;
     }
-
-    if (type != None && type < effectKeys.size()) {
-        m_windowAgent->setWindowAttribute(effectKeys[type], true);
-        m_host->setPalette(QPalette());
-        if (m_windowEffect == None) {
-            needsRepaint = true;
-        }
-    } else {
-        updateBackgroundColor();
-        QPalette pal = m_host->palette();
-        pal.setColor(QPalette::Window, m_backgroundColor);
-        m_host->setPalette(pal);
-        needsRepaint = true;
-    }
-
-#elif defined(Q_OS_MAC)
-    if (type == Blur) {
-        m_windowAgent->setWindowAttribute(QStringLiteral("glass-effect"), QStringLiteral("none"));
-        m_windowAgent->setWindowAttribute(QStringLiteral("blur-effect"),
-                                          nTheme->isDarkMode() ? "dark" : "light");
-        m_host->setPalette(QPalette());
-        if (m_windowEffect == None) {
-            needsRepaint = true;
-        }
-    } else if (isGlassEffect(type)) {
-        m_windowAgent->setWindowAttribute(QStringLiteral("blur-effect"), QStringLiteral("none"));
-        m_windowAgent->setWindowAttribute(QStringLiteral("glass-corner-radius"), m_glassCornerRadius);
-        m_windowAgent->setWindowAttribute(QStringLiteral("glass-tint-color"),
-                                          m_glassTintColor.isValid()
-                                              ? QVariant::fromValue(m_glassTintColor)
-                                              : QVariant(QStringLiteral("none")));
-        const QString effect = type == GlassRegular ? QStringLiteral("regular")
-                                                    : QStringLiteral("clear");
-        if (!m_windowAgent->setWindowAttribute(QStringLiteral("glass-effect"), effect)) {
-            m_windowAgent->setWindowAttribute(QStringLiteral("glass-effect"), QStringLiteral("none"));
-            m_windowAgent->setWindowAttribute(QStringLiteral("blur-effect"),
-                                              nTheme->isDarkMode() ? "dark" : "light");
-            applied = Blur;
-        }
-        m_host->setPalette(QPalette());
-        if (m_windowEffect == None) {
-            needsRepaint = true;
-        }
-    } else {
-        clearMacBackdropEffects();
-        updateBackgroundColor();
-        QPalette pal = m_host->palette();
-        pal.setColor(QPalette::Window, m_backgroundColor);
-        m_host->setPalette(pal);
-        needsRepaint = true;
-    }
+#ifdef Q_OS_WIN
+    const quintptr windowId = m_host->effectiveWinId();
+    const auto margins = agent->windowAttribute(QStringLiteral("extra-margins")).value<QMargins>();
+    if (windowId)
+        applyWindowsBackdrop(windowId, None, margins);
+    m_effectWindowId = windowId;
+    return resolveWindowEffect(type, [windowId, margins, current](WindowEffectType candidate) {
+        return current() && applyWindowsBackdrop(windowId, candidate, margins);
+    });
+#else
+    const qreal radius = m_glassCornerRadius;
+    const QColor tint = m_glassTintColor;
+    const QString appearance = nTheme->isDarkMode() ? QStringLiteral("dark") : QStringLiteral("light");
+    agent->setWindowAttribute(QStringLiteral("blur-effect"), QStringLiteral("none"));
+    if (!current())
+        return None;
+    agent->setWindowAttribute(QStringLiteral("glass-effect"), QStringLiteral("none"));
+    return resolveWindowEffect(type, [agent, current, radius, tint, appearance](WindowEffectType candidate) {
+        if (!current())
+            return false;
+        if (candidate == Blur)
+            return agent->setWindowAttribute(QStringLiteral("blur-effect"), appearance);
+        agent->setWindowAttribute(QStringLiteral("glass-corner-radius"), radius);
+        if (!current())
+            return false;
+        agent->setWindowAttribute(QStringLiteral("glass-tint-color"),
+                                 tint.isValid() ? QVariant::fromValue(tint) : QVariant(QStringLiteral("none")));
+        if (!current())
+            return false;
+        return agent->setWindowAttribute(QStringLiteral("glass-effect"),
+                                        candidate == GlassRegular ? QStringLiteral("regular") : QStringLiteral("clear"));
+    });
+#endif
 #else
     Q_UNUSED(type)
+    return None;
 #endif
-
-    if (needsRepaint) {
-        m_host->update();
-    }
-
-    return applied;
 }
 
 void NFramelessHelper::setWindowEffect(WindowEffectType type)
 {
-    if (m_windowEffect == type)
+    if (m_windowEffect == type
+#ifdef Q_OS_WIN
+        && m_effectWindowId == quintptr(m_host->effectiveWinId())
+#endif
+    )
         return;
-
+    QPointer<NFramelessHelper> guard(this);
+    const quint64 revision = ++m_effectRevision;
+    const WindowEffectType previous = m_windowEffect;
     const WindowEffectType applied = applyBackdropEffect(type);
+    if (!guard || m_effectRevision != revision)
+        return;
     m_windowEffect = applied;
-    emit windowEffectChanged(applied);
+    if (applied == None) {
+        updateBackgroundColor();
+        QPalette palette = m_host->palette();
+        palette.setColor(QPalette::Window, m_backgroundColor);
+        m_host->setPalette(palette);
+    } else {
+        m_host->setPalette(QPalette());
+    }
+    if (!guard || m_effectRevision != revision)
+        return;
+    m_host->update();
+    if (applied != previous)
+        emit windowEffectChanged(applied);
 }
-
 NFramelessHelper::WindowEffectType NFramelessHelper::windowEffect() const
 {
     return m_windowEffect;

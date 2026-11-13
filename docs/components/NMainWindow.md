@@ -42,7 +42,7 @@ if (mainWindow->windowEffect() == NMainWindow::Mica) {
 mainWindow->show();
 ```
 
-### Acrylic 效果 (Windows 10/11)
+### Acrylic 效果 (Windows)
 
 ```cpp
 NMainWindow* mainWindow = new NMainWindow();
@@ -173,6 +173,8 @@ mainWindow->setSystemButton(NMainWindow::Close, closeButton);
 
 ### 监听主题切换
 
+`themeToggled()` 在主题按钮完成操作时发出，参数为操作后的实际主题。监听应用主题变化可连接 `NTheme::themeModeChanged()`。
+
 ```cpp
 NMainWindow* mainWindow = new NMainWindow();
 
@@ -190,21 +192,32 @@ mainWindow->show();
 NMainWindow* mainWindow = new NMainWindow();
 
 // 监听置顶状态变化
-connect(mainWindow, &NMainWindow::pinButtonToggled, [](bool pinned) {
+connect(mainWindow, &NMainWindow::alwaysOnTopChanged, [](bool pinned) {
     qDebug() << "窗口置顶状态：" << (pinned ? "已置顶" : "取消置顶");
 });
 
-// 监听最大化状态变化
-connect(mainWindow, &NMainWindow::maximizeButtonToggled, [](bool maximized) {
-    qDebug() << "窗口状态：" << (maximized ? "已最大化" : "已还原");
+// 按钮、代码调用和系统操作都会通知实际状态变化
+connect(mainWindow, &NMainWindow::windowStateChanged, [](Qt::WindowStates state) {
+    qDebug() << "已最大化：" << state.testFlag(Qt::WindowMaximized);
+    qDebug() << "已最小化：" << state.testFlag(Qt::WindowMinimized);
+    qDebug() << "全屏：" << state.testFlag(Qt::WindowFullScreen);
 });
 
 // 监听窗口关闭
 connect(mainWindow, &NMainWindow::windowClosed, []() {
-    qDebug() << "窗口即将关闭";
+    qDebug() << "窗口已接受关闭并隐藏";
 });
 
 mainWindow->show();
+```
+
+`windowClosed()` 在关闭请求被接受且窗口隐藏后发出，包括代码调用、标题栏按钮和系统关闭操作。子类在 `closeEvent()` 中调用 `ignore()` 时不会发出；直接 `hide()`、最小化或析构也不会被当作关闭通知。`Qt::WA_DeleteOnClose` 窗口会在通知后进入删除流程。
+
+使用 `setAlwaysOnTop()` 设置置顶，可以保留窗口当前的显示状态及最小化、最大化、全屏状态。设置相同值不会重复通知。
+
+```cpp
+mainWindow->setAlwaysOnTop(true);
+bool pinned = mainWindow->isAlwaysOnTop();
 ```
 
 ### 监听背景效果变化
@@ -385,7 +398,7 @@ int main(int argc, char *argv[])
         qDebug() << "主题已切换为：" << (isDark ? "暗色" : "亮色");
     });
 
-    QObject::connect(mainWindow, &NMainWindow::pinButtonToggled, [](bool pinned) {
+    QObject::connect(mainWindow, &NMainWindow::alwaysOnTopChanged, [](bool pinned) {
         qDebug() << "窗口置顶：" << (pinned ? "开启" : "关闭");
     });
 
@@ -410,6 +423,18 @@ int main(int argc, char *argv[])
 |------|------|--------|
 | `setWindowEffect(WindowEffectType type)` | 设置窗口背景效果 | void |
 | `windowEffect() const` | 获取当前背景效果类型 | WindowEffectType |
+
+`setWindowEffect()` 的参数是请求值，`windowEffect()` 返回原生调用成功后最终应用的类型。回退后类型不变时，不重复发出 `windowEffectChanged()`。
+
+| 平台 | 请求 | 失败时依次尝试 |
+|------|------|----------------|
+| Windows | MicaAlt | Mica → Blur → None |
+| Windows | Mica / Acrylic | Blur → None |
+| Windows / macOS | Blur | None |
+| macOS | GlassRegular / GlassClear | Blur → None |
+| Linux，或平台不支持的效果类型 | 任意请求 | None |
+
+`None` 使用随主题变化的实色背景。Windows 的 Acrylic 使用 Windows 11 后端；Windows 10 上请求 Acrylic 会回退到 Blur，Blur 也不可用时使用 None。
 
 ### 标题栏
 
@@ -441,6 +466,10 @@ int main(int argc, char *argv[])
 | `windowAttribute(const QString& key) const` | 获取窗口属性 | QVariant |
 | `borderThickness() const` | 获取窗口边框厚度 | int |
 | `titleBarHeight() const` | 获取标题栏高度 | int |
+| `setAlwaysOnTop(bool enabled)` | 设置置顶并保留可见性和窗口状态 | void |
+| `isAlwaysOnTop() const` | 获取当前置顶标志 | bool |
+
+Qt 属性 `alwaysOnTop` 支持读写并通过 `alwaysOnTopChanged()` 通知；`windowState` 直接使用 `QWidget::windowState()` / `setWindowState()`，通过 `windowStateChanged()` 通知。
 
 ### macOS 特定方法
 
@@ -461,10 +490,10 @@ int main(int argc, char *argv[])
 | 信号 | 说明 | 参数 |
 |------|------|------|
 | `windowEffectChanged(WindowEffectType type)` | 背景效果类型已更改 | 新的效果类型 |
-| `themeToggled(bool isDark)` | 主题已切换 | 是否为暗色主题 |
-| `pinButtonToggled(bool pinned)` | 置顶状态已切换 | 是否已置顶 |
-| `maximizeButtonToggled(bool maximized)` | 最大化状态已切换 | 是否已最大化 |
-| `windowClosed()` | 窗口即将关闭 | 无 |
+| `themeToggled(bool isDark)` | 主题按钮已完成操作 | 操作后是否为暗色主题 |
+| `alwaysOnTopChanged(bool pinned)` | 置顶状态已切换 | 是否已置顶 |
+| `windowStateChanged(Qt::WindowStates state)` | 实际窗口状态已变化 | 当前窗口状态标志 |
+| `windowClosed()` | 关闭获准且窗口已隐藏 | 无 |
 
 ### 枚举类型
 
@@ -474,9 +503,11 @@ int main(int argc, char *argv[])
 |----|------|----------|
 | `None` | 无特殊效果 | 所有平台 |
 | `Blur` | 模糊效果 | Windows (DWM), macOS |
-| `Acrylic` | 亚克力材质效果 | Windows 10/11 |
+| `Acrylic` | 亚克力材质效果 | Windows 11 后端，失败时回退 |
 | `Mica` | Mica 材质效果 | Windows 11 |
 | `MicaAlt` | Mica 替代材质效果 | Windows 11 |
+| `GlassRegular` | Liquid Glass 常规效果 | macOS 26+，失败时回退 |
+| `GlassClear` | Liquid Glass 透明效果 | macOS 26+，失败时回退 |
 
 #### SystemButtonType
 
@@ -492,7 +523,7 @@ int main(int argc, char *argv[])
 ## 平台差异
 
 ### Windows
-- 支持 Mica (Windows 11)、Acrylic (Windows 10/11)、Blur (Vista+) 效果
+- 支持 Mica、MicaAlt、Acrylic 和 Blur，并按原生调用结果回退
 - 自动集成 Windows 11 Snap Layout 功能
 - 支持 DWM 窗口效果
 

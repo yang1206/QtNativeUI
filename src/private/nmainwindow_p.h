@@ -7,6 +7,7 @@
 
 class NFramelessHelper;
 class NWindowBar;
+class QWindow;
 
 class NMainWindowPrivate {
     Q_DECLARE_PUBLIC(NMainWindow)
@@ -22,6 +23,8 @@ public:
     void triggerSystemButton(NMainWindow::SystemButtonType type, bool checked = false);
     void syncMenuBar(QMenuBar* menu);
     void disconnectTitleBar();
+    void syncWindowState();
+    void syncWindowHandle();
 
     NMainWindow*      q_ptr         = nullptr;
     NFramelessHelper* frameless     = nullptr;
@@ -30,6 +33,12 @@ public:
     std::array<QPointer<QAbstractButton>, 6> systemButtons;
     std::array<QMetaObject::Connection, 6> buttonConnections;
     QList<QMetaObject::Connection> titleBarConnections;
+    QPointer<QWindow> observedWindow;
+    QMetaObject::Connection windowFlagsConnection;
+    Qt::WindowStates lastWindowState = Qt::WindowNoState;
+    bool lastAlwaysOnTop = false;
+    bool closeAccepted = false;
+    int changingWindowFlags = 0;
 };
 
 #endif // QTNATIVEUI_NMAINWINDOW_P_H

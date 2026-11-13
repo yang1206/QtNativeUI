@@ -197,11 +197,8 @@ void MainWindow::setupMenuBar() {
     // Window Menu
     auto windowMenu = menuBar->addMenu("Window");
     auto pinAction  = windowMenu->addCheckableItem("Stay on Top", NRegularIconType::Pin16Regular, false);
-    connect(pinAction, &QAction::triggered, this, [this](bool checked) {
-        if (auto pinBtn = systemButton(Pin)) {
-            pinBtn->click();
-        }
-    });
+    connect(pinAction, &QAction::toggled, this, &NMainWindow::setAlwaysOnTop);
+    connect(this, &NMainWindow::alwaysOnTopChanged, pinAction, &QAction::setChecked);
 
     windowMenu->addSeparator();
     auto minimizeAction = windowMenu->addItem("Minimize", NRegularIconType::Subtract16Regular, QKeySequence("Ctrl+M"));

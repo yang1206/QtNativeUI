@@ -34,7 +34,7 @@ dialog->exec();
 
 ## 窗口背景效果
 
-NDialog 支持与 NMainWindow 相同的背景效果：
+NDialog 支持与 NMainWindow 相同的背景效果及[回退规则](./NMainWindow.md#背景效果)：`windowEffect()` 返回最终应用的效果，所有候选效果均失败时使用随主题变化的实色背景。
 
 ```cpp
 NDialog* dialog = new NDialog(this);

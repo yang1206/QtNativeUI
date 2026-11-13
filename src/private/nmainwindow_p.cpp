@@ -6,6 +6,7 @@
 #include "QtNativeUI/NWindowButton.h"
 #include <QAbstractButton>
 #include <QSignalBlocker>
+#include <QWindow>
 
 namespace {
 constexpr NWindowButton::SystemButtonType barRoles[] = {
@@ -17,13 +18,64 @@ constexpr NWindowButton::SystemButtonType barRoles[] = {
 NMainWindowPrivate::NMainWindowPrivate() = default;
 
 NMainWindowPrivate::~NMainWindowPrivate() {
+    QObject::disconnect(windowFlagsConnection);
     disconnectTitleBar();
+}
+
+void NMainWindowPrivate::syncWindowHandle() {
+    Q_Q(NMainWindow);
+    auto* current = q->windowHandle();
+    if (observedWindow != current) {
+        QObject::disconnect(windowFlagsConnection);
+        observedWindow = current;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        if (current) {
+            windowFlagsConnection = QObject::connect(current, &QWindow::flagsChanged, q,
+                                                     [this] { syncWindowState(); });
+        }
+#endif
+    }
+    syncWindowState();
+}
+
+void NMainWindowPrivate::syncWindowState() {
+    Q_Q(NMainWindow);
+    if (changingWindowFlags)
+        return;
+    QPointer<NMainWindow> guard(q);
+    if (auto* button = systemButtons[NMainWindow::Maximize].data()) {
+        const QSignalBlocker blocker(button);
+        if (auto* windowButton = qobject_cast<NWindowButton*>(button))
+            windowButton->setMaximized(q->isMaximized());
+        if (button->isCheckable())
+            button->setChecked(q->isMaximized());
+    }
+    if (auto* button = systemButtons[NMainWindow::Pin].data()) {
+        const QSignalBlocker blocker(button);
+        button->setChecked(q->isAlwaysOnTop());
+    }
+    const auto state = q->windowState();
+    if (lastWindowState != state) {
+        lastWindowState = state;
+        emit q->windowStateChanged(state);
+        if (!guard)
+            return;
+    }
+    const bool onTop = q->isAlwaysOnTop();
+    if (lastAlwaysOnTop != onTop) {
+        lastAlwaysOnTop = onTop;
+        emit q->alwaysOnTopChanged(onTop);
+    }
 }
 
 void NMainWindowPrivate::setupFrameless() {
     Q_Q(NMainWindow);
     frameless = new NFramelessHelper(q, q);
     frameless->setup();
+    QObject::connect(frameless, &NFramelessHelper::windowEffectChanged, q,
+                     [q](NFramelessHelper::WindowEffectType type) {
+        emit q->windowEffectChanged(static_cast<NMainWindow::WindowEffectType>(type));
+    });
 }
 
 void NMainWindowPrivate::disconnectTitleBar() {
@@ -182,28 +234,19 @@ void NMainWindowPrivate::triggerSystemButton(NMainWindow::SystemButtonType type,
                 q->showMaximized();
             else
                 q->showNormal();
-            if (guard)
-                emit q->maximizeButtonToggled(maximize);
             break;
         }
         case NMainWindow::Close:
             q->close();
-            if (guard)
-                emit q->windowClosed();
             break;
         case NMainWindow::Pin:
-            q->setWindowFlag(Qt::WindowStaysOnTopHint, checked);
-            if (!guard)
-                return;
-            q->show();
-            if (guard)
-                emit q->pinButtonToggled(checked);
+            q->setAlwaysOnTop(checked);
             break;
         case NMainWindow::Theme: {
             const bool dark = !nTheme->isDarkMode();
             nTheme->setThemeMode(dark ? NThemeType::Dark : NThemeType::Light);
             if (guard)
-                emit q->themeToggled(dark);
+                emit q->themeToggled(nTheme->isDarkMode());
             break;
         }
         default: break;

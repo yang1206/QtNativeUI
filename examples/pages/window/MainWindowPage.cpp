@@ -1,10 +1,42 @@
 #include "MainWindowPage.h"
 #include <QColor>
+#include <QCloseEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMetaEnum>
 #include <QVBoxLayout>
+#include <QtNativeUI/NCheckBox.h>
 #include <QtNativeUI/NMainWindow.h>
 #include <QtNativeUI/NPushButton.h>
+
+namespace {
+QLabel* effectDescription(NMainWindow* window, NMainWindow::WindowEffectType requested, QWidget* parent) {
+    auto* label = new QLabel(parent);
+    label->setWordWrap(true);
+    const auto names = QMetaEnum::fromType<NMainWindow::WindowEffectType>();
+    const auto update = [window, label, requested, names] {
+        label->setText(QStringLiteral("请求效果：%1\n实际效果：%2")
+                           .arg(QString::fromLatin1(names.valueToKey(requested)),
+                                QString::fromLatin1(names.valueToKey(window->windowEffect()))));
+    };
+    QObject::connect(window, &NMainWindow::windowEffectChanged, label, [update] { update(); });
+    update();
+    return label;
+}
+
+class StateDemoWindow : public NMainWindow {
+  public:
+    bool preventClose = false;
+
+  protected:
+    void closeEvent(QCloseEvent* event) override {
+        if (preventClose)
+            event->ignore();
+        else
+            NMainWindow::closeEvent(event);
+    }
+};
+}
 
 MainWindowPage::MainWindowPage(QWidget* parent)
     : BasePage("MainWindow 主窗口",
@@ -27,7 +59,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("这是一个无背景效果的 NMainWindow", central);
+        QLabel* label = effectDescription(window, NMainWindow::None, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -48,7 +80,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("这是一个 Blur 背景效果的 NMainWindow", central);
+        QLabel* label = effectDescription(window, NMainWindow::Blur, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -69,7 +101,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("这是一个 Acrylic 背景效果的 NMainWindow (Windows 10+)", central);
+        QLabel* label = effectDescription(window, NMainWindow::Acrylic, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -90,7 +122,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("这是一个 Mica 背景效果的 NMainWindow (Windows 11+)", central);
+        QLabel* label = effectDescription(window, NMainWindow::Mica, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -111,7 +143,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("这是一个 MicaAlt 背景效果的 NMainWindow (Windows 11+)", central);
+        QLabel* label = effectDescription(window, NMainWindow::MicaAlt, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -133,7 +165,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("macOS 26+ Liquid Glass regular 效果", central);
+        QLabel* label = effectDescription(window, NMainWindow::GlassRegular, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -156,7 +188,7 @@ MainWindowPage::MainWindowPage(QWidget* parent)
         QVBoxLayout* layout  = new QVBoxLayout(central);
         layout->setContentsMargins(20, 20, 20, 20);
 
-        QLabel* label = new QLabel("Liquid Glass + 圆角 + 浅色 tint", central);
+        QLabel* label = effectDescription(window, NMainWindow::GlassRegular, central);
         layout->addWidget(label);
         layout->addStretch();
 
@@ -260,6 +292,54 @@ MainWindowPage::MainWindowPage(QWidget* parent)
     buttonLayout->addStretch();
 
     addSection("系统按钮", buttonLayout);
+
+    auto* stateLayout = new QVBoxLayout;
+    auto* openStateDemo = new NPushButton("窗口状态与关闭信号");
+    auto* stateStatus = new QLabel("打开窗口后，可通过按钮、系统菜单或快捷键改变窗口状态。", this);
+    stateStatus->setWordWrap(true);
+    stateLayout->addWidget(openStateDemo);
+    stateLayout->addWidget(stateStatus);
+    connect(openStateDemo, &NPushButton::clicked, this, [stateStatus] {
+        auto* window = new StateDemoWindow;
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        window->setWindowTitle("窗口状态与关闭信号");
+        window->resize(760, 460);
+        auto* central = new QWidget(window);
+        auto* layout = new QVBoxLayout(central);
+        layout->setContentsMargins(20, 20, 20, 20);
+        auto* preventClose = new NCheckBox("阻止关闭（选中后点击标题栏关闭按钮）", central);
+        layout->addWidget(preventClose);
+        auto* maximize = new NPushButton("最大化 / 还原", central);
+        auto* minimize = new NPushButton("最小化", central);
+        auto* pin = new NPushButton("切换置顶", central);
+        layout->addWidget(maximize);
+        layout->addWidget(minimize);
+        layout->addWidget(pin);
+        layout->addStretch();
+        window->setCentralWidget(central);
+        QObject::connect(preventClose, &NCheckBox::toggled, window,
+                         [window](bool blocked) { window->preventClose = blocked; });
+        QObject::connect(maximize, &NPushButton::clicked, window, [window] {
+            window->isMaximized() ? window->showNormal() : window->showMaximized();
+        });
+        QObject::connect(minimize, &NPushButton::clicked, window, &QWidget::showMinimized);
+        QObject::connect(pin, &NPushButton::clicked, window,
+                         [window] { window->setAlwaysOnTop(!window->isAlwaysOnTop()); });
+        const auto refresh = [window, stateStatus] {
+            const QString state = window->isMinimized() ? QStringLiteral("最小化")
+                                  : window->isFullScreen() ? QStringLiteral("全屏")
+                                  : window->isMaximized() ? QStringLiteral("最大化") : QStringLiteral("普通");
+            stateStatus->setText(QStringLiteral("窗口状态：%1；置顶：%2")
+                                     .arg(state, window->isAlwaysOnTop() ? QStringLiteral("是") : QStringLiteral("否")));
+        };
+        QObject::connect(window, &NMainWindow::windowStateChanged, stateStatus, [refresh] { refresh(); });
+        QObject::connect(window, &NMainWindow::alwaysOnTopChanged, stateStatus, [refresh] { refresh(); });
+        QObject::connect(window, &NMainWindow::windowClosed, stateStatus,
+                         [stateStatus] { stateStatus->setText(QStringLiteral("收到 windowClosed：关闭获准，窗口已隐藏。")); });
+        window->show();
+        refresh();
+    });
+    addSection("窗口状态", stateLayout);
 
     QHBoxLayout* customLayout = new QHBoxLayout();
     customLayout->setSpacing(16);
