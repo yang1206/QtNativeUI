@@ -10,115 +10,91 @@
 #include <QPropertyAnimation>
 #include <QScreen>
 #include <QTimer>
+#include <limits>
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NToolTip.h"
 
-QPoint NToolTipPositionManager::position(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = calculatePosition(tooltip, parent);
-    int    x = pos.x(), y = pos.y();
-
-    QScreen* screen = QApplication::screenAt(pos);
-    if (!screen) {
-        screen = QApplication::primaryScreen();
-    }
-
-    QRect screenGeometry = screen->availableGeometry();
-    x                    = qMax(screenGeometry.left(), qMin(x, screenGeometry.right() - tooltip->width() - 4));
-    y                    = qMax(screenGeometry.top(), qMin(y, screenGeometry.bottom() - tooltip->height() - 4));
-
-    return QPoint(x, y);
-}
-
-NToolTipPositionManager* NToolTipPositionManager::create(NToolTipPosition position) {
-    switch (position) {
-        case NToolTipPosition::TOP:
-            return new TopToolTipManager();
-        case NToolTipPosition::BOTTOM:
-            return new BottomToolTipManager();
-        case NToolTipPosition::LEFT:
-            return new LeftToolTipManager();
-        case NToolTipPosition::RIGHT:
-            return new RightToolTipManager();
-        case NToolTipPosition::TOP_LEFT:
-            return new TopLeftToolTipManager();
-        case NToolTipPosition::TOP_RIGHT:
-            return new TopRightToolTipManager();
-        case NToolTipPosition::BOTTOM_LEFT:
-            return new BottomLeftToolTipManager();
-        case NToolTipPosition::BOTTOM_RIGHT:
-            return new BottomRightToolTipManager();
-        default:
-            return new TopToolTipManager();
-    }
-}
-
-QPoint TopToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() + parent->width() / 2 - tooltip->width() / 2;
-    int    y   = pos.y() - tooltip->height();
-    return QPoint(x, y);
-}
-
-QPoint BottomToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() + parent->width() / 2 - tooltip->width() / 2;
-    int    y   = pos.y() + parent->height();
-    return QPoint(x, y);
-}
-
-QPoint LeftToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() - tooltip->width();
-    int    y   = pos.y() + (parent->height() - tooltip->height()) / 2;
-    return QPoint(x, y);
-}
-
-QPoint RightToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() + parent->width();
-    int    y   = pos.y() + (parent->height() - tooltip->height()) / 2;
-    return QPoint(x, y);
-}
-
-QPoint TopLeftToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() - tooltip->layout()->contentsMargins().left();
-    int    y   = pos.y() - tooltip->height();
-    return QPoint(x, y);
-}
-
-QPoint TopRightToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() + parent->width() - tooltip->width() + tooltip->layout()->contentsMargins().right();
-    int    y   = pos.y() - tooltip->height();
-    return QPoint(x, y);
-}
-
-QPoint BottomLeftToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() - tooltip->layout()->contentsMargins().left();
-    int    y   = pos.y() + parent->height();
-    return QPoint(x, y);
-}
-
-QPoint BottomRightToolTipManager::calculatePosition(NToolTip* tooltip, QWidget* parent) {
-    QPoint pos = parent->mapToGlobal(QPoint());
-    int    x   = pos.x() + parent->width() - tooltip->width() + tooltip->layout()->contentsMargins().right();
-    int    y   = pos.y() + parent->height();
-    return QPoint(x, y);
-}
-
-NToolTipPrivate::NToolTipPrivate(QObject* parent) : QObject(parent) {
-    timer = new QTimer(this);
-    timer->setSingleShot(true);
-
-    opacityAnimation = new QPropertyAnimation(this);
-    opacityAnimation->setDuration(150);
-
-    shadowEffect = new QGraphicsDropShadowEffect(this);
-}
+NToolTipPrivate::NToolTipPrivate(QObject* parent) : QObject(parent) {}
 
 NToolTipPrivate::~NToolTipPrivate() {}
+
+void NToolTipPrivate::updateGeometry() {
+    auto* tip = q_ptr;
+    const QRect target = anchor ? QRect(anchor->mapToGlobal(QPoint()), anchor->size()) : QRect();
+    auto* screen = anchor ? QApplication::screenAt(target.center()) : tip->screen();
+    if (!screen && anchor)
+        screen = anchor->screen();
+    const QRect area = screen ? screen->availableGeometry() : QRect();
+    constexpr int preferredMaximumWidth = 360;
+    const int maximumWidth = area.isValid() ? qMin(preferredMaximumWidth, area.width()) : preferredMaximumWidth;
+
+    // Measure before enabling wrapping so short hints stay compact.
+    label->setWordWrap(false);
+    tip->ensurePolished();
+    label->ensurePolished();
+    const auto outerMargins = tip->layout()->contentsMargins();
+    const auto innerMargins = containerLayout->contentsMargins();
+    const int horizontalMargins = outerMargins.left() + outerMargins.right()
+                                + innerMargins.left() + innerMargins.right();
+    const int verticalMargins = outerMargins.top() + outerMargins.bottom()
+                              + innerMargins.top() + innerMargins.bottom();
+    const int labelWidth = qMax(1, maximumWidth - horizontalMargins);
+    label->setWordWrap(label->sizeHint().width() > labelWidth);
+    containerLayout->invalidate();
+    tip->layout()->invalidate();
+    if (label->wordWrap()) {
+        tip->resize(maximumWidth, label->heightForWidth(labelWidth) + verticalMargins);
+    } else {
+        tip->resize(label->sizeHint() + QSize(horizontalMargins, verticalMargins));
+    }
+    if (!anchor || !area.isValid())
+        return;
+
+    const auto margins = tip->layout()->contentsMargins();
+    const int width = tip->width();
+    const int height = tip->height();
+    const int above = target.top() - height;
+    const int below = target.bottom() + 1;
+    const int left = target.left() - width;
+    const int right = target.right() + 1;
+    int x = target.left() + target.width() / 2 - width / 2;
+    int y;
+
+    if (position == NToolTipPosition::LEFT || position == NToolTipPosition::RIGHT) {
+        const bool preferLeft = position == NToolTipPosition::LEFT;
+        x = preferLeft ? left : right;
+        if (preferLeft && left < area.left() && right + width - 1 <= area.right())
+            x = right;
+        else if (!preferLeft && right + width - 1 > area.right() && left >= area.left())
+            x = left;
+        y = target.top() + (target.height() - height) / 2;
+    } else {
+        if (position == NToolTipPosition::TOP_LEFT || position == NToolTipPosition::BOTTOM_LEFT)
+            x = target.left() - margins.left();
+        else if (position == NToolTipPosition::TOP_RIGHT || position == NToolTipPosition::BOTTOM_RIGHT)
+            x = right - width + margins.right();
+
+        const bool preferAbove = position != NToolTipPosition::BOTTOM
+                              && position != NToolTipPosition::BOTTOM_LEFT
+                              && position != NToolTipPosition::BOTTOM_RIGHT;
+        y = preferAbove ? above : below;
+        if (preferAbove && above < area.top() && below + height - 1 <= area.bottom())
+            y = below;
+        else if (!preferAbove && below + height - 1 > area.bottom() && above >= area.top())
+            y = above;
+    }
+
+    tip->move(qBound(area.left(), x, qMax(area.left(), area.right() - width + 1)),
+              qBound(area.top(), y, qMax(area.top(), area.bottom() - height + 1)));
+}
+
+void NToolTipPrivate::restartTimer() {
+    timer->stop();
+    if (duration > 0) {
+        const int remainingFade = opacityAnimation->duration() - opacityAnimation->currentTime();
+        timer->start(int(qMin<qint64>(qint64(duration) + remainingFade, std::numeric_limits<int>::max())));
+    }
+}
 
 void NToolTipPrivate::updateStyle() {
     if (!q_ptr)
@@ -148,15 +124,8 @@ void NToolTipPrivate::updateStyle() {
     container->setStyleSheet(containerStyle);
     label->setStyleSheet(labelStyle);
 
-    shadowEffect->setColor(QColor(0, 0, 0, 50));
-    shadowEffect->setBlurRadius(_pShadowRadius);
-    shadowEffect->setOffset(0, 5);
-}
-
-void NToolTipPrivate::ensureLayoutSized() {
-    if (layoutSized || !q_ptr || !label)
-        return;
-    label->adjustSize();
-    q_ptr->adjustSize();
-    layoutSized = true;
+    if (shadowEffect)
+        shadowEffect->setBlurRadius(_pShadowRadius);
+    if (q_ptr->isVisible())
+        updateGeometry();
 }

@@ -1,7 +1,10 @@
+#include <QFocusEvent>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QPointer>
 #include <QShowEvent>
 #include <QtNativeUI/NToolTip.h>
 #include "../private/ntooltip_p.h"
@@ -37,7 +40,6 @@ void NToolTip::init() {
     d->containerLayout = new QHBoxLayout(d->container);
     d->label           = new QLabel(d->text, this);
 
-    d->themeMode = nTheme->themeMode();
     d->isDark    = nTheme->isDarkMode();
 
     d->_pBorderRadius   = NDesignToken(NDesignTokenKey::CornerRadiusDefault).toInt();
@@ -73,17 +75,25 @@ void NToolTip::init() {
     connect(d->timer, &QTimer::timeout, this, &NToolTip::hide);
 
     setAttribute(Qt::WA_TransparentForMouseEvents);
+    setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_TranslucentBackground);
-    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
+    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
 
     d->container->setObjectName("container");
     d->label->setObjectName("contentLabel");
 
     d->updateStyle();
 
-    connect(nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode mode) {
+    const auto updateStyle = [d] { d->updateStyle(); };
+    for (const auto changed : {&NToolTip::pLightBackgroundColorChanged, &NToolTip::pDarkBackgroundColorChanged,
+                               &NToolTip::pLightTextColorChanged, &NToolTip::pDarkTextColorChanged,
+                               &NToolTip::pLightBorderColorChanged, &NToolTip::pDarkBorderColorChanged,
+                               &NToolTip::pBorderRadiusChanged, &NToolTip::pContentPaddingChanged,
+                               &NToolTip::pShadowRadiusChanged})
+        connect(this, changed, this, updateStyle);
+
+    connect(nTheme, &NTheme::themeModeChanged, this, [this] {
         Q_D(NToolTip);
-        d->themeMode = mode;
         d->isDark    = nTheme->isDarkMode();
         d->updateStyle();
     });
@@ -98,13 +108,12 @@ QString NToolTip::text() const {
 
 void NToolTip::setText(const QString& text) {
     Q_D(NToolTip);
+    if (d->text == text)
+        return;
     d->text = text;
     d->label->setText(text);
-    if (d->layoutSized) {
-        d->label->adjustSize();
-        d->container->adjustSize();
-        adjustSize();
-    }
+    if (isVisible())
+        d->updateGeometry();
 }
 
 int NToolTip::duration() const {
@@ -114,27 +123,32 @@ int NToolTip::duration() const {
 
 void NToolTip::setDuration(int duration) {
     Q_D(NToolTip);
+    if (d->duration == duration)
+        return;
     d->duration = duration;
+    if (isVisible())
+        d->restartTimer();
 }
 
 void NToolTip::adjustPosition(QWidget* widget, NToolTipPosition position) {
-    NToolTipPositionManager* manager = NToolTipPositionManager::create(position);
-    move(manager->position(this, widget));
-    delete manager;
+    if (!widget)
+        return;
+    Q_D(NToolTip);
+    d->anchor = widget;
+    d->position = position;
+    d->updateGeometry();
 }
 
 void NToolTip::showEvent(QShowEvent* event) {
     Q_D(NToolTip);
-    d->ensureLayoutSized();
+    d->updateGeometry();
 
+    setWindowOpacity(0.0);
     d->opacityAnimation->setStartValue(0.0);
     d->opacityAnimation->setEndValue(1.0);
     d->opacityAnimation->start();
 
-    d->timer->stop();
-    if (d->duration > 0) {
-        d->timer->start(d->duration + d->opacityAnimation->duration());
-    }
+    d->restartTimer();
 
     QFrame::showEvent(event);
 }
@@ -142,6 +156,7 @@ void NToolTip::showEvent(QShowEvent* event) {
 void NToolTip::hideEvent(QHideEvent* event) {
     Q_D(NToolTip);
     d->timer->stop();
+    d->opacityAnimation->stop();
     QFrame::hideEvent(event);
 }
 
@@ -154,22 +169,23 @@ void NToolTip::showText(const QString& text, QWidget* parent, NToolTipPosition p
     if (!parent)
         return;
 
-    static NToolTip* tooltip = nullptr;
+    static QPointer<NToolTip> tooltip;
 
-    if (!tooltip || !tooltip->isVisible()) {
-        if (tooltip)
-            delete tooltip;
+    if (!tooltip || tooltip->parentWidget() != parent->window()) {
+        delete tooltip.data();
         tooltip = createToolTip(text, parent);
     } else {
         tooltip->setText(text);
     }
 
     tooltip->adjustPosition(parent, position);
+    if (tooltip->isVisible())
+        tooltip->d_func()->restartTimer();
     tooltip->show();
 }
 
 NToolTipFilter::NToolTipFilter(QWidget* parent, int showDelay, NToolTipPosition position)
-    : QObject(parent), tooltipDelay(showDelay), position(position) {
+    : QObject(parent), tooltipDelay(qMax(0, showDelay)), position(position) {
     timer = new QTimer(this);
     timer->setSingleShot(true);
     connect(timer, &QTimer::timeout, this, &NToolTipFilter::showToolTip);
@@ -181,6 +197,7 @@ NToolTipFilter::NToolTipFilter(QWidget* parent, int showDelay, NToolTipPosition 
 
 NToolTipFilter::~NToolTipFilter() {
     if (tooltip) {
+        tooltip->hide();
         tooltip->deleteLater();
         tooltip = nullptr;
     }
@@ -190,22 +207,35 @@ bool NToolTipFilter::eventFilter(QObject* watched, QEvent* event) {
     if (watched == parent()) {
         if (event->type() == QEvent::ToolTip) {
             return true;
-        } else if (event->type() == QEvent::Hide || event->type() == QEvent::Leave) {
+        } else if (event->type() == QEvent::ToolTipChange || event->type() == QEvent::EnabledChange) {
+            if (!canShowToolTip())
+                hideToolTip();
+            else if (tooltip && tooltip->isVisible())
+                showToolTip();
+        } else if (event->type() == QEvent::Hide || event->type() == QEvent::ParentChange) {
             hideToolTip();
+        } else if (event->type() == QEvent::Leave) {
+            isEnter = false;
+            if (!keyboardFocus)
+                hideToolTip();
         } else if (event->type() == QEvent::Enter) {
-            isEnter               = true;
-            QWidget* parentWidget = qobject_cast<QWidget*>(parent());
-
-            if (canShowToolTip()) {
-                if (!tooltip) {
-                    tooltip = createToolTip();
-                }
-
-                int t = parentWidget->toolTipDuration() > 0 ? parentWidget->toolTipDuration() : -1;
-                tooltip->setDuration(t);
-
+            isEnter = true;
+            if (canShowToolTip())
                 timer->start(tooltipDelay);
-            }
+        } else if (event->type() == QEvent::FocusIn) {
+            const auto reason = static_cast<QFocusEvent*>(event)->reason();
+            keyboardFocus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
+                         || reason == Qt::ShortcutFocusReason;
+            if (keyboardFocus && canShowToolTip())
+                timer->start(tooltipDelay);
+        } else if (event->type() == QEvent::FocusOut) {
+            keyboardFocus = false;
+            if (!isEnter)
+                hideToolTip();
+        } else if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape
+                   && (timer->isActive() || (tooltip && tooltip->isVisible()))) {
+            hideToolTip();
+            return true;
         } else if (event->type() == QEvent::MouseButtonPress) {
             hideToolTip();
         }
@@ -221,6 +251,7 @@ NToolTip* NToolTipFilter::createToolTip() {
 
 void NToolTipFilter::hideToolTip() {
     isEnter = false;
+    keyboardFocus = false;
     timer->stop();
     if (tooltip) {
         tooltip->hide();
@@ -228,20 +259,35 @@ void NToolTipFilter::hideToolTip() {
 }
 
 void NToolTipFilter::showToolTip() {
-    if (!isEnter)
+    if ((!isEnter && !keyboardFocus) || !canShowToolTip())
         return;
 
     QWidget* parentWidget = qobject_cast<QWidget*>(parent());
+    if (!tooltip || tooltip->parentWidget() != parentWidget->window()) {
+        delete tooltip;
+        tooltip = createToolTip();
+        connect(tooltip, &QObject::destroyed, this, [this] { tooltip = nullptr; });
+    }
+    tooltip->setDuration(parentWidget->toolTipDuration());
     tooltip->setText(parentWidget->toolTip());
     tooltip->adjustPosition(parentWidget, position);
     tooltip->show();
 }
 
-void NToolTipFilter::setShowDelay(int delay) { tooltipDelay = delay; }
+void NToolTipFilter::setShowDelay(int delay) {
+    tooltipDelay = qMax(0, delay);
+    if (timer->isActive())
+        timer->start(tooltipDelay);
+}
 
-void NToolTipFilter::setPosition(NToolTipPosition pos) { position = pos; }
+void NToolTipFilter::setPosition(NToolTipPosition pos) {
+    position = pos;
+    if (tooltip && tooltip->isVisible())
+        tooltip->adjustPosition(qobject_cast<QWidget*>(parent()), position);
+}
 
 bool NToolTipFilter::canShowToolTip() const {
     QWidget* parentWidget = qobject_cast<QWidget*>(parent());
-    return parentWidget && !parentWidget->toolTip().isEmpty() && parentWidget->isEnabled();
+    return parentWidget && parentWidget->isVisible() && parentWidget->isEnabled()
+        && !parentWidget->toolTip().isEmpty();
 }

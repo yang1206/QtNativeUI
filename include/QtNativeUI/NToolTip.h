@@ -82,6 +82,7 @@ class QTNATIVEUI_EXPORT NToolTipFilter : public QObject {
     bool      canShowToolTip() const;
 
     bool             isEnter      = false;
+    bool             keyboardFocus = false;
     NToolTip*        tooltip      = nullptr;
     int              tooltipDelay = 300;
     NToolTipPosition position;

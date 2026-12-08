@@ -6,7 +6,7 @@
 #define NTOOLTIP_P_H
 
 #include <QObject>
-#include <QPoint>
+#include <QPointer>
 #include <QtNativeUI/NToolTip.h>
 #include "QtNativeUI/NEnums.h"
 
@@ -16,58 +16,6 @@ class QHBoxLayout;
 class QWidget;
 class QPropertyAnimation;
 class QTimer;
-
-class NToolTipPositionManager {
-  public:
-    NToolTipPositionManager() {}
-    virtual ~NToolTipPositionManager() {}
-
-    QPoint position(NToolTip* tooltip, QWidget* parent);
-
-    virtual QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) = 0;
-
-    static NToolTipPositionManager* create(NToolTipPosition position);
-};
-
-class TopToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class BottomToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class LeftToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class RightToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class TopLeftToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class TopRightToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class BottomLeftToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
-
-class BottomRightToolTipManager : public NToolTipPositionManager {
-  public:
-    QPoint calculatePosition(NToolTip* tooltip, QWidget* parent) override;
-};
 
 class NToolTipPrivate : public QObject {
     Q_OBJECT
@@ -99,12 +47,13 @@ class NToolTipPrivate : public QObject {
     QGraphicsDropShadowEffect* shadowEffect     = nullptr;
     QTimer*                    timer            = nullptr;
 
-    NThemeType::ThemeMode themeMode;
+    QPointer<QWidget> anchor;
+    NToolTipPosition position = NToolTipPosition::TOP;
     bool                  isDark = false;
-    bool                  layoutSized = false;
 
     void updateStyle();
-    void ensureLayoutSized();
+    void updateGeometry();
+    void restartTimer();
 };
 
 #endif // NTOOLTIP_P_H

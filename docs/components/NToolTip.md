@@ -4,6 +4,8 @@
 
 工具提示是一个浮动的提示窗口，用于显示关于控件的简短说明。NToolTip 提供了现代化的外观、自动定位、动画效果和丰富的自定义选项。
 
+长文本会自动换行，提示的默认宽度上限为 360 个逻辑像素，并受屏幕可用宽度限制。
+
 ### 基本用法
 
 ```cpp
@@ -36,11 +38,11 @@ NPushButton* button = new NPushButton("悬停查看提示");
 // 创建工具提示过滤器
 NToolTipFilter* filter = new NToolTipFilter(button, 300, NToolTipPosition::TOP);
 
-// 设置工具提示文本
-NToolTip* tooltip = NToolTip::createToolTip("这是一个自动显示的工具提示", button);
+button->setToolTip("这是一个自动显示的工具提示");
 
-// 当鼠标进入按钮时自动显示工具提示
 ```
+
+鼠标悬停或用 Tab、Shift+Tab 聚焦控件后，提示会按指定延迟显示。按 Esc 可以关闭提示。提示弹出时，键盘焦点仍留在目标控件上。
 
 ### 定位选项
 
@@ -208,17 +210,17 @@ for (int i = 0; i < items.size(); ++i) {
 ```cpp
 // 创建标签
 QLabel* label = new QLabel("悬停查看动态提示");
+label->setToolTip("动态提示 - 计数：0");
 
 // 创建工具提示过滤器
-NToolTipFilter* filter = new NToolTipFilter(label, 500, NToolTipPosition::TOP);
+new NToolTipFilter(label, 500, NToolTipPosition::TOP);
 
 // 动态更新工具提示
 int counter = 0;
-QTimer* timer = new QTimer();
-connect(timer, &QTimer::timeout, [=]() mutable {
+QTimer* timer = new QTimer(label);
+QObject::connect(timer, &QTimer::timeout, label, [=]() mutable {
     counter++;
-    QString tooltipText = QString("动态提示 - 计数：%1").arg(counter);
-    filter->showToolTip();
+    label->setToolTip(QString("动态提示 - 计数：%1").arg(counter));
 });
 
 timer->start(1000);
@@ -254,20 +256,13 @@ NToolTipFilter* filter = new NToolTipFilter(button, 1000, NToolTipPosition::TOP)
 // 修改延迟时间
 filter->setShowDelay(500);
 
-// 创建工具提示
-NToolTip* tooltip = NToolTip::createToolTip("这是一个延迟显示的工具提示", button);
+button->setToolTip("这是一个延迟显示的工具提示");
 ```
 
 ### 隐藏工具提示
 
 ```cpp
-// 创建工具提示过滤器
-NToolTipFilter* filter = new NToolTipFilter(nullptr, 300, NToolTipPosition::TOP);
-
-// 显示工具提示
-filter->showToolTip();
-
-// 隐藏工具提示
+// 隐藏过滤器当前显示的提示，或取消正在等待的提示
 filter->hideToolTip();
 ```
 
@@ -290,7 +285,7 @@ filter->hideToolTip();
 
 | 方法 | 说明 | 参数/返回值 |
 |------|------|-----------|
-| `setDuration(int duration)` | 设置显示时长 | 时长（毫秒） |
+| `setDuration(int duration)` | 设置自动隐藏前的显示时长 | 毫秒，非正数表示不自动隐藏 |
 | `duration()` | 获取显示时长 | 返回 `int` |
 
 ### 定位
@@ -343,6 +338,8 @@ filter->hideToolTip();
 | `setPosition(NToolTipPosition position)` | 设置显示位置 | 位置枚举值 |
 
 ## 定位选项
+
+指定的一侧空间不足时，提示优先显示在目标的对侧，再将位置限制在屏幕可用区域内。
 
 | 位置 | 说明 |
 |------|------|

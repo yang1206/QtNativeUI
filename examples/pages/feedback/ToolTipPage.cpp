@@ -6,14 +6,15 @@
 #include <QtNativeUI/NToolTip.h>
 
 ToolTipPage::ToolTipPage(QWidget* parent)
-    : BasePage("ToolTip 工具提示", "鼠标悬停时显示的提示信息，支持多种位置。", parent) {
+    : BasePage("ToolTip 工具提示", "鼠标悬停或按 Tab 聚焦时显示提示，长文本会自动换行。", parent) {
 
     QHBoxLayout* basicLayout = new QHBoxLayout();
     basicLayout->setSpacing(16);
 
     NPushButton* topButton = new NPushButton("顶部提示");
     topButton->setFixedSize(120, 40);
-    topButton->setToolTip("这是顶部的工具提示");
+    topButton->setToolTip("这是顶部的工具提示。鼠标悬停或按 Tab 聚焦都可以查看这段说明。"
+                          "较长的文字会自动换行，按 Esc 可以关闭提示。");
     new NToolTipFilter(topButton, 300, NToolTipPosition::TOP);
 
     NPushButton* bottomButton = new NPushButton("底部提示");
