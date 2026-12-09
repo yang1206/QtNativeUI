@@ -239,7 +239,7 @@ void NNavigationTreeView::finishGroupAnimation() {
     if (!_groupAnimation) return;
     const bool active = !_groupRows.isNull() || !_followingRows.isNull() || _animatedGroup.isValid();
     _groupAnimation->stop();
-    _animatedGroup = {};
+    _animatedGroup = QPersistentModelIndex();
     _groupRows = _followingRows = QPixmap();
     if (active) {
         QTreeView::updateGeometries();
