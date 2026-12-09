@@ -302,6 +302,10 @@ void tst_NTreeView::destroyModelAndSelectionModel() {
     view.setCurrentIndex(next.index(1, 0));
     delete selection;
     snapshot(view);
+    QVERIFY(view.selectionModel());
+    QCOMPARE(view.selectionModel()->model(), &next);
+    view.setCurrentIndex(next.index(0, 0));
+    QVERIFY(hasMarkAt(view, view.currentIndex()));
     auto* replacement = new QItemSelectionModel(&next, &view);
     view.setSelectionModel(replacement);
     view.setCurrentIndex(next.index(2, 0));

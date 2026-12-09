@@ -13,6 +13,7 @@
 class NToolButtonPrivate;
 class QTNATIVEUI_EXPORT NToolButton : public QToolButton {
     Q_OBJECT
+    Q_PROPERTY(bool loading READ isLoading WRITE setLoading NOTIFY loadingChanged)
     Q_Q_CREATE(NToolButton)
     Q_PROPERTY_CREATE_Q_H(int, BorderRadius)
     Q_PROPERTY_CREATE_Q_H(QColor, LightDefaultColor)
@@ -40,6 +41,10 @@ class QTNATIVEUI_EXPORT NToolButton : public QToolButton {
     explicit NToolButton(QString text, QWidget* parent = nullptr);
     ~NToolButton();
 
+    bool isLoading() const;
+    void setLoading(bool loading);
+    Q_SIGNAL void loadingChanged(bool loading);
+
     void       setButtonType(ButtonType type);
     ButtonType buttonType() const;
 
@@ -57,6 +62,8 @@ class QTNATIVEUI_EXPORT NToolButton : public QToolButton {
     void setToolButtonStyle(Qt::ToolButtonStyle style);
 
   protected:
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -72,6 +79,11 @@ class QTNATIVEUI_EXPORT NToolButton : public QToolButton {
     void drawText(QPainter* painter);
 
   private:
+    QRect iconRect() const;
+    void paintIcon(QPainter* painter, const QRect& area);
+    QColor backgroundColor() const;
+    QColor foregroundColor() const;
+    void syncLoadingTimer();
     void init();
     void updateAccentColors();
     void updateFluentIcon();

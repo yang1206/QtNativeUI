@@ -1,6 +1,7 @@
 #include "./ToolButtonPage.h"
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QtNativeUI/NToolButton.h>
 
@@ -94,6 +95,26 @@ ToolButtonPage::ToolButtonPage(QWidget* parent)
 
     mainLayout->addWidget(new QLabel("透明背景："));
     mainLayout->addLayout(transparentLayout);
+
+    auto* loadingLayout = new QHBoxLayout();
+    auto* loadingButton = new NToolButton(tr("开始加载"));
+    loadingButton->setFixedSize(120, 40);
+    loadingButton->setFluentIcon(NRegularIconType::NoteAdd16Regular, 16);
+    loadingButton->setButtonType(NToolButton::Accent);
+    loadingLayout->addWidget(loadingButton);
+    loadingLayout->addStretch();
+    connect(loadingButton, &NToolButton::clicked, loadingButton, [this, loadingButton] {
+        loadingButton->setText(tr("加载中"));
+        loadingButton->setEnabled(false);
+        loadingButton->setLoading(true);
+        QTimer::singleShot(2400, loadingButton, [this, loadingButton] {
+            loadingButton->setLoading(false);
+            loadingButton->setText(tr("开始加载"));
+            loadingButton->setEnabled(true);
+        });
+    });
+    mainLayout->addWidget(new QLabel(tr("加载状态：")));
+    mainLayout->addLayout(loadingLayout);
 
     addSection("ToolButton 完整示例", mainLayout);
 }

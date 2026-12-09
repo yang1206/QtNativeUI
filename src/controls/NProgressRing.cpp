@@ -1,8 +1,6 @@
 #include <QEvent>
 #include <QPainter>
-#include <QParallelAnimationGroup>
 #include <QResizeEvent>
-#include <QSequentialAnimationGroup>
 #include <QtNativeUI/NProgressRing.h>
 #include "../private/nprogressring_p.h"
 #include "QtNativeUI/NTheme.h"
@@ -338,24 +336,15 @@ void NProgressRing::drawText(QPainter* painter) {
     QString text = format();
 
     int percent = 0;
-    if (maximum() > minimum()) {
-        percent = static_cast<int>((value() - minimum()) * 100.0 / (maximum() - minimum()));
-    }
+    if (maximum() > minimum())
+        percent = static_cast<int>((qreal(value()) - minimum()) * 100.0 / (qreal(maximum()) - minimum()));
 
     if (text.isEmpty()) {
         text = QString("%1%").arg(percent);
     } else {
-        // 替换占位符，确保不会有除零错误
-        if (maximum() > minimum()) {
-            text = text.replace("%p", QString::number(percent))
-                       .replace("%v", QString::number(value()))
-                       .replace("%m", QString::number(maximum()));
-        } else {
-            // 处理最大值等于最小值的情况
-            text = text.replace("%p", "0")
-                       .replace("%v", QString::number(value()))
-                       .replace("%m", QString::number(maximum()));
-        }
+        text.replace("%p", QString::number(percent))
+            .replace("%v", QString::number(value()))
+            .replace("%m", QString::number(maximum()));
     }
 
     painter->save();

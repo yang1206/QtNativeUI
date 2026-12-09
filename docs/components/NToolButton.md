@@ -287,6 +287,18 @@ auto updateButtonState = [=]() {
 };
 ```
 
+### 加载状态
+
+`setLoading(true)` 在图标位置显示循环进度环，`setLoading(false)` 恢复调用者设置的图标。默认关闭。按钮隐藏时动画暂停，禁用时仍可显示加载状态。按钮文字、启用状态和业务逻辑由调用者控制。
+
+```cpp
+button->setLoading(true);
+// 操作结束后
+button->setLoading(false);
+```
+
+`isLoading()` 返回当前状态，`loadingChanged(bool)` 在状态变化时发出。纯文本模式保留现有文本布局。
+
 ## API
 
 ### 构造函数

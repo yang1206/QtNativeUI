@@ -6,14 +6,9 @@
 #include <QtNativeUI/NProgressRing.h>
 #include "QtNativeUI/NEnums.h"
 
-class QParallelAnimationGroup;
-class QSequentialAnimationGroup;
-
 class NProgressRingPrivate : public QObject {
     Q_OBJECT
     Q_PROPERTY(qreal progressPosition READ progressPosition WRITE setProgressPosition)
-    Q_PROPERTY(qreal startAngle READ startAngle WRITE setStartAngle)
-    Q_PROPERTY(qreal spanAngle READ spanAngle WRITE setSpanAngle)
     Q_D_CREATE(NProgressRing)
     Q_PROPERTY_CREATE_D(QColor, LightTrackColor)
     Q_PROPERTY_CREATE_D(QColor, DarkTrackColor)
@@ -74,27 +69,17 @@ class NProgressRingPrivate : public QObject {
     QColor getBarColorForState() const;
 
     qreal startAngle() const { return _startAngle; }
-    void  setStartAngle(qreal angle);
-
-    qreal spanAngle() const;
-    void  setSpanAngle(qreal angle);
+    qreal spanAngle() const { return _spanAngle; }
 
   private:
     bool _isPaused{false};
     bool _isError{false};
 
-    QPropertyAnimation*        _startAngleAni1{nullptr};
-    QPropertyAnimation*        _startAngleAni2{nullptr};
-    QPropertyAnimation*        _spanAngleAni1{nullptr};
-    QPropertyAnimation*        _spanAngleAni2{nullptr};
-    QSequentialAnimationGroup* _startAngleAniGroup{nullptr};
-    QSequentialAnimationGroup* _spanAngleAniGroup{nullptr};
-    QParallelAnimationGroup*   _indeterminateAnimationGroup{nullptr};
+    QVariantAnimation* _indeterminateAnimation{nullptr};
 
     qreal _startAngle{0.0};
     qreal _spanAngle{0.0};
 
-    qreal _pausedProgressPosition{0.0};
 };
 
 #endif // QTNATIVEUI_NPROGRESSRING_P_H

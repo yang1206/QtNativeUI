@@ -1,6 +1,5 @@
 #include "nprogressring_p.h"
-#include <QParallelAnimationGroup>
-#include <QSequentialAnimationGroup>
+
 #include "QtNativeUI/NProgressRing.h"
 #include "QtNativeUI/NTheme.h"
 
@@ -9,48 +8,24 @@ NProgressRingPrivate::NProgressRingPrivate(QObject* parent) : QObject(parent) {
     _progressAnimation->setEasingCurve(QEasingCurve::OutQuad);
     _progressAnimation->setDuration(200);
 
-    _startAngleAni1 = new QPropertyAnimation(this, "startAngle");
-    _startAngleAni1->setDuration(1000);
-    _startAngleAni1->setStartValue(0.0);
-    _startAngleAni1->setEndValue(450.0);
-    _startAngleAni1->setEasingCurve(QEasingCurve::Linear);
-
-    _startAngleAni2 = new QPropertyAnimation(this, "startAngle");
-    _startAngleAni2->setDuration(1000);
-    _startAngleAni2->setStartValue(450.0);
-    _startAngleAni2->setEndValue(1080.0);
-    _startAngleAni2->setEasingCurve(QEasingCurve::Linear);
-
-    _startAngleAniGroup = new QSequentialAnimationGroup(this);
-    _startAngleAniGroup->addAnimation(_startAngleAni1);
-    _startAngleAniGroup->addAnimation(_startAngleAni2);
-
-    _spanAngleAni1 = new QPropertyAnimation(this, "spanAngle");
-    _spanAngleAni1->setDuration(1000);
-    _spanAngleAni1->setStartValue(0.0);
-    _spanAngleAni1->setEndValue(180.0);
-    _spanAngleAni1->setEasingCurve(QEasingCurve::InOutQuad);
-
-    _spanAngleAni2 = new QPropertyAnimation(this, "spanAngle");
-    _spanAngleAni2->setDuration(1000);
-    _spanAngleAni2->setStartValue(180.0);
-    _spanAngleAni2->setEndValue(0.0);
-    _spanAngleAni2->setEasingCurve(QEasingCurve::InOutQuad);
-
-    _spanAngleAniGroup = new QSequentialAnimationGroup(this);
-    _spanAngleAniGroup->addAnimation(_spanAngleAni1);
-    _spanAngleAniGroup->addAnimation(_spanAngleAni2);
-
-    _indeterminateAnimationGroup = new QParallelAnimationGroup(this);
-    _indeterminateAnimationGroup->addAnimation(_startAngleAniGroup);
-    _indeterminateAnimationGroup->addAnimation(_spanAngleAniGroup);
-    _indeterminateAnimationGroup->setLoopCount(-1);
+    _indeterminateAnimation = new QVariantAnimation(this);
+    _indeterminateAnimation->setDuration(2000);
+    _indeterminateAnimation->setStartValue(0.0);
+    _indeterminateAnimation->setEndValue(2.0);
+    _indeterminateAnimation->setLoopCount(-1);
+    connect(_indeterminateAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        const qreal phase = value.toReal();
+        const bool first = phase < 1;
+        const qreal part = first ? phase : phase - 1;
+        const qreal span = QEasingCurve(QEasingCurve::InOutQuad).valueForProgress(part) * 180;
+        _startAngle = first ? part * 450 : 450 + part * 630;
+        _spanAngle = first ? span : 180 - span;
+        if (q_ptr)
+            q_ptr->update();
+    });
 }
 
-NProgressRingPrivate::~NProgressRingPrivate() {
-    delete _progressAnimation;
-    delete _indeterminateAnimationGroup;
-}
+NProgressRingPrivate::~NProgressRingPrivate() { delete _progressAnimation; }
 
 QColor NProgressRingPrivate::getTrackColor() const {
     QColor color;
@@ -78,11 +53,7 @@ QColor NProgressRingPrivate::getTextColor() const {
 }
 
 int NProgressRingPrivate::calculateAngle() const {
-    if (_maximum == _minimum)
-        return 0;
-
-    qreal progress = _maximum == _minimum ? 0 : _progressPosition;
-    return qRound(360 * progress);
+    return qRound(360 * _progressPosition);
 }
 
 void NProgressRingPrivate::setProgressPosition(qreal position) {
@@ -103,20 +74,18 @@ void NProgressRingPrivate::startProgressAnimation(qreal endValue) {
 }
 
 void NProgressRingPrivate::startIndeterminateAnimations() {
-    if (!_pAnimationEnabled || !q_ptr)
+    if (!_pAnimationEnabled || !q_ptr || _indeterminateAnimation->state() == QAbstractAnimation::Running)
         return;
     _startAngle = 0.0;
     _spanAngle  = 0.0;
 
-    if (_indeterminateAnimationGroup->state() != QAbstractAnimation::Running) {
-        _indeterminateAnimationGroup->start();
-    }
+    _indeterminateAnimation->start();
 
     _isAnimationRunning = true;
 }
 
 void NProgressRingPrivate::stopIndeterminateAnimation() {
-    _indeterminateAnimationGroup->stop();
+    _indeterminateAnimation->stop();
     _startAngle         = 0.0;
     _spanAngle          = 0.0;
     _isAnimationRunning = false;
@@ -161,16 +130,15 @@ void NProgressRingPrivate::setPaused(bool paused) {
         if (_progressAnimation->state() == QPropertyAnimation::Running)
             _progressAnimation->pause();
 
-        if (_indeterminateAnimationGroup->state() == QAbstractAnimation::Running)
-            _indeterminateAnimationGroup->pause();
-        _pausedProgressPosition = _progressPosition;
+        if (_indeterminateAnimation->state() == QAbstractAnimation::Running)
+            _indeterminateAnimation->pause();
     } else {
         if (!_isError) {
             if (_progressAnimation->state() == QPropertyAnimation::Paused)
                 _progressAnimation->resume();
 
-            if (q_ptr && _minimum == _maximum && _indeterminateAnimationGroup->state() == QAbstractAnimation::Paused)
-                _indeterminateAnimationGroup->resume();
+            if (q_ptr && _minimum == _maximum && _indeterminateAnimation->state() == QAbstractAnimation::Paused)
+                _indeterminateAnimation->resume();
         }
     }
 
@@ -186,27 +154,13 @@ void NProgressRingPrivate::setError(bool error) {
 
     if (error) {
         _progressAnimation->stop();
-        _indeterminateAnimationGroup->stop();
+        _indeterminateAnimation->stop();
     } else {
         if (!_isPaused && q_ptr) {
             updateAnimations();
         }
     }
 
-    if (q_ptr)
-        q_ptr->update();
-}
-
-void NProgressRingPrivate::setStartAngle(qreal angle) {
-    _startAngle = angle;
-    if (q_ptr)
-        q_ptr->update();
-}
-
-qreal NProgressRingPrivate::spanAngle() const { return _spanAngle; }
-
-void NProgressRingPrivate::setSpanAngle(qreal angle) {
-    _spanAngle = angle;
     if (q_ptr)
         q_ptr->update();
 }

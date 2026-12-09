@@ -6,6 +6,7 @@
 #define NTOOLBUTTON_P_H
 #include <QtNativeUI/NEnums.h>
 #include <QtNativeUI/NToolButton.h>
+#include <QTimer>
 
 class NToolButtonPrivate : public QObject {
     Q_OBJECT
@@ -52,7 +53,6 @@ class NToolButtonPrivate : public QObject {
     QColor _accentDisabledTextColor;
 
     bool         _useCustomAccent{false};
-    NAccentColor _customAccentColor = NAccentColor::fromColor(QColor(0x00, 0x6B, 0xD4));
 
     // 存储图标信息
     struct FluentIconInfo {
@@ -69,7 +69,10 @@ class NToolButtonPrivate : public QObject {
     bool _userSetStyle{false};
     
     mutable QColor _cachedBackgroundColor;
-    mutable QColor _cachedTextColor;
+    bool loading = false;
+    int loadingAngle = 0;
+    QTimer* loadingTimer = nullptr;
+    QRect loadingPaintArea;
     mutable bool _colorCacheValid = false;
     
     void invalidateColorCache() { _colorCacheValid = false; }

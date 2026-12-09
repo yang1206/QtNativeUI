@@ -5,8 +5,12 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QStyleOption>
@@ -14,7 +18,11 @@
 #include <QTimer>
 
 #include <QtNativeUI/NTheme.h>
+#include <QtNativeUI/NProgressRing.h>
 #include <QtNativeUI/NToolButton.h>
+#ifdef Q_OS_WIN
+#include <QtCore/qt_windows.h>
+#endif
 
 class TestNToolButton : public NToolButton {
   public:
@@ -44,6 +52,10 @@ class tst_NToolButton : public QObject {
     void deleteInHandler();
     void emptyMenu();
     void buttonType();
+    void loadingPreservesIcon();
+    void loadingFollowsVisibility();
+    void progressRingStillAnimatesAndPauses();
+    void measureLoading();
 
     // NToolButton特有功能测试
     void fluentIcon();
@@ -85,6 +97,7 @@ class tst_NToolButton : public QObject {
     void sendMouseClick();
 
   private:
+    void measureLoadingMode(const QByteArray& mode);
     QPointer<QWidget> m_menu;
     NToolButton*      testWidget;
 };
@@ -882,6 +895,198 @@ void tst_NToolButton::internationalization() {
     QSize unicodeSize = unicodeButton.sizeHint();
     QVERIFY(unicodeSize.width() > 0);
     QVERIFY(unicodeSize.height() > 0);
+}
+
+void tst_NToolButton::loadingPreservesIcon() {
+    NToolButton button(QStringLiteral("Loading"));
+    QPixmap icon(16, 16);
+    icon.fill(Qt::red);
+    button.setIcon(QIcon(icon));
+    const auto original = button.icon().cacheKey();
+    QSignalSpy changed(&button, SIGNAL(loadingChanged(bool)));
+    QVERIFY(!button.property("loading").toBool());
+    button.resize(120, 40);
+    button.setEnabled(false);
+    button.show();
+    const auto normal = button.grab().toImage();
+    QVERIFY(button.setProperty("loading", true));
+    QVERIFY(button.setProperty("loading", true));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(button.icon().cacheKey(), original);
+    QVERIFY(!button.isEnabled());
+    QVERIFY(button.grab().toImage() != normal);
+    QVERIFY(button.setProperty("loading", false));
+    QCOMPARE(changed.count(), 2);
+    QCOMPARE(button.grab().toImage(), normal);
+
+    button.setToolButtonStyle(Qt::ToolButtonTextOnly);
+    const QSize textOnlySize = button.sizeHint();
+    const auto textOnly = button.grab().toImage();
+    button.setLoading(true);
+    QCOMPARE(button.sizeHint(), textOnlySize);
+    QCOMPARE(button.grab().toImage(), textOnly);
+
+    button.setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    button.resize(120, 70);
+    const auto originalTheme = nTheme->themeMode();
+    nTheme->setThemeMode(NThemeType::Light);
+    button.setEnabled(true);
+    const auto light = button.grab().toImage();
+    nTheme->setThemeMode(NThemeType::Dark);
+    const auto dark = button.grab().toImage();
+    nTheme->setThemeMode(originalTheme);
+    QVERIFY(light != dark);
+    QVERIFY(button.isLoading());
+    QCOMPARE(button.icon().cacheKey(), original);
+}
+
+void tst_NToolButton::loadingFollowsVisibility() {
+    QWidget parent;
+    NToolButton button(&parent);
+    button.resize(40, 40);
+    QVERIFY(button.setProperty("loading", true));
+    const auto hidden = button.grab().toImage();
+    QTest::qWait(140);
+    QCOMPARE(button.grab().toImage(), hidden);
+    parent.show();
+    const auto initial = button.grab().toImage();
+    QTRY_VERIFY(button.grab().toImage() != initial);
+    parent.hide();
+    const auto stopped = button.grab().toImage();
+    QTest::qWait(140);
+    QCOMPARE(button.grab().toImage(), stopped);
+}
+
+void tst_NToolButton::progressRingStillAnimatesAndPauses() {
+    NProgressRing ring;
+    ring.setIndeterminate(true);
+    ring.show();
+    const auto initial = ring.grab().toImage();
+    QTRY_VERIFY(ring.grab().toImage() != initial);
+    ring.pause();
+    const auto paused = ring.grab().toImage();
+    QTest::qWait(100);
+    QCOMPARE(ring.grab().toImage(), paused);
+    ring.resume();
+    QTRY_VERIFY(ring.grab().toImage() != paused);
+}
+
+void tst_NToolButton::measureLoading() {
+    const QByteArray mode = qgetenv("QTNATIVEUI_BUTTON_BENCH");
+    if (mode == "paired") {
+        measureLoadingMode("old");
+        measureLoadingMode("new");
+        measureLoadingMode("new");
+        measureLoadingMode("old");
+    } else if (mode == "old" || mode == "new" || mode == "plain" || mode == "plain-render") {
+        measureLoadingMode(mode);
+    } else {
+        QSKIP("Set QTNATIVEUI_BUTTON_BENCH to paired, old, new, plain or plain-render.");
+    }
+}
+
+void tst_NToolButton::measureLoadingMode(const QByteArray& mode) {
+#ifdef Q_OS_WIN
+    const int count = qBound(1, qEnvironmentVariableIntValue("QTNATIVEUI_BENCH_COUNT"), 32);
+    struct PaintCounter : QObject {
+        int paints = 0;
+        bool eventFilter(QObject*, QEvent* event) override {
+            if (event->type() == QEvent::Paint)
+                ++paints;
+            return false;
+        }
+    } counter;
+    QWidget window;
+    auto* layout = new QGridLayout(&window);
+    QVector<NToolButton*> buttons;
+    QVector<QTimer*> timers;
+    for (int index = 0; index < count; ++index) {
+        auto* button = new NToolButton(QStringLiteral("正在启动"), &window);
+        button->installEventFilter(&counter);
+        layout->addWidget(button, index / 8, index % 8);
+        buttons.append(button);
+        button->setFixedSize(120, 40);
+        button->setButtonType(NToolButton::Accent);
+        button->setFluentIcon(NRegularIconType::NoteAdd16Regular, 16);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setEnabled(false);
+        if (mode == "plain-render")
+            continue;
+        if (mode == "new") {
+            QVERIFY(button->setProperty("loading", true));
+            continue;
+        }
+        auto* timer = new QTimer(button);
+        timers.append(timer);
+        connect(timer, &QTimer::timeout, button, [button, mode, angle = 0]() mutable {
+            if (mode == "plain") {
+                button->update();
+                return;
+            }
+            const auto size = button->iconSize();
+            const auto dpr = button->devicePixelRatioF();
+            QPixmap frame(size * dpr);
+            frame.setDevicePixelRatio(dpr);
+            frame.fill(Qt::transparent);
+            {
+                QPainter painter(&frame);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(QPen(button->palette().color(QPalette::Disabled, QPalette::ButtonText),
+                                    1.5, Qt::SolidLine, Qt::RoundCap));
+                painter.drawArc(QRectF(QPointF(), size).adjusted(2, 2, -2, -2), angle * 16, 250 * 16);
+            }
+            button->setIcon(QIcon(frame));
+            angle = (angle + 24) % 360;
+        });
+        timer->setInterval(60);
+    }
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    for (auto* timer : timers)
+        timer->start();
+    const auto cpuTime = [] {
+        FILETIME created, exited, kernel, user;
+        GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+        const auto ticks = [](FILETIME time) { return (quint64(time.dwHighDateTime) << 32) | time.dwLowDateTime; };
+        return ticks(kernel) + ticks(user);
+    };
+    QTest::qWait(500);
+    counter.paints = 0;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    ULONG64 cyclesBefore = 0;
+    ULONG64 cyclesAfter = 0;
+    QVERIFY(QueryThreadCycleTime(GetCurrentThread(), &cyclesBefore));
+    const auto before = cpuTime();
+    const int durationMs = qMax(4000, qEnvironmentVariableIntValue("QTNATIVEUI_BENCH_MS"));
+    if (mode == "plain-render") {
+        const qreal dpr = buttons.first()->devicePixelRatioF();
+        QPixmap frame(buttons.first()->size() * dpr);
+        frame.setDevicePixelRatio(dpr);
+        while (elapsed.elapsed() < durationMs) {
+            for (auto* button : buttons) {
+                frame.fill(Qt::transparent);
+                button->render(&frame);
+            }
+        }
+    } else {
+        QEventLoop loop;
+        QTimer::singleShot(durationMs, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+    const double cpuMs = (cpuTime() - before) / 10000.0;
+    QVERIFY(QueryThreadCycleTime(GetCurrentThread(), &cyclesAfter));
+    const int paints = counter.paints;
+    const double wallMs = elapsed.elapsed();
+    QVERIFY(paints > count * 50);
+    qInfo() << "BENCH" << mode << "buttons" << count << "dpr" << buttons.first()->devicePixelRatioF()
+            << "wall_ms" << wallMs << "cpu_ms" << cpuMs << "paints" << paints
+            << "us_per_button_paint" << cpuMs * 1000 / paints
+            << "gui_cycles_per_button_paint" << double(cyclesAfter - cyclesBefore) / paints;
+#else
+    Q_UNUSED(mode);
+    QSKIP("The benchmark reads native Windows process CPU time.");
+#endif
 }
 
 QTEST_MAIN(tst_NToolButton)

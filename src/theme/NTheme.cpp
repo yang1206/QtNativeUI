@@ -349,11 +349,13 @@ void NTheme::drawEffectShadow(QPainter*                  painter,
                               int                        shadowBorderWidth,
                               int                        borderRadius,
                               NDesignTokenKey::Elevation elevationKey) {
-    QVariantMap elevation   = getElevation(elevationKey).toMap();
-    int         yOffset     = elevation["yOffset"].toInt();
-    QColor      shadowColor = elevation["color"].value<QColor>();
+    const QVariantMap elevation = getElevation(elevationKey).toMap();
+    const int yOffset = elevation.value(QStringLiteral("yOffset")).toInt();
+    if (yOffset == 0)
+        return;
+    const QColor shadowColor = elevation.value(QStringLiteral("color")).value<QColor>();
 
-    if (yOffset == 0 || shadowColor.alpha() == 0) {
+    if (shadowColor.alpha() == 0) {
         return;
     }
 

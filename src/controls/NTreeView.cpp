@@ -236,9 +236,9 @@ void NTreeView::setModel(QAbstractItemModel* model) {
 
 void NTreeView::setSelectionModel(QItemSelectionModel* selectionModel) {
     Q_D(NTreeView);
-    if (selectionModel == QTreeView::selectionModel())
+    if (!selectionModel || selectionModel == QTreeView::selectionModel())
         return;
-    if (!selectionModel || selectionModel->model() != model()) {
+    if (selectionModel->model() != model()) {
         QTreeView::setSelectionModel(selectionModel);
         return;
     }
@@ -250,10 +250,11 @@ void NTreeView::setSelectionModel(QItemSelectionModel* selectionModel) {
     QTreeView::setSelectionModel(selectionModel);
     d->selectionModelConnections.append(connect(selectionModel, &QObject::destroyed, this, [this]() {
         Q_D(NTreeView);
-        d->clearSelectionMark();
-        d->pressedIndex = QModelIndex();
-        if (viewport())
-            viewport()->update();
+        // QTreeView paints rows using the selection model even when nothing is selected.
+        if (model())
+            setSelectionModel(new QItemSelectionModel(model(), this));
+        else
+            d->clearSelectionMark();
     }));
     d->selectionModelConnections.append(connect(selectionModel, &QItemSelectionModel::modelChanged, this, [this]() {
         Q_D(NTreeView);
@@ -397,6 +398,7 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
         const bool checks = d->checks->affects(source, first, last, true)
                             || d->checks->affects(destination, 0, 0, false);
         beginChange(false, reveal, checks);
+        d->clearSelectionMark();
     }));
     d->modelConnections.append(connect(model, &QAbstractItemModel::columnsAboutToBeInserted, this, layoutAboutToChange));
     d->modelConnections.append(connect(model, &QAbstractItemModel::columnsAboutToBeRemoved, this, layoutAboutToChange));
@@ -405,7 +407,10 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
     d->modelConnections.append(connect(model, &QAbstractItemModel::layoutChanged, this, changed));
     d->modelConnections.append(connect(model, &QAbstractItemModel::rowsInserted, this, changed));
     d->modelConnections.append(connect(model, &QAbstractItemModel::rowsRemoved, this, changed));
-    d->modelConnections.append(connect(model, &QAbstractItemModel::rowsMoved, this, changed));
+    d->modelConnections.append(connect(model, &QAbstractItemModel::rowsMoved, this, [this, changed]() {
+        doItemsLayout();
+        changed();
+    }));
     d->modelConnections.append(connect(model, &QAbstractItemModel::columnsInserted, this, changed));
     d->modelConnections.append(connect(model, &QAbstractItemModel::columnsRemoved, this, changed));
     d->modelConnections.append(connect(model, &QAbstractItemModel::columnsMoved, this, changed));

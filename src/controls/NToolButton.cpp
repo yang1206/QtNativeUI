@@ -3,8 +3,8 @@
 //
 
 #include <QEnterEvent>
+#include <QPaintEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QtNativeUI/NToolButton.h>
 #include "../private/ntoolbutton_p.h"
 #include "QtNativeUI/NIcon.h"
@@ -34,6 +34,53 @@ NToolButton::NToolButton(QWidget* parent) : QToolButton(parent), d_ptr(new NTool
 NToolButton::NToolButton(QString text, QWidget* parent) : NToolButton(parent) { setText(text); }
 
 NToolButton::~NToolButton() {}
+
+bool NToolButton::isLoading() const { return d_ptr->loading; }
+
+void NToolButton::setLoading(bool loading) {
+    Q_D(NToolButton);
+    if (d->loading == loading)
+        return;
+    d->loading = loading;
+    d->loadingAngle = 0;
+    updateToolButtonStyle();
+    updateGeometry();
+    syncLoadingTimer();
+    update();
+    emit loadingChanged(loading);
+}
+
+void NToolButton::syncLoadingTimer() {
+    Q_D(NToolButton);
+    if (!d->loading || !isVisible() || toolButtonStyle() == Qt::ToolButtonTextOnly) {
+        if (d->loadingTimer)
+            d->loadingTimer->stop();
+        return;
+    }
+    if (!d->loadingTimer) {
+        d->loadingTimer = new QTimer(this);
+        d->loadingTimer->setInterval(60);
+        connect(d->loadingTimer, &QTimer::timeout, this, [this, d] {
+            if (!d->loadingPaintArea.isEmpty()) {
+                d->loadingAngle = (d->loadingAngle + 24) % 360;
+                update(d->loadingPaintArea);
+            }
+        });
+    }
+    d->loadingTimer->start();
+}
+
+void NToolButton::showEvent(QShowEvent* event) {
+    QToolButton::showEvent(event);
+    syncLoadingTimer();
+}
+
+void NToolButton::hideEvent(QHideEvent* event) {
+    Q_D(NToolButton);
+    if (d->loadingTimer)
+        d->loadingTimer->stop();
+    QToolButton::hideEvent(event);
+}
 
 void NToolButton::init() {
     Q_D(NToolButton);
@@ -165,7 +212,6 @@ void NToolButton::focusInEvent(QFocusEvent* event) { QToolButton::focusInEvent(e
 void NToolButton::focusOutEvent(QFocusEvent* event) { QToolButton::focusOutEvent(event); }
 
 void NToolButton::paintEvent(QPaintEvent* event) {
-    Q_UNUSED(event);
     Q_D(NToolButton);
     QPainter painter(this);
     painter.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing | QPainter::TextAntialiasing);
@@ -181,9 +227,24 @@ void NToolButton::paintEvent(QPaintEvent* event) {
 
         nTheme->drawEffectShadow(&painter, rect(), d->_shadowBorderWidth, d->_pBorderRadius, elevationKey);
     }
+    const QRect area = iconRect();
+    if (d->loading) {
+        d->loadingPaintArea = area;
+        if (area.contains(event->rect())) {
+            const int inset = d->_shadowBorderWidth + qMax(0, d->_pBorderRadius) + 1;
+            if (rect().adjusted(inset, inset, -inset, -inset).contains(event->rect()))
+                painter.fillRect(event->rect(), backgroundColor());
+            else {
+                drawBackground(&painter);
+                drawBorder(&painter);
+            }
+            paintIcon(&painter, area);
+            return;
+        }
+    }
     drawBackground(&painter);
     drawBorder(&painter);
-    drawIcon(&painter);
+    paintIcon(&painter, area);
     drawText(&painter);
 }
 
@@ -192,19 +253,23 @@ QSize NToolButton::sizeHint() const {
     QSize    baseSize  = QToolButton::sizeHint();
     QMargins margins   = contentsMargins();
     int      textWidth = 0;
+    const bool hasIcon = !icon().isNull() || (d->loading && toolButtonStyle() != Qt::ToolButtonTextOnly);
     if (!text().isEmpty()) {
         QFontMetrics fm(font());
         textWidth = fm.horizontalAdvance(text());
-        if (!icon().isNull()) {
+        if (hasIcon) {
             int iconTextSpacing = property("_nIconTextSpacing").isValid() ? property("_nIconTextSpacing").toInt() : 4;
             textWidth += iconSize().width() + iconTextSpacing;
         }
-    } else if (!icon().isNull()) {
+    } else if (hasIcon) {
         textWidth = iconSize().width();
     }
     textWidth += margins.left() + margins.right() + 2 * d->_shadowBorderWidth;
     int width  = qMax(baseSize.width(), textWidth);
     int height = baseSize.height() + margins.top() + margins.bottom();
+    if (d->loading && icon().isNull() && toolButtonStyle() == Qt::ToolButtonTextUnderIcon)
+        height = qMax(height, iconSize().height() + fontMetrics().height() + d->_iconTextSpacing
+                              + margins.top() + margins.bottom() + 2 * d->_shadowBorderWidth);
     return QSize(width, height);
 }
 
@@ -216,15 +281,8 @@ QSize NToolButton::minimumSizeHint() const {
                  baseSize.height() + margins.top() + margins.bottom());
 }
 
-void NToolButton::drawBackground(QPainter* painter) {
-    Q_D(NToolButton);
-    painter->save();
-
-    QRect foregroundRect(d->_shadowBorderWidth,
-                         d->_shadowBorderWidth,
-                         width() - 2 * (d->_shadowBorderWidth),
-                         height() - 2 * d->_shadowBorderWidth);
-
+QColor NToolButton::backgroundColor() const {
+    Q_D(const NToolButton);
     QColor bgColor;
     if (!d->_colorCacheValid) {
         if (d->_buttonType == NToolButtonPrivate::Accent) {
@@ -259,8 +317,19 @@ void NToolButton::drawBackground(QPainter* painter) {
         bgColor = d->_cachedBackgroundColor;
     }
 
+    return bgColor;
+}
+
+void NToolButton::drawBackground(QPainter* painter) {
+    Q_D(NToolButton);
+    painter->save();
+
+    QRect foregroundRect(d->_shadowBorderWidth,
+                         d->_shadowBorderWidth,
+                         width() - 2 * d->_shadowBorderWidth,
+                         height() - 2 * d->_shadowBorderWidth);
     painter->setPen(Qt::NoPen);
-    painter->setBrush(bgColor);
+    painter->setBrush(backgroundColor());
     painter->drawRoundedRect(foregroundRect, d->_pBorderRadius, d->_pBorderRadius);
 
     if ((!d->_isPressed) && (!d->_pTransparentBackground) && !d->_isDark && isEnabled()) {
@@ -303,12 +372,10 @@ void NToolButton::drawBorder(QPainter* painter) {
     painter->restore();
 }
 
-void NToolButton::drawIcon(QPainter* painter) {
-    Q_D(NToolButton);
-    if (icon().isNull())
-        return;
-
-    painter->save();
+QRect NToolButton::iconRect() const {
+    Q_D(const NToolButton);
+    if ((!d->loading && icon().isNull()) || toolButtonStyle() == Qt::ToolButtonTextOnly)
+        return {};
 
     QMargins margins = contentsMargins();
 
@@ -322,14 +389,11 @@ void NToolButton::drawIcon(QPainter* painter) {
 
     Qt::ToolButtonStyle tbStyle = toolButtonStyle();
 
-    if (tbStyle == Qt::ToolButtonIconOnly) {
+    if (tbStyle == Qt::ToolButtonIconOnly || (d->loading && tbStyle == Qt::ToolButtonFollowStyle)) {
         iconRect = QRect(foregroundRect.x() + (foregroundRect.width() - iconSize.width()) / 2,
                          foregroundRect.y() + (foregroundRect.height() - iconSize.height()) / 2,
                          iconSize.width(),
                          iconSize.height());
-    } else if (tbStyle == Qt::ToolButtonTextOnly) {
-        painter->restore();
-        return;
     } else if (tbStyle == Qt::ToolButtonTextBesideIcon) {
         int textWidth  = fontMetrics().horizontalAdvance(text());
         int totalWidth = iconSize.width() + d->_iconTextSpacing + textWidth;
@@ -350,14 +414,40 @@ void NToolButton::drawIcon(QPainter* painter) {
                          iconSize.height());
     }
 
-    qreal dpr        = devicePixelRatio();
-    QSize pixmapSize = iconSize * dpr;
+    return iconRect;
+}
 
-    QPixmap pixmap = icon().pixmap(pixmapSize);
-    pixmap.setDevicePixelRatio(dpr);
-    painter->drawPixmap(iconRect, pixmap);
+void NToolButton::drawIcon(QPainter* painter) {
+    paintIcon(painter, iconRect());
+}
 
-    painter->restore();
+void NToolButton::paintIcon(QPainter* painter, const QRect& area) {
+    Q_D(NToolButton);
+    if (area.isEmpty())
+        return;
+    if (d->loading) {
+        const qreal diameter = qMin(area.width(), area.height()) - 4;
+        if (diameter <= 0)
+            return;
+        const QPointF topLeft = QRectF(area).center() - QPointF(diameter / 2, diameter / 2);
+        painter->setPen(QPen(foregroundColor(), 1.5, Qt::SolidLine, Qt::RoundCap));
+        painter->drawArc(QRectF(topLeft, QSizeF(diameter, diameter)), d->loadingAngle * 16, 250 * 16);
+    } else {
+        const qreal dpr = devicePixelRatio();
+        QPixmap pixmap = icon().pixmap(iconSize() * dpr);
+        pixmap.setDevicePixelRatio(dpr);
+        painter->drawPixmap(area, pixmap);
+    }
+}
+
+QColor NToolButton::foregroundColor() const {
+    Q_D(const NToolButton);
+    if (d->_buttonType == NToolButtonPrivate::Accent)
+        return isEnabled() ? d->_accentTextColor : d->_accentDisabledTextColor;
+    if (!isEnabled())
+        return NThemeColor(NFluentColorKey::TextFillColorDisabled, d->_themeMode);
+    return d->_isPressed ? (d->_isDark ? d->_pDarkTextPressColor : d->_pLightTextPressColor)
+                         : (d->_isDark ? d->_pDarkTextDefaultColor : d->_pLightTextDefaultColor);
 }
 
 void NToolButton::drawText(QPainter* painter) {
@@ -373,23 +463,7 @@ void NToolButton::drawText(QPainter* painter) {
                          width() - 2 * d->_shadowBorderWidth - margins.left() - margins.right(),
                          height() - 2 * d->_shadowBorderWidth - margins.top() - margins.bottom());
 
-    QColor textColor;
-
-    if (d->_buttonType == NToolButtonPrivate::Accent) {
-        textColor = isEnabled() ? d->_accentTextColor : d->_accentDisabledTextColor;
-    } else {
-        if (!isEnabled()) {
-            textColor = NThemeColor(NFluentColorKey::TextFillColorDisabled, d->_themeMode);
-        } else {
-            if (d->_isPressed) {
-                textColor = d->_isDark ? d->_pDarkTextPressColor : d->_pLightTextPressColor;
-            } else {
-                textColor = d->_isDark ? d->_pDarkTextDefaultColor : d->_pLightTextDefaultColor;
-            }
-        }
-    }
-
-    painter->setPen(textColor);
+    painter->setPen(foregroundColor());
 
     Qt::ToolButtonStyle tbStyle = toolButtonStyle();
     QRect               textRect;
@@ -444,8 +518,6 @@ void NToolButton::setAccentColor(const NAccentColor& color) {
     Q_D(NToolButton);
 
     d->_useCustomAccent   = true;
-    d->_customAccentColor = color;
-
     if (d->_buttonType != NToolButtonPrivate::Accent) {
         setButtonType(Accent);
         return; // setButtonType会调用updateFluentIcon，避免重复调用
@@ -509,24 +581,7 @@ void NToolButton::updateFluentIcon() {
         return;
     }
 
-    QColor iconColor;
-    if (!d->_fluentIcon.customColor.isValid()) {
-        if (d->_buttonType == NToolButtonPrivate::Accent) {
-            iconColor = isEnabled() ? d->_accentTextColor : d->_accentDisabledTextColor;
-        } else {
-            if (!isEnabled()) {
-                iconColor = NThemeColor(NFluentColorKey::TextFillColorDisabled, d->_themeMode);
-            } else {
-                if (d->_isPressed) {
-                    iconColor = d->_isDark ? d->_pDarkTextPressColor : d->_pLightTextPressColor;
-                } else {
-                    iconColor = d->_isDark ? d->_pDarkTextDefaultColor : d->_pLightTextDefaultColor;
-                }
-            }
-        }
-    } else {
-        iconColor = d->_fluentIcon.customColor;
-    }
+    const QColor iconColor = d->_fluentIcon.customColor.isValid() ? d->_fluentIcon.customColor : foregroundColor();
 
     QIcon generatedIcon;
     if (d->_fluentIcon.isRegular) {
@@ -555,6 +610,8 @@ void NToolButton::setToolButtonStyle(Qt::ToolButtonStyle style) {
     Q_D(NToolButton);
     d->_userSetStyle = true;
     QToolButton::setToolButtonStyle(style);
+    if (d->loading)
+        syncLoadingTimer();
 }
 
 void NToolButton::updateToolButtonStyle() {
@@ -565,7 +622,7 @@ void NToolButton::updateToolButtonStyle() {
         return;
     }
     
-    bool hasIcon = !icon().isNull();
+    bool hasIcon = d->loading || !icon().isNull();
     bool hasText = !text().isEmpty();
     
     if (hasIcon && hasText) {
