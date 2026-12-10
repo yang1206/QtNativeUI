@@ -1,14 +1,17 @@
 #include "ncomboboxstyle.h"
 #include <QComboBox>
 #include <QLineEdit>
-#include <QPainterPath>
+#include <QPainter>
 #include <QStyleOptionComboBox>
 #include "QtNativeUI/NComboBox.h"
 #include "QtNativeUI/NIcon.h"
 #include "QtNativeUI/NTheme.h"
 
 NComboBoxStyle::NComboBoxStyle(const NComboBoxStyleInterface* styleInterface, QStyle* style)
-    : QProxyStyle(style), m_styleInterface(styleInterface) {}
+    : QProxyStyle(style),
+      m_styleInterface(styleInterface),
+      m_downArrow(nIcon->fromRegular(NRegularIconType::ChevronDown12Regular, 10)),
+      m_upArrow(nIcon->fromRegular(NRegularIconType::ChevronUp12Regular, 10)) {}
 
 void NComboBoxStyle::drawPrimitive(PrimitiveElement    element,
                                    const QStyleOption* option,
@@ -18,7 +21,7 @@ void NComboBoxStyle::drawPrimitive(PrimitiveElement    element,
         return;
     }
 #ifndef Q_OS_WIN
-    if (element == PE_PanelMenu || PE_IndicatorArrowDown) {
+    if (element == PE_PanelMenu && widget && widget->objectName() == QStringLiteral("NComboBoxContainer")) {
         return;
     }
 #endif
@@ -38,7 +41,6 @@ void NComboBoxStyle::drawComplexControl(ComplexControl             control,
         }
 
         QRect frameRect = subControlRect(control, comboOpt, SC_ComboBoxFrame, widget);
-        QRect editRect  = subControlRect(control, comboOpt, SC_ComboBoxEditField, widget);
         QRect arrowRect = subControlRect(control, comboOpt, SC_ComboBoxArrow, widget);
 
         QRect foregroundRect(frameRect.x() + m_styleInterface->shadowBorderWidth(),
@@ -72,14 +74,15 @@ void NComboBoxStyle::drawComplexControl(ComplexControl             control,
                 m_styleInterface->bottomLineColorForState(isDark, isEnabled, hasFocus && isEditable);
             int bottomLineWidth = m_styleInterface->bottomLineWidth(hasFocus && isEditable);
 
-            int          bottomRectHeight = bottomLineWidth + m_styleInterface->borderRadius() / 2;
-            QRect        bottomRect       = foregroundRect;
-            QPainterPath clipPath;
-            clipPath.addRect(
-                QRect(0, foregroundRect.bottom() - bottomRectHeight + 4, widget->width(), bottomRectHeight * 2));
-            painter->setClipPath(clipPath);
+            const int bottomRectHeight = bottomLineWidth + m_styleInterface->borderRadius() / 2;
+            painter->setClipRect(0,
+                                 foregroundRect.bottom() - bottomRectHeight + 4,
+                                 widget->width(),
+                                 bottomRectHeight * 2,
+                                 Qt::IntersectClip);
             painter->setPen(QPen(bottomLineColor, bottomLineWidth));
-            painter->drawRoundedRect(bottomRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
+            painter->drawRoundedRect(
+                foregroundRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
         }
 
         painter->restore();
@@ -92,15 +95,11 @@ void NComboBoxStyle::drawComplexControl(ComplexControl             control,
         painter->setBrush(arrowBgColor);
 
         QRect arrowBgRect = arrowRect.adjusted(0, 4, 0, -4);
-        painter->drawRoundedRect(arrowBgRect, 4, 4);
+        if (arrowBgColor.alpha() != 0)
+            painter->drawRoundedRect(arrowBgRect, 4, 4);
 
-        painter->restore();
-        painter->save();
-
-        QIcon arrowIcon           = nIcon->fromRegular(NRegularIconType::ChevronDown12Regular, 10);
-        QRect arrowRectWithOffset = arrowRect;
-        arrowRectWithOffset.translate(0, m_styleInterface->getArrowYOffset());
-        arrowIcon.paint(painter, arrowRectWithOffset, Qt::AlignCenter, isEnabled ? QIcon::Normal : QIcon::Disabled);
+        const QIcon& arrowIcon = m_styleInterface->isDropdownVisible() ? m_upArrow : m_downArrow;
+        arrowIcon.paint(painter, arrowRect, Qt::AlignCenter, isEnabled ? QIcon::Normal : QIcon::Disabled);
 
         QColor textColor          = m_styleInterface->textColorForState(isDark, isEnabled);
         QColor selectionBgColor   = m_styleInterface->selectionBackgroundColor(isDark);
@@ -113,7 +112,8 @@ void NComboBoxStyle::drawComplexControl(ComplexControl             control,
             pal.setColor(QPalette::ButtonText, textColor);
             pal.setColor(QPalette::Highlight, selectionBgColor);
             pal.setColor(QPalette::HighlightedText, selectionTextColor);
-            nonConstComboBox->setPalette(pal);
+            if (pal != comboBox->palette() || pal.resolveMask() != comboBox->palette().resolveMask())
+                nonConstComboBox->setPalette(pal);
 
             if (comboBox->isEditable() && comboBox->getLineEdit()) {
                 QLineEdit* lineEdit    = comboBox->getLineEdit();
@@ -121,7 +121,9 @@ void NComboBoxStyle::drawComplexControl(ComplexControl             control,
                 lineEditPal.setColor(QPalette::Text, textColor);
                 lineEditPal.setColor(QPalette::Highlight, selectionBgColor);
                 lineEditPal.setColor(QPalette::HighlightedText, selectionTextColor);
-                lineEdit->setPalette(lineEditPal);
+                if (lineEditPal != lineEdit->palette() ||
+                    lineEditPal.resolveMask() != lineEdit->palette().resolveMask())
+                    lineEdit->setPalette(lineEditPal);
             }
         }
 
@@ -136,22 +138,16 @@ void NComboBoxStyle::drawControl(ControlElement      element,
                                  const QStyleOption* option,
                                  QPainter*           painter,
                                  const QWidget*      widget) const {
-    if (element == CE_ShapedFrame) {
-        if (widget->objectName() == "NComboBoxContainer") {
-            int   _shadowBorderWidth = 6;
-            int   borderRadius       = NDesignToken(NDesignTokenKey::CornerRadiusMedium).toInt();
-            QRect viewRect           = option->rect;
-            painter->save();
-            painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-            QRect foregroundRect(viewRect.x() + _shadowBorderWidth,
-                                 viewRect.y(),
-                                 viewRect.width() - 2 * _shadowBorderWidth,
-                                 viewRect.height() - _shadowBorderWidth);
-            painter->setPen(NThemeColor(NFluentColorKey::ControlStrokeColorSecondary, nTheme->themeMode()));
-            painter->setBrush(NThemeColor(NFluentColorKey::SolidBackgroundFillColorTertiary, nTheme->themeMode()));
-            painter->drawRoundedRect(foregroundRect, borderRadius, borderRadius);
-            painter->restore();
-        }
+    if (element == CE_ShapedFrame && widget && widget->objectName() == QStringLiteral("NComboBoxContainer")) {
+        const int    radius         = NDesignToken(NDesignTokenKey::CornerRadiusMedium).toInt();
+        const int    inset          = m_styleInterface->shadowBorderWidth();
+        const QRectF foregroundRect = QRectF(option->rect).adjusted(inset + 0.5, 0.5, -inset - 0.5, -0.5);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(NThemeColor(NFluentColorKey::ControlStrokeColorSecondary, nTheme->themeMode()));
+        painter->setBrush(NThemeColor(NFluentColorKey::SolidBackgroundFillColorTertiary, nTheme->themeMode()));
+        painter->drawRoundedRect(foregroundRect, radius, radius);
+        painter->restore();
         return;
     }
 
@@ -161,43 +157,42 @@ void NComboBoxStyle::drawControl(ControlElement      element,
             painter->save();
             painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
             painter->setPen(Qt::NoPen);
-            QPainterPath path;
-            QRect        optionRect = option->rect;
+            QRect optionRect = option->rect;
             optionRect.adjust(0, margin, -margin, -margin);
 #ifndef Q_OS_WIN
             optionRect.adjust(6, 0, -6, 0);
 #endif
-            path.addRoundedRect(optionRect, 5, 5);
-            if (option->state & QStyle::State_Selected) {
+            if (option->state & (QStyle::State_Selected | QStyle::State_MouseOver)) {
                 painter->setBrush(NThemeColor(NFluentColorKey::SubtleFillColorSecondary, nTheme->themeMode()));
-                painter->drawPath(path);
-                painter->setPen(Qt::NoPen);
+                painter->drawRoundedRect(optionRect, 5, 5);
+            }
+            if (option->state & QStyle::State_Selected) {
                 painter->setBrush(nTheme->isDarkMode() ? nTheme->accentColor().lighter()
                                                        : nTheme->accentColor().darker());
-                painter->drawRoundedRect(QRectF(optionRect.x() + 3,
-                                                optionRect.y() + optionRect.height() * 0.2,
-                                                3,
-                                                optionRect.height() - +optionRect.height() * 0.4),
-                                         2,
-                                         2);
-            } else {
-                if (option->state & QStyle::State_MouseOver) {
-                    painter->setBrush(NThemeColor(NFluentColorKey::SubtleFillColorSecondary, nTheme->themeMode()));
-                    painter->drawPath(path);
-                }
+                const QRect marker = visualRect(vopt->direction,
+                                                optionRect,
+                                                QRect(optionRect.left() + 3, optionRect.top(), 3, optionRect.height()));
+                painter->drawRoundedRect(
+                    QRectF(marker.x(), optionRect.y() + optionRect.height() * 0.2, 3, optionRect.height() * 0.6), 2, 2);
             }
-            painter->setPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, nTheme->themeMode()));
-            int drawTextLeftOffset = 15;
-#ifndef Q_OS_WIN
-            drawTextLeftOffset = 20;
-#endif
-
-            painter->drawText(QRect(option->rect.x() + drawTextLeftOffset,
-                                    option->rect.y(),
-                                    option->rect.width() - 10,
-                                    option->rect.height()),
-                              Qt::AlignVCenter,
-                              vopt->text);
+            const bool enabled = vopt->state.testFlag(State_Enabled);
+            painter->setPen(m_styleInterface->textColorForState(m_styleInterface->isDarkMode(), enabled));
+            painter->setFont(vopt->font);
+            QRect content = option->rect.adjusted(15, 0, -8, 0);
+            if (!vopt->icon.isNull()) {
+                const QSize size = vopt->decorationSize.boundedTo(content.size());
+                const QRect iconRect(
+                    content.left(), content.center().y() - size.height() / 2, size.width(), size.height());
+                vopt->icon.paint(painter,
+                                 visualRect(vopt->direction, option->rect, iconRect),
+                                 Qt::AlignCenter,
+                                 enabled ? QIcon::Normal : QIcon::Disabled);
+                content.adjust(size.width() + 6, 0, 0, 0);
+            }
+            const auto alignment = visualAlignment(vopt->direction, vopt->displayAlignment);
+            painter->drawText(visualRect(vopt->direction, option->rect, content),
+                              alignment | Qt::AlignVCenter | Qt::TextSingleLine,
+                              vopt->fontMetrics.elidedText(vopt->text, vopt->textElideMode, content.width()));
             painter->restore();
         }
         return;
@@ -214,7 +209,22 @@ void NComboBoxStyle::drawControl(ControlElement      element,
                     QColor textColor   = m_styleInterface->textColorForState(isDark, isEnabled);
                     painter->save();
                     painter->setPen(textColor);
-                    painter->drawText(contentRect, Qt::AlignVCenter | Qt::AlignLeft, comboOpt->currentText);
+                    const bool rtl = comboOpt->direction == Qt::RightToLeft;
+                    if (!comboOpt->currentIcon.isNull()) {
+                        const QSize size = comboOpt->iconSize.boundedTo(contentRect.size());
+                        const QRect iconRect(rtl ? contentRect.right() + 1 - size.width() : contentRect.left(),
+                                             contentRect.center().y() - size.height() / 2,
+                                             size.width(),
+                                             size.height());
+                        comboOpt->currentIcon.paint(
+                            painter, iconRect, Qt::AlignCenter, isEnabled ? QIcon::Normal : QIcon::Disabled);
+                        const int offset = size.width() + 6;
+                        contentRect.adjust(rtl ? 0 : offset, 0, rtl ? -offset : 0, 0);
+                    }
+                    painter->drawText(
+                        contentRect,
+                        visualAlignment(comboOpt->direction, Qt::AlignLeading) | Qt::AlignVCenter | Qt::TextSingleLine,
+                        painter->fontMetrics().elidedText(comboOpt->currentText, Qt::ElideRight, contentRect.width()));
                     painter->restore();
                     return;
                 }
@@ -238,29 +248,33 @@ QRect NComboBoxStyle::subControlRect(ComplexControl             cc,
 
         QRect comboRect  = opt->rect;
         int   margin     = 4;
-        int   arrowWidth = comboRect.height() - 4 * margin;
+        int   arrowWidth = qMax(0, comboRect.height() - 4 * margin);
 
         switch (sc) {
             case SC_ComboBoxFrame:
                 return comboRect;
 
             case SC_ComboBoxArrow:
-                return QRect(comboRect.right() - arrowWidth - margin,
-                             comboRect.top() + margin,
-                             arrowWidth,
-                             comboRect.height() - 2 * margin);
+                return visualRect(opt->direction,
+                                  comboRect,
+                                  QRect(comboRect.right() - arrowWidth - margin,
+                                        comboRect.top() + margin,
+                                        arrowWidth,
+                                        comboRect.height() - 2 * margin));
 
             case SC_ComboBoxEditField: {
                 int leftMargin = margin + m_styleInterface->shadowBorderWidth();
                 int editWidth  = comboRect.width() - arrowWidth - 2 * margin - leftMargin;
-                return QRect(comboRect.left() + leftMargin,
-                             comboRect.top() + margin,
-                             editWidth,
-                             comboRect.height() - 2 * margin);
+                return visualRect(opt->direction,
+                                  comboRect,
+                                  QRect(comboRect.left() + leftMargin,
+                                        comboRect.top() + margin,
+                                        editWidth,
+                                        comboRect.height() - 2 * margin));
             }
 
             case SC_ComboBoxListBoxPopup:
-                return comboRect;
+                return comboRect.adjusted(0, -2, 0, 2);
 
             default:
                 break;
@@ -298,34 +312,26 @@ int NComboBoxStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, 
     return QProxyStyle::pixelMetric(metric, option, widget);
 }
 
+int NComboBoxStyle::styleHint(StyleHint           hint,
+                              const QStyleOption* option,
+                              const QWidget*      widget,
+                              QStyleHintReturn*   result) const {
+    if (hint == SH_ComboBox_Popup && qobject_cast<const NComboBox*>(widget))
+        return 0;
+    return QProxyStyle::styleHint(hint, option, widget, result);
+}
+
 QSize NComboBoxStyle::sizeFromContents(ContentsType        type,
                                        const QStyleOption* option,
                                        const QSize&        size,
                                        const QWidget*      widget) const {
     if (type == CT_ItemViewItem) {
         QSize itemSize = QProxyStyle::sizeFromContents(type, option, size, widget);
-        itemSize.setHeight(35);
+        itemSize.setHeight(qMax(32, itemSize.height()));
         return itemSize;
     }
     if (type == CT_ComboBox && qobject_cast<const NComboBox*>(widget)) {
-        const NComboBox* comboBox = qobject_cast<const NComboBox*>(widget);
-
-        QFontMetrics fm(widget->font());
-        int          maxTextWidth = 0;
-
-        for (int i = 0; i < comboBox->count(); ++i) {
-            int textWidth = fm.horizontalAdvance(comboBox->itemText(i));
-            maxTextWidth  = qMax(maxTextWidth, textWidth);
-        }
-
-        int padding          = 16;
-        int arrowWidth       = 32;
-        int scrollBarPadding = 20;
-        int totalWidth       = maxTextWidth + padding + arrowWidth + scrollBarPadding;
-
-        int height = qMax(35, fm.height() + 10);
-
-        return QSize(totalWidth, height);
+        return QSize(size.width() + 68, qMax(35, size.height() + 10));
     }
 
     return QProxyStyle::sizeFromContents(type, option, size, widget);

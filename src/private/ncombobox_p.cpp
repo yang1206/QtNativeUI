@@ -1,16 +1,10 @@
 #include "ncombobox_p.h"
 #include "QtNativeUI/NComboBox.h"
 #include "QtNativeUI/NTheme.h"
-#include "QtNativeUI/NAnimation.h"
 
-NComboBoxPrivate::NComboBoxPrivate(QObject* parent) : QObject(parent), _arrowYOffset(0) {}
+NComboBoxPrivate::NComboBoxPrivate(QObject* parent) : QObject(parent) {}
 
-NComboBoxPrivate::~NComboBoxPrivate() {
-    if (_arrowAnimation) {
-        delete _arrowAnimation;
-        _arrowAnimation = nullptr;
-    }
-}
+NComboBoxPrivate::~NComboBoxPrivate() = default;
 
 QColor NComboBoxPrivate::backgroundColorForState(bool isDark, bool isEnabled, bool hasFocus, bool hasHover) const {
     if (!isEnabled) {
@@ -78,4 +72,4 @@ bool NComboBoxPrivate::isDarkMode() const { return _isDark; }
 
 int NComboBoxPrivate::shadowBorderWidth() const { return _shadowBorderWidth; }
 
-bool NComboBoxPrivate::isDropdownVisible() const { return _isDropdownVisible; }
+bool NComboBoxPrivate::isDropdownVisible() const { return q_ptr->isPopupVisible(); }

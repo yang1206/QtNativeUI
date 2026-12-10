@@ -1,6 +1,7 @@
 #ifndef NCOMBOBOXSTYLE_H
 #define NCOMBOBOXSTYLE_H
 
+#include <QIcon>
 #include <QProxyStyle>
 #include "QtNativeUI/NEnums.h"
 
@@ -21,7 +22,6 @@ class NComboBoxStyleInterface {
     virtual bool   isDarkMode() const                                                                               = 0;
     virtual int    shadowBorderWidth() const                                                                        = 0;
     virtual bool   isDropdownVisible() const                                                                        = 0;
-    virtual qreal  getArrowYOffset() const = 0;
 };
 
 class NComboBoxStyle : public QProxyStyle {
@@ -56,6 +56,10 @@ class NComboBoxStyle : public QProxyStyle {
     int pixelMetric(PixelMetric         metric,
                     const QStyleOption* option = nullptr,
                     const QWidget*      widget = nullptr) const override;
+    int styleHint(StyleHint           hint,
+                  const QStyleOption* option = nullptr,
+                  const QWidget*      widget = nullptr,
+                  QStyleHintReturn*   result = nullptr) const override;
 
     QSize sizeFromContents(ContentsType        type,
                            const QStyleOption* option,
@@ -64,6 +68,8 @@ class NComboBoxStyle : public QProxyStyle {
 
   private:
     const NComboBoxStyleInterface* m_styleInterface;
+    const QIcon                    m_downArrow;
+    const QIcon                    m_upArrow;
 };
 
 #endif // NCOMBOBOXSTYLE_H

@@ -7,6 +7,7 @@
 class NComboBoxPrivate;
 class QTNATIVEUI_EXPORT NComboBox : public QComboBox {
     Q_OBJECT
+    Q_PROPERTY(bool popupVisible READ isPopupVisible NOTIFY popupVisibleChanged)
     Q_Q_CREATE(NComboBox)
     // 背景颜色属性
     Q_PROPERTY_CREATE_Q_H(QColor, LightBackgroundColor)
@@ -60,17 +61,19 @@ class QTNATIVEUI_EXPORT NComboBox : public QComboBox {
     ~NComboBox();
 
     QLineEdit* getLineEdit() const;
-    QSize sizeHint() const override;
+    bool       isPopupVisible() const;
+    void       showPopup() override;
+
+  Q_SIGNALS:
+    void popupVisibleChanged(bool visible);
 
   protected:
     void contextMenuEvent(QContextMenuEvent* event) override;
-    void showPopup() override;
-    void hidePopup() override;
-    void mousePressEvent(QMouseEvent* event) override;
-    void mouseReleaseEvent(QMouseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
   private:
     void init();
+    void observePopup();
 };
 
 #endif // NCOMBOBOX_H

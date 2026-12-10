@@ -6,6 +6,10 @@
 
 ### 基本用法
 
+`showPopup()` 和 `hidePopup()` 打开或关闭选项列表。`isPopupVisible()` 读取实际可见状态，`popupVisibleChanged(bool)` 在事件循环中通知状态变化。`setMaxVisibleItems()` 设置可见项上限。
+
+用 `addItem(icon, text)` 添加的图标会显示在列表及非可编辑下拉框的当前选项中。RTL 布局下，下拉箭头、图标和文字会随布局方向镜像。
+
 ```cpp
 // 基本下拉框
 NComboBox* comboBox = new NComboBox();

@@ -1,17 +1,86 @@
 #include <QApplication>
 #include <QClipboard>
+#include <QContextMenuEvent>
+#include <QGraphicsEffect>
 #include <QGuiApplication>
 #include <QLayout>
+#include <QLineEdit>
 #include <QListView>
-#include <QtNativeUI/NAnimation.h>
+#include <QPainter>
+#include <QTimer>
+#include <QVariantAnimation>
 #include <QtNativeUI/NComboBox.h>
-#include <qevent.h>
+#ifdef Q_OS_WIN
+#include <QtCore/qt_windows.h>
+#endif
 
 #include "../private/ncombobox_p.h"
-#include "QtNativeUI/NLineEdit.h"
 #include "QtNativeUI/NMenu.h"
 #include "QtNativeUI/NScrollBar.h"
 #include "QtNativeUI/NTheme.h"
+
+#ifdef Q_OS_WIN
+namespace {
+class ComboPopupReveal final : public QGraphicsEffect {
+  public:
+    explicit ComboPopupReveal(QWidget* popup) : QGraphicsEffect(popup), motion(new QVariantAnimation(this)) {
+        motion->setDuration(180);
+        motion->setStartValue(0.0);
+        motion->setEndValue(1.0);
+        motion->setEasingCurve(QEasingCurve::OutQuad);
+        connect(motion, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(motion, &QVariantAnimation::finished, this, &ComboPopupReveal::stop);
+    }
+
+    void start(bool upward) {
+        opensUp = upward;
+        setEnabled(true);
+        motion->start();
+    }
+
+    void stop() {
+        motion->stop();
+        frame = QPixmap();
+        setEnabled(false);
+    }
+
+  protected:
+    void draw(QPainter* painter) override {
+        if (frame.isNull())
+            frame = sourcePixmap(Qt::LogicalCoordinates, &frameOrigin, NoPad);
+        if (frame.isNull()) {
+            drawSource(painter);
+            return;
+        }
+
+        const QRectF surface(QPointF(frameOrigin), frame.deviceIndependentSize());
+        const qreal  progress = motion->currentValue().toReal();
+        const qreal  height   = surface.height() * (0.20 + 0.80 * progress);
+        QRectF       visible  = surface;
+        if (opensUp)
+            visible.setTop(surface.bottom() - height);
+        else
+            visible.setHeight(height);
+        painter->save();
+        painter->setClipRect(visible, Qt::IntersectClip);
+        painter->setOpacity(painter->opacity() * (0.6 + 0.4 * progress));
+        painter->drawPixmap(frameOrigin, frame);
+        painter->restore();
+    }
+
+    void sourceChanged(ChangeFlags flags) override {
+        if (flags.testFlag(SourceBoundingRectChanged))
+            frame = QPixmap();
+    }
+
+  private:
+    QVariantAnimation* motion;
+    QPixmap            frame;
+    QPoint             frameOrigin;
+    bool               opensUp = false;
+};
+} // namespace
+#endif
 
 Q_PROPERTY_CREATE_Q_CPP(NComboBox, QColor, LightBackgroundColor)
 Q_PROPERTY_CREATE_Q_CPP(NComboBox, QColor, DarkBackgroundColor)
@@ -59,7 +128,11 @@ NComboBox::NComboBox(const QStringList& items, QWidget* parent) : QComboBox(pare
     addItems(items);
 }
 
-NComboBox::~NComboBox() {}
+NComboBox::~NComboBox() {
+    Q_D(NComboBox);
+    if (d->_popup)
+        d->_popup->removeEventFilter(this);
+}
 
 void NComboBox::init() {
     Q_D(NComboBox);
@@ -110,13 +183,10 @@ void NComboBox::init() {
     d->_pBorderRadius = NDesignToken(NDesignTokenKey::CornerRadiusDefault).toInt();
     d->_pBorderWidth  = 1;
 
-    d->_comboBoxStyle = new NComboBoxStyle(d, style());
+    d->_comboBoxStyle = new NComboBoxStyle(d);
+    d->_comboBoxStyle->setParent(this);
     setStyle(d->_comboBoxStyle);
 
-    d->_arrowAnimation = new QtNativeUI::NTranslateYAnimation(this, 3.0);
-    connect(d->_arrowAnimation, &QtNativeUI::NTranslateYAnimation::yChanged, this, [d](qreal value) {
-        d->setArrowYOffset(value);
-    });
     setObjectName("NComboBox");
     setMinimumHeight(35);
 
@@ -127,26 +197,10 @@ void NComboBox::init() {
     comboBoxView->setVerticalScrollBar(scrollBar);
 
     comboBoxView->setAutoScroll(true);
-    comboBoxView->setSelectionMode(QAbstractItemView::NoSelection);
     comboBoxView->setObjectName("NComboBoxView");
     comboBoxView->setStyleSheet("#NComboBoxView{background-color:transparent;}");
     comboBoxView->setStyle(d->_comboBoxStyle);
-    QWidget* container = this->findChild<QFrame*>();
-    if (container) {
-        container->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-        container->setAttribute(Qt::WA_TranslucentBackground);
-        container->setObjectName("NComboBoxContainer");
-        container->setStyle(d->_comboBoxStyle);
-        QLayout* layout = container->layout();
-        while (layout->count()) {
-            layout->takeAt(0);
-        }
-        layout->addWidget(view());
-        layout->setContentsMargins(6, 0, 6, 6);
-#ifndef Q_OS_WIN
-        container->setStyleSheet("background-color:transparent;");
-#endif
-    }
+    observePopup();
     QComboBox::setMaxVisibleItems(5);
     connect(nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode themeMode) {
         Q_D(NComboBox);
@@ -173,154 +227,151 @@ void NComboBox::init() {
 
 QLineEdit* NComboBox::getLineEdit() const { return lineEdit(); }
 
-QSize NComboBox::sizeHint() const { return style()->sizeFromContents(QStyle::CT_ComboBox, nullptr, QSize(), this); }
-
-void NComboBox::showPopup() {
-    Q_D(NComboBox);
-
-    d->_isDropdownVisible = true;
-
-    if (d->_arrowAnimation) {
-        d->_arrowAnimation->setY(3.0);
-    }
-
-    bool oldAnimationEffects = qApp->isEffectEnabled(Qt::UI_AnimateCombo);
-    qApp->setEffectEnabled(Qt::UI_AnimateCombo, false);
-    QComboBox::showPopup();
-    qApp->setEffectEnabled(Qt::UI_AnimateCombo, oldAnimationEffects);
-
-    QWidget* container = this->findChild<QFrame*>();
-    if (container && count() > 0) {
-        int itemHeight = view()->sizeHintForRow(0);
-        if (itemHeight <= 0) {
-            itemHeight = 35;
-        }
-
-        int viewHeight;
-        int containerHeight;
-        if (count() >= maxVisibleItems()) {
-            viewHeight = maxVisibleItems() * itemHeight;
-        } else {
-            viewHeight = count() * itemHeight;
-        }
-        containerHeight = viewHeight + 8;
-
-        view()->setFixedHeight(viewHeight);
-        container->setFixedHeight(containerHeight);
-        
-        auto* effect = new QGraphicsOpacityEffect(container);
-        container->setGraphicsEffect(effect);
-
-        QPoint startPos = container->pos() - QPoint(0, 20);
-        container->move(startPos);
-        
-        auto* posAni = new QPropertyAnimation(container, "pos");
-        posAni->setDuration(350);
-        posAni->setStartValue(startPos);
-        posAni->setEndValue(startPos + QPoint(0, 20));
-        posAni->setEasingCurve(QEasingCurve::OutCubic);
-        posAni->start(QAbstractAnimation::DeleteWhenStopped);
-
-        auto* opacityAni = new QPropertyAnimation(effect, "opacity");
-        opacityAni->setDuration(300);
-        opacityAni->setStartValue(0.0);
-        opacityAni->setEndValue(1.0);
-        opacityAni->setEasingCurve(QEasingCurve::OutCubic);
-        opacityAni->start(QAbstractAnimation::DeleteWhenStopped);
-    }
+bool NComboBox::isPopupVisible() const {
+    Q_D(const NComboBox);
+    return d->_popup && d->_popup->isVisible();
 }
 
-void NComboBox::hidePopup() {
+void NComboBox::observePopup() {
     Q_D(NComboBox);
+    QWidget* popup = view()->window();
+    if (d->_popup == popup || popup == window() || popup->windowType() != Qt::Popup)
+        return;
+    if (d->_popup)
+        d->_popup->removeEventFilter(this);
 
-    d->_isDropdownVisible = false;
+    d->_popup = popup;
+#ifdef Q_OS_WIN
+    popup->setWindowFlags(popup->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+#endif
+    popup->setAttribute(Qt::WA_TranslucentBackground);
+    popup->setObjectName(QStringLiteral("NComboBoxContainer"));
+    popup->setStyle(d->_comboBoxStyle);
+    if (auto* layout = popup->layout())
+        layout->setContentsMargins(6, 0, 6, 0);
+    popup->installEventFilter(this);
+}
 
-    if (d->_arrowAnimation) {
-        d->_arrowAnimation->setY(0.0);
+void NComboBox::showPopup() {
+    if (!isEnabled() || !isVisible() || count() == 0 || isPopupVisible())
+        return;
+    observePopup();
+#ifdef Q_OS_WIN
+    Q_D(NComboBox);
+    if (QGuiApplication::platformName() == QStringLiteral("windows") && d->_popup) {
+        BOOL systemAnimations = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &systemAnimations, 0);
+        // Qt otherwise applies a snapshot-based scroll effect before showing the popup.
+        const bool                qtComboEffect = QApplication::isEffectEnabled(Qt::UI_AnimateCombo);
+        const QPointer<NComboBox> guard(this);
+        if (qtComboEffect)
+            QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false);
+        QComboBox::showPopup();
+        if (qtComboEffect)
+            QApplication::setEffectEnabled(Qt::UI_AnimateCombo, true);
+        if (!guard)
+            return;
+        if (systemAnimations && isPopupVisible()) {
+            auto* effect = dynamic_cast<ComboPopupReveal*>(d->_popup->graphicsEffect());
+            if (!d->_popup->graphicsEffect()) {
+                effect = new ComboPopupReveal(d->_popup);
+                d->_popup->setGraphicsEffect(effect);
+            }
+            if (effect)
+                effect->start(d->_popup->geometry().center().y() < mapToGlobal(rect().center()).y());
+        }
+        return;
     }
+#endif
+    QComboBox::showPopup();
+}
 
-    QComboBox::hidePopup();
-    d->_isDropdownVisible = false;
+bool NComboBox::eventFilter(QObject* watched, QEvent* event) {
+    Q_D(NComboBox);
+    if (watched == d->_popup && (event->type() == QEvent::Show || event->type() == QEvent::Hide)) {
+#ifdef Q_OS_WIN
+        if (event->type() == QEvent::Hide) {
+            if (auto* effect = dynamic_cast<ComboPopupReveal*>(d->_popup->graphicsEffect()))
+                effect->stop();
+        }
+#endif
+        update();
+        if (!d->_popupNotificationPending) {
+            d->_popupNotificationPending = true;
+            QTimer::singleShot(0, this, [this, d] {
+                d->_popupNotificationPending = false;
+                const bool visible           = isPopupVisible();
+                if (d->_reportedPopupVisible == visible)
+                    return;
+                d->_reportedPopupVisible = visible;
+                emit popupVisibleChanged(visible);
+            });
+        }
+    }
+    return QComboBox::eventFilter(watched, event);
 }
 
 void NComboBox::contextMenuEvent(QContextMenuEvent* event) {
-    if (!isEditable()) {
+    auto* editor = lineEdit();
+    if (!editor) {
         QComboBox::contextMenuEvent(event);
         return;
     }
 
-    NMenu* menu = new NMenu(this);
+    auto* menu = new NMenu(editor);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    QAction* action = nullptr;
+    QAction*   action       = nullptr;
+    const bool readOnly     = editor->isReadOnly();
+    const bool hasSelection = editor->hasSelectedText();
 
-    if (!lineEdit()->isReadOnly()) {
+    if (!readOnly) {
         action = menu->addItem(tr("Undo"), NRegularIconType::ArrowUndo16Regular, QKeySequence::Undo);
-        action->setEnabled(lineEdit()->isUndoAvailable());
-        connect(action, &QAction::triggered, lineEdit(), &QLineEdit::undo);
+        action->setEnabled(editor->isUndoAvailable());
+        connect(action, &QAction::triggered, editor, &QLineEdit::undo);
 
         action = menu->addItem(tr("Redo"), NRegularIconType::ArrowRedo16Regular, QKeySequence::Redo);
-        action->setEnabled(lineEdit()->isRedoAvailable());
-        connect(action, &QAction::triggered, lineEdit(), &QLineEdit::redo);
+        action->setEnabled(editor->isRedoAvailable());
+        connect(action, &QAction::triggered, editor, &QLineEdit::redo);
         menu->addSeparator();
     }
 
 #ifndef QT_NO_CLIPBOARD
-    if (!lineEdit()->isReadOnly()) {
+    const bool canCopy = hasSelection && editor->echoMode() == QLineEdit::Normal;
+    if (!readOnly) {
         action = menu->addItem(tr("Cut"), NRegularIconType::Cut16Regular, QKeySequence::Cut);
-        action->setEnabled(!lineEdit()->isReadOnly() && lineEdit()->hasSelectedText() &&
-                           lineEdit()->echoMode() == QLineEdit::Normal);
-        connect(action, &QAction::triggered, lineEdit(), &QLineEdit::cut);
+        action->setEnabled(canCopy);
+        connect(action, &QAction::triggered, editor, &QLineEdit::cut);
     }
 
     action = menu->addItem(tr("Copy"), NRegularIconType::Copy16Regular, QKeySequence::Copy);
-    action->setEnabled(lineEdit()->hasSelectedText() && lineEdit()->echoMode() == QLineEdit::Normal);
-    connect(action, &QAction::triggered, lineEdit(), &QLineEdit::copy);
+    action->setEnabled(canCopy);
+    connect(action, &QAction::triggered, editor, &QLineEdit::copy);
 
-    if (!lineEdit()->isReadOnly()) {
+    if (!readOnly) {
         action = menu->addItem(tr("Paste"), NRegularIconType::ClipboardPaste16Regular, QKeySequence::Paste);
-        action->setEnabled(!lineEdit()->isReadOnly() && !QGuiApplication::clipboard()->text().isEmpty());
-        connect(action, &QAction::triggered, lineEdit(), &QLineEdit::paste);
+        action->setEnabled(!QGuiApplication::clipboard()->text().isEmpty());
+        connect(action, &QAction::triggered, editor, &QLineEdit::paste);
     }
 #endif
 
-    if (!lineEdit()->isReadOnly()) {
+    if (!readOnly) {
         action = menu->addItem(tr("Delete"), NRegularIconType::Delete16Regular);
-        action->setEnabled(!lineEdit()->isReadOnly() && !lineEdit()->text().isEmpty() && lineEdit()->hasSelectedText());
-        connect(action, &QAction::triggered, this, [this]() {
-            if (lineEdit()->hasSelectedText()) {
-                int     startIndex = lineEdit()->selectionStart();
-                int     endIndex   = startIndex + lineEdit()->selectedText().length();
-                QString text       = lineEdit()->text();
-                text.remove(startIndex, endIndex - startIndex);
-                lineEdit()->setText(text);
-            }
+        action->setEnabled(hasSelection);
+        connect(action, &QAction::triggered, editor, [editor] {
+            if (!editor->isReadOnly() && editor->hasSelectedText())
+                editor->del();
         });
     }
 
-    menu->addSeparator();
+    if (!menu->isEmpty())
+        menu->addSeparator();
+    action                    = menu->addItem(tr("Select All"), QKeySequence::SelectAll);
+    const QString text        = editor->text();
+    const bool    allSelected = editor->inputMask().isEmpty()
+                                    ? editor->selectionStart() == 0 && editor->selectionEnd() == text.size()
+                                    : editor->selectedText() == text;
+    action->setEnabled(!text.isEmpty() && !allSelected);
+    connect(action, &QAction::triggered, editor, &QLineEdit::selectAll);
 
-    action = menu->addAction(tr("Select All"));
-    action->setShortcut(QKeySequence::SelectAll);
-    action->setEnabled(!lineEdit()->text().isEmpty() && !(lineEdit()->selectedText() == lineEdit()->text()));
-    connect(action, &QAction::triggered, lineEdit(), &QLineEdit::selectAll);
-
-    menu->exec(event->globalPos());
-}
-
-void NComboBox::mousePressEvent(QMouseEvent* event) {
-    Q_D(NComboBox);
-    if (d->_arrowAnimation) {
-        d->_arrowAnimation->setY(3.0);
-    }
-    QComboBox::mousePressEvent(event);
-}
-
-void NComboBox::mouseReleaseEvent(QMouseEvent* event) {
-    Q_D(NComboBox);
-
-    if (d->_arrowAnimation && !d->_isDropdownVisible) {
-        d->_arrowAnimation->setY(0.0); // 释放时恢复原位
-    }
-
-    QComboBox::mouseReleaseEvent(event);
+    menu->popupContextMenu(event);
 }

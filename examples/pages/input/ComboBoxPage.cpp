@@ -2,11 +2,11 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QtNativeUI/NComboBox.h>
+#include <QtNativeUI/NIcon.h>
 #include <QtNativeUI/NLabel.h>
 
 ComboBoxPage::ComboBoxPage(QWidget* parent)
     : BasePage("ComboBox 下拉框", "ComboBox 提供下拉选择功能，支持可编辑模式。", parent) {
-
     QHBoxLayout* basicLayout = new QHBoxLayout();
     basicLayout->setSpacing(16);
     NComboBox* basicComboBox = new NComboBox(this);
@@ -52,13 +52,20 @@ ComboBoxPage::ComboBoxPage(QWidget* parent)
     QVBoxLayout* interactiveLayout = new QVBoxLayout();
     interactiveLayout->setSpacing(8);
     NComboBox* signalComboBox = new NComboBox(this);
-    signalComboBox->addItems({"红色", "绿色", "蓝色", "黄色", "紫色"});
+    signalComboBox->addItem(nIcon->fromRegular(NRegularIconType::FolderOpen16Regular), tr("项目文件"));
+    signalComboBox->addItem(nIcon->fromRegular(NRegularIconType::DocumentAdd16Regular), tr("文档"));
+    signalComboBox->addItem(nIcon->fromRegular(NRegularIconType::Save16Regular), tr("已保存文件"));
     signalComboBox->setMinimumWidth(200);
-    NLabel* selectionLabel = new NLabel("当前选择: 红色", this);
-    connect(signalComboBox, QOverload<int>::of(&NComboBox::currentIndexChanged), [selectionLabel, signalComboBox](int index) {
-        selectionLabel->setText("当前选择: " + signalComboBox->currentText());
+    NLabel* selectionLabel = new NLabel(tr("当前选择：项目文件"), this);
+    connect(signalComboBox, &NComboBox::currentTextChanged, selectionLabel, [selectionLabel](const QString& text) {
+        selectionLabel->setText(tr("当前选择：%1").arg(text));
     });
     interactiveLayout->addWidget(signalComboBox);
     interactiveLayout->addWidget(selectionLabel);
+    auto* popupLabel = new NLabel(tr("列表已收起"), this);
+    connect(signalComboBox, &NComboBox::popupVisibleChanged, popupLabel, [popupLabel](bool visible) {
+        popupLabel->setText(visible ? tr("列表已展开") : tr("列表已收起"));
+    });
+    interactiveLayout->addWidget(popupLabel);
     addSection("交互示例", interactiveLayout);
 }
