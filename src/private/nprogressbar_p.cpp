@@ -9,25 +9,24 @@ NProgressBarPrivate::NProgressBarPrivate(QObject* parent) : QObject(parent) {
     _progressAnimation->setEasingCurve(QEasingCurve::OutQuad);
     _progressAnimation->setDuration(200);
 
-    _shortPosAnimation = new QPropertyAnimation(this, "shortPos");
-    _shortPosAnimation->setDuration(833);
-    _shortPosAnimation->setStartValue(0.0);
-    _shortPosAnimation->setEndValue(1.45);
-    _shortPosAnimation->setEasingCurve(QEasingCurve::Linear);
+    auto* shortAnimation = new QPropertyAnimation(this, "shortPos");
+    shortAnimation->setDuration(833);
+    shortAnimation->setStartValue(0.0);
+    shortAnimation->setEndValue(1.45);
 
-    _longPosAnimation = new QPropertyAnimation(this, "longPos");
-    _longPosAnimation->setDuration(1167);
-    _longPosAnimation->setStartValue(0.0);
-    _longPosAnimation->setEndValue(1.75);
-    _longPosAnimation->setEasingCurve(QEasingCurve::OutQuad);
+    auto* longAnimation = new QPropertyAnimation(this, "longPos");
+    longAnimation->setDuration(1167);
+    longAnimation->setStartValue(0.0);
+    longAnimation->setEndValue(1.75);
+    longAnimation->setEasingCurve(QEasingCurve::OutQuad);
 
-    _longAnimationGroup = new QSequentialAnimationGroup(this);
-    _longAnimationGroup->addPause(785);
-    _longAnimationGroup->addAnimation(_longPosAnimation);
+    auto* longGroup = new QSequentialAnimationGroup;
+    longGroup->addPause(785);
+    longGroup->addAnimation(longAnimation);
 
     _indeterminateAnimationGroup = new QParallelAnimationGroup(this);
-    _indeterminateAnimationGroup->addAnimation(_shortPosAnimation);
-    _indeterminateAnimationGroup->addAnimation(_longAnimationGroup);
+    _indeterminateAnimationGroup->addAnimation(shortAnimation);
+    _indeterminateAnimationGroup->addAnimation(longGroup);
     _indeterminateAnimationGroup->setLoopCount(-1);
 }
 
@@ -64,7 +63,7 @@ QColor NProgressBarPrivate::getTextColor() const {
 
 QRect NProgressBarPrivate::getTrackRect() const {
     QRect rect = q_ptr->rect();
-    
+
     if (q_ptr->orientation() == Qt::Horizontal) {
         int y = rect.y() + (rect.height() - _pProgressThickness) / 2;
         return QRect(rect.x(), y, rect.width(), _pProgressThickness);
@@ -76,96 +75,89 @@ QRect NProgressBarPrivate::getTrackRect() const {
 
 QRect NProgressBarPrivate::getProgressRect() const {
     QRect trackRect = getTrackRect();
-    
+
     if (q_ptr->orientation() == Qt::Horizontal) {
         int width = calculateProgressWidth();
 
         int yOffset = (q_ptr->height() - _pProgressThickness) / 2;
         return QRect(trackRect.x(), yOffset, width, _pProgressThickness);
     } else {
-        int height = calculateProgressHeight();
-        int y = trackRect.bottom() - height;
+        int height  = calculateProgressHeight();
+        int y       = trackRect.bottom() - height;
         int xOffset = (q_ptr->width() - _pProgressThickness) / 2;
         return QRect(xOffset, y, _pProgressThickness, height);
     }
 }
 
-int NProgressBarPrivate::calculateProgressWidth() const {
-    if (q_ptr->maximum() == q_ptr->minimum())
-        return getTrackRect().width();
+int NProgressBarPrivate::calculateProgressWidth() const { return qRound(getTrackRect().width() * _progressPosition); }
 
-    qreal progress = q_ptr->minimum() == q_ptr->maximum() ? _indeterminateOffset : _progressPosition;
-    return qRound(getTrackRect().width() * progress);
-}
-
-int NProgressBarPrivate::calculateProgressHeight() const {
-    if (q_ptr->maximum() == q_ptr->minimum())
-        return getTrackRect().height();
-
-    qreal progress = q_ptr->minimum() == q_ptr->maximum() ? 0 : _progressPosition;
-    return qRound(getTrackRect().height() * progress);
-}
+int NProgressBarPrivate::calculateProgressHeight() const { return qRound(getTrackRect().height() * _progressPosition); }
 
 void NProgressBarPrivate::setProgressPosition(qreal position) {
-    _progressPosition = qBound(0.0, position, 1.0);
-    if (q_ptr)
-        q_ptr->update();
-}
-
-void NProgressBarPrivate::setIndeterminateOffset(qreal offset) {
-    _indeterminateOffset = offset;
+    position = qBound(0.0, position, 1.0);
+    if (_progressPosition == position)
+        return;
+    _progressPosition = position;
     if (q_ptr)
         q_ptr->update();
 }
 
 void NProgressBarPrivate::startProgressAnimation(qreal endValue) {
-    if (!_pAnimationEnabled || !q_ptr)
+    if (_progressAnimation->state() == QAbstractAnimation::Running &&
+        _progressAnimation->endValue().toReal() == endValue)
         return;
 
-    _progressAnimation->stop();
+    stopProgressAnimation();
+    if (_progressPosition == endValue)
+        return;
+
     _progressAnimation->setDuration(_pAnimationDuration);
     _progressAnimation->setStartValue(_progressPosition);
     _progressAnimation->setEndValue(endValue);
     _progressAnimation->start();
 }
 
-void NProgressBarPrivate::startIndeterminateAnimations() {
-    if (!_pAnimationEnabled || !q_ptr)
-        return;
-
-    // 重置位置并启动动画
-    _shortPos = 0;
-    _longPos  = 0;
-
-    if (_indeterminateAnimationGroup->state() != QAbstractAnimation::Running) {
-        _indeterminateAnimationGroup->start();
-    }
-
-    _isAnimationRunning = true;
+bool NProgressBarPrivate::progressStateChanged() const {
+    return _minimum != q_ptr->minimum() || _maximum != q_ptr->maximum() || _value != q_ptr->value();
 }
 
-void NProgressBarPrivate::stopIndeterminateAnimation() {
-    _indeterminateAnimationGroup->stop();
-    _shortPos           = 0;
-    _longPos            = 0;
-    _isAnimationRunning = false;
-}
+void NProgressBarPrivate::stopProgressAnimation() { _progressAnimation->stop(); }
 
 void NProgressBarPrivate::updateAnimations() {
-    if (!q_ptr)
-        return;
+    _minimum           = q_ptr->minimum();
+    _maximum           = q_ptr->maximum();
+    _value             = q_ptr->value();
+    const bool animate = _pAnimationEnabled && q_ptr->isVisible();
 
-    if (q_ptr->minimum() == q_ptr->maximum()) {
-        stopIndeterminateAnimation();
-        startIndeterminateAnimations();
-    } else {
-        stopIndeterminateAnimation();
-
-        if (q_ptr->maximum() > q_ptr->minimum()) {
-            qreal endValue = static_cast<qreal>(q_ptr->value() - q_ptr->minimum()) /
-                             static_cast<qreal>(q_ptr->maximum() - q_ptr->minimum());
-            startProgressAnimation(endValue);
+    if (q_ptr->isIndeterminate()) {
+        stopProgressAnimation();
+        const auto state = _indeterminateAnimationGroup->state();
+        if (!animate) {
+            _indeterminateAnimationGroup->stop();
+            setShortPos(0.7);
+            setLongPos(0.0);
+        } else if (_isError || _isPaused) {
+            if (state == QAbstractAnimation::Running)
+                _indeterminateAnimationGroup->pause();
+        } else if (state == QAbstractAnimation::Paused) {
+            _indeterminateAnimationGroup->resume();
+        } else if (state == QAbstractAnimation::Stopped) {
+            _indeterminateAnimationGroup->start();
         }
+        return;
+    }
+
+    _indeterminateAnimationGroup->stop();
+    const qint64 completed = qint64(_value) - _minimum;
+    const qint64 steps     = qint64(_maximum) - _minimum;
+    const qreal  target    = completed < 0 ? 0.0 : steps == 0 ? 1.0 : qreal(completed) / steps;
+    if (!animate) {
+        stopProgressAnimation();
+        setProgressPosition(target);
+    } else if (_isError || _isPaused) {
+        stopProgressAnimation();
+    } else {
+        startProgressAnimation(target);
     }
 }
 
@@ -175,28 +167,8 @@ void NProgressBarPrivate::setPaused(bool paused) {
 
     _isPaused = paused;
 
-    if (paused) {
-        if (_progressAnimation->state() == QPropertyAnimation::Running)
-            _progressAnimation->pause();
-
-        if (_indeterminateAnimationGroup->state() == QAbstractAnimation::Running)
-            _indeterminateAnimationGroup->pause();
-
-        _pausedProgressPosition = _progressPosition;
-    } else {
-
-        if (!_isError) {
-            if (_progressAnimation->state() == QPropertyAnimation::Paused)
-                _progressAnimation->resume();
-
-            if (q_ptr && q_ptr->minimum() == q_ptr->maximum() &&
-                _indeterminateAnimationGroup->state() == QAbstractAnimation::Paused)
-                _indeterminateAnimationGroup->resume();
-        }
-    }
-
-    if (q_ptr)
-        q_ptr->update();
+    updateAnimations();
+    q_ptr->update();
 }
 
 void NProgressBarPrivate::setError(bool error) {
@@ -205,39 +177,33 @@ void NProgressBarPrivate::setError(bool error) {
 
     _isError = error;
 
-    if (error) {
-        _progressAnimation->stop();
-        _indeterminateAnimationGroup->stop();
-    } else {
-
-        if (!_isPaused && q_ptr) {
-            updateAnimations();
-        }
-    }
-
-    if (q_ptr)
-        q_ptr->update();
+    updateAnimations();
+    q_ptr->update();
 }
 
 QColor NProgressBarPrivate::getBarColorForState() const {
     if (_isError) {
         return _isDark ? _pDarkErrorColor : _pLightErrorColor;
     }
-    
+
     if (_isPaused) {
         return _isDark ? _pDarkPausedColor : _pLightPausedColor;
     }
-    
+
     return getProgressColor();
 }
 
 void NProgressBarPrivate::setShortPos(qreal pos) {
+    if (_shortPos == pos)
+        return;
     _shortPos = pos;
     if (q_ptr)
         q_ptr->update();
 }
 
 void NProgressBarPrivate::setLongPos(qreal pos) {
+    if (_longPos == pos)
+        return;
     _longPos = pos;
     if (q_ptr)
         q_ptr->update();

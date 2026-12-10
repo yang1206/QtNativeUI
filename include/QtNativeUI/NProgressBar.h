@@ -58,7 +58,8 @@ class QTNATIVEUI_EXPORT NProgressBar : public QProgressBar {
 
   protected:
     void paintEvent(QPaintEvent* event) override;
-    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void changeEvent(QEvent* event) override;
 
     void drawTrack(QPainter* painter);

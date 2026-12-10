@@ -6,12 +6,10 @@
 #include "QtNativeUI/NEnums.h"
 
 class QParallelAnimationGroup;
-class NProgressRingPrivate;
 
 class NProgressBarPrivate : public QObject {
     Q_OBJECT
     Q_PROPERTY(qreal progressPosition READ progressPosition WRITE setProgressPosition)
-    Q_PROPERTY(qreal indeterminateOffset READ indeterminateOffset WRITE setIndeterminateOffset)
     Q_PROPERTY(qreal shortPos READ shortPos WRITE setShortPos)
     Q_PROPERTY(qreal longPos READ longPos WRITE setLongPos)
     Q_D_CREATE(NProgressBar)
@@ -32,14 +30,11 @@ class NProgressBarPrivate : public QObject {
     Q_PROPERTY_CREATE_D(QColor, LightErrorColor)
     Q_PROPERTY_CREATE_D(QColor, DarkErrorColor)
 
-
     Q_PROPERTY_CREATE_D(int, BorderRadius)
     Q_PROPERTY_CREATE_D(int, ProgressThickness)
 
     Q_PROPERTY_CREATE_D(bool, AnimationEnabled)
     Q_PROPERTY_CREATE_D(int, AnimationDuration)
-
-    friend class NProgressRingPrivate;
 
   public:
     explicit NProgressBarPrivate(QObject* parent = nullptr);
@@ -57,24 +52,14 @@ class NProgressBarPrivate : public QObject {
     int   calculateProgressWidth() const;
     int   calculateProgressHeight() const;
 
-
     qreal progressPosition() const { return _progressPosition; }
     void  setProgressPosition(qreal position);
 
-    qreal indeterminateOffset() const { return _indeterminateOffset; }
-    void  setIndeterminateOffset(qreal offset);
-
-    void startProgressAnimation(qreal endValue);
-    void stopIndeterminateAnimation();
+    bool progressStateChanged() const;
+    void stopProgressAnimation();
     void updateAnimations();
 
-    QPropertyAnimation* _progressAnimation{nullptr};
-    QPropertyAnimation* _indeterminateAnimation{nullptr};
-
     qreal _progressPosition{0.0};
-    qreal _indeterminateOffset{0.0};
-    bool  _isAnimationRunning{false};
-
 
     bool isPaused() const { return _isPaused; }
     void setPaused(bool paused);
@@ -90,21 +75,20 @@ class NProgressBarPrivate : public QObject {
     qreal longPos() const { return _longPos; }
     void  setLongPos(qreal pos);
 
-    void startIndeterminateAnimations();
-
   private:
+    void startProgressAnimation(qreal endValue);
+
+    int  _minimum{0};
+    int  _maximum{0};
+    int  _value{0};
     bool _isPaused{false};
     bool _isError{false};
 
-    QPropertyAnimation*        _shortPosAnimation{nullptr};
-    QPropertyAnimation*        _longPosAnimation{nullptr};
-    QSequentialAnimationGroup* _longAnimationGroup{nullptr};
-    QParallelAnimationGroup*   _indeterminateAnimationGroup{nullptr};
+    QPropertyAnimation*      _progressAnimation{nullptr};
+    QParallelAnimationGroup* _indeterminateAnimationGroup{nullptr};
 
     qreal _shortPos{0.0};
     qreal _longPos{0.0};
-
-    qreal _pausedProgressPosition{0.0};
 };
 
 #endif // QTNATIVEUI_NPROGRESSBAR_P_H

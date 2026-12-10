@@ -1,7 +1,6 @@
 #include <QEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QResizeEvent>
 #include <QtNativeUI/NProgressBar.h>
 #include "../private/nprogressbar_p.h"
 #include "QtNativeUI/NTheme.h"
@@ -16,7 +15,6 @@ Q_PROPERTY_CREATE_Q_CPP(NProgressBar, QColor, LightDisabledTrackColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressBar, QColor, DarkDisabledTrackColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressBar, QColor, LightDisabledProgressColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressBar, QColor, DarkDisabledProgressColor)
-Q_PROPERTY_CREATE_Q_CPP(NProgressBar, bool, AnimationEnabled)
 Q_PROPERTY_CREATE_Q_CPP(NProgressBar, int, AnimationDuration)
 Q_PROPERTY_CREATE_Q_CPP(NProgressBar, QColor, LightPausedColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressBar, QColor, DarkPausedColor)
@@ -77,6 +75,9 @@ void NProgressBar::init() {
 
     setTextVisible(false);
 
+    connect(this, &QProgressBar::valueChanged, this, [d] { d->updateAnimations(); });
+    d->updateAnimations();
+
     connect(nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode themeMode) {
         Q_D(NProgressBar);
         d->_themeMode = themeMode;
@@ -94,24 +95,19 @@ void NProgressBar::init() {
 
 NProgressBar::~NProgressBar() {}
 
-void NProgressBar::setValue(int value) {
-    Q_D(NProgressBar);
-    QProgressBar::setValue(value);
+void NProgressBar::setValue(int value) { QProgressBar::setValue(value); }
 
-    if (d->_pAnimationEnabled && !(minimum() == maximum())) {
-        qreal endValue = 0.0;
-        if (maximum() > minimum()) {
-            endValue = static_cast<qreal>(value - minimum()) / static_cast<qreal>(maximum() - minimum());
-        }
-        d->startProgressAnimation(endValue);
-    } else {
-        if (maximum() > minimum()) {
-            d->setProgressPosition(static_cast<qreal>(value - minimum()) / static_cast<qreal>(maximum() - minimum()));
-        } else {
-            d->setProgressPosition(0);
-        }
-    }
+void NProgressBar::setAnimationEnabled(bool enabled) {
+    Q_D(NProgressBar);
+    if (d->_pAnimationEnabled == enabled)
+        return;
+
+    d->_pAnimationEnabled = enabled;
+    d->updateAnimations();
+    Q_EMIT pAnimationEnabledChanged();
 }
+
+bool NProgressBar::getAnimationEnabled() const { return d_ptr->_pAnimationEnabled; }
 
 void NProgressBar::setProgressPosition(qreal position) {
     Q_D(NProgressBar);
@@ -126,10 +122,15 @@ qreal NProgressBar::progressPosition() const {
 void NProgressBar::paintEvent(QPaintEvent* event) {
     Q_UNUSED(event);
 
+    // QProgressBar does not signal range changes or reset().
+    Q_D(NProgressBar);
+    if (d->progressStateChanged())
+        d->updateAnimations();
+
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    if (minimum() >= maximum()) {
+    if (isIndeterminate()) {
         drawIndeterminateProgress(&painter);
     } else {
         drawTrack(&painter);
@@ -171,10 +172,6 @@ void NProgressBar::drawProgress(QPainter* painter) {
 
 void NProgressBar::drawIndeterminateProgress(QPainter* painter) {
     Q_D(NProgressBar);
-
-    if (d->_pAnimationEnabled && !d->_isAnimationRunning && !d->isPaused() && !d->isError()) {
-        d->startIndeterminateAnimations();
-    }
 
     QRect trackRect = d->getTrackRect();
 
@@ -228,35 +225,29 @@ void NProgressBar::drawIndeterminateProgress(QPainter* painter) {
 void NProgressBar::drawText(QPainter* painter) {
     Q_D(NProgressBar);
 
-    QString text = format();
-    if (text.isEmpty()) {
-        int percent = 0;
-        if (maximum() > minimum())
-            percent = static_cast<int>((value() - minimum()) * 100.0 / (maximum() - minimum()));
-        text = QString("%1%").arg(percent);
-    } else {
-        text = text.replace("%p", QString::number(value() * 100 / (maximum() - minimum())))
-                   .replace("%v", QString::number(value()))
-                   .replace("%m", QString::number(maximum()));
-    }
+    const QString label = text();
+    if (label.isEmpty())
+        return;
 
     painter->save();
     painter->setPen(d->getTextColor());
     painter->setFont(font());
 
-    QRect textRect = rect();
-    painter->drawText(textRect, Qt::AlignCenter, text);
+    painter->drawText(rect(), Qt::AlignCenter, label);
 
     painter->restore();
 }
 
-void NProgressBar::resizeEvent(QResizeEvent* event) {
-    QProgressBar::resizeEvent(event);
-
+void NProgressBar::showEvent(QShowEvent* event) {
+    QProgressBar::showEvent(event);
     Q_D(NProgressBar);
-    if (d->_pAnimationEnabled) {
-        d->updateAnimations();
-    }
+    d->updateAnimations();
+}
+
+void NProgressBar::hideEvent(QHideEvent* event) {
+    QProgressBar::hideEvent(event);
+    Q_D(NProgressBar);
+    d->updateAnimations();
 }
 
 void NProgressBar::changeEvent(QEvent* event) {
@@ -290,8 +281,8 @@ void NProgressBar::resume() {
 void NProgressBar::reset() {
     Q_D(NProgressBar);
     setValue(minimum());
+    d->stopProgressAnimation();
     d->setProgressPosition(0);
-    update();
 }
 
 void NProgressBar::setPaused(bool paused) {
@@ -356,7 +347,7 @@ int NProgressBar::getBorderRadius() const {
     return d->_pBorderRadius;
 }
 
-bool NProgressBar::isIndeterminate() const { return minimum() >= maximum(); }
+bool NProgressBar::isIndeterminate() const { return minimum() == 0 && maximum() == 0; }
 
 void NProgressBar::setIndeterminate(bool indeterminate) {
     if (indeterminate) {
@@ -364,4 +355,6 @@ void NProgressBar::setIndeterminate(bool indeterminate) {
     } else {
         setRange(0, 100);
     }
+    Q_D(NProgressBar);
+    d->updateAnimations();
 }
