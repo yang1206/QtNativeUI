@@ -204,5 +204,5 @@ void NLineEdit::contextMenuEvent(QContextMenuEvent* event) {
                                                      : selectedText() == text();
     action->setEnabled(length > 0 && !isAllSelected);
     connect(action, &QAction::triggered, this, &NLineEdit::selectAll);
-    menu->exec(event->globalPos());
+    menu->popupContextMenu(event);
 }

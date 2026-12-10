@@ -30,21 +30,14 @@ namespace {
 bool selectAllEnabled(QAbstractScrollArea& editor) {
     QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(8, 8),
                             editor.viewport()->mapToGlobal(QPoint(8, 8)));
-    bool enabled = false;
-    bool opened = false;
-    QTimer dismissMenu;
-    dismissMenu.setSingleShot(true);
-    QObject::connect(&dismissMenu, &QTimer::timeout, &editor, [&] {
-        if (auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget())) {
-            opened = true;
-            enabled = menu->actions().last()->isEnabled();
-            menu->close();
-        }
-    });
-    dismissMenu.start(0);
     QApplication::sendEvent(editor.viewport(), &event);
-    if (!opened)
+    auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
+    if (!menu) {
         QTest::qFail("The editor context menu did not open.", __FILE__, __LINE__);
+        return false;
+    }
+    const bool enabled = menu->actions().last()->isEnabled();
+    menu->close();
     return enabled;
 }
 }

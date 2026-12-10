@@ -1,6 +1,7 @@
 #ifndef QTNATIVEUI_NDROPDOWNBUTTON_P_H
 #define QTNATIVEUI_NDROPDOWNBUTTON_P_H
 
+#include <QPointer>
 #include <QtNativeUI/NDropDownButton.h>
 #include <QtNativeUI/NAnimation.h>
 
@@ -22,7 +23,7 @@ class NDropDownButtonPrivate : public QObject {
     }
 
   private:
-    NMenu* _menu{nullptr};
+    QPointer<NMenu> _menu;
     bool   _menuVisible{false};
     bool   _showArrow{true};
     int    _arrowSize{18};

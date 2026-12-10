@@ -74,7 +74,7 @@ public:
     /**
      * @brief Add an existing menu to the menu bar
      * 
-     * Adds a pre-created menu to the menu bar. The menu bar takes ownership.
+     * Adds a pre-created menu to the menu bar. The menu keeps its existing ownership.
      * 
      * @param menu Menu to add
      * @return The action associated with the menu

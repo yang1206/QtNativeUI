@@ -919,15 +919,16 @@ void TestNNavigation::animationPolicyControlsPopupMenus() {
     item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
     auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
     QVERIFY(menu);
-    QVERIFY(!menu->graphicsEffect());
+    QVERIFY(!menu->dropDownAnimation());
     menu->close();
     view.setAnimationEnabled(true);
     item->actionInterface()->doAction(QAccessibleActionInterface::showMenuAction());
     menu = qobject_cast<NMenu*>(QApplication::activePopupWidget());
-    QVERIFY(menu && menu->graphicsEffect());
+    QVERIFY(menu && menu->dropDownAnimation());
     view.setAnimationEnabled(false);
     QVERIFY(menu->isVisible());
-    QVERIFY(!menu->graphicsEffect());
+    QVERIFY(!menu->dropDownAnimation());
+    QCOMPARE(menu->windowOpacity(), 1.0);
     menu->close();
 }
 

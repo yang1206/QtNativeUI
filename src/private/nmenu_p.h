@@ -1,12 +1,13 @@
 #ifndef QTNATIVEUI_NMENU_P_H
 #define QTNATIVEUI_NMENU_P_H
 
+#include <QIcon>
 #include <QProxyStyle>
 #include <QtNativeUI/NMenu.h>
 
 #include "QtNativeUI/NEnums.h"
 
-class NMenuPrivate;
+class QPropertyAnimation;
 class NMenuPrivate : public QObject {
     Q_OBJECT
     Q_D_CREATE(NMenu)
@@ -34,6 +35,8 @@ class NMenuPrivate : public QObject {
         int  pixelMetric(PixelMetric         metric,
                          const QStyleOption* option = nullptr,
                          const QWidget*      widget = nullptr) const override;
+        int styleHint(StyleHint hint, const QStyleOption* option = nullptr,
+                      const QWidget* widget = nullptr, QStyleHintReturn* result = nullptr) const override;
 
         QSize sizeFromContents(ContentsType        type,
                                const QStyleOption* option,
@@ -42,6 +45,9 @@ class NMenuPrivate : public QObject {
 
       private:
         NMenuPrivate* d;
+        const QIcon checkIcon;
+        const QIcon leftArrow;
+        const QIcon rightArrow;
     };
 
     explicit NMenuPrivate(QObject* parent = nullptr);
@@ -50,12 +56,11 @@ class NMenuPrivate : public QObject {
     NThemeType::ThemeMode _themeMode;
     bool                  _isDark;
     bool                  _enableDropDownAnimation{false};
+    QPropertyAnimation*   _openAnimation{nullptr};
     int                   _itemHeight{28};
     int                   _itemIconSize{18};
-    mutable bool          _isAnyoneItemHasIcon{false};
     int                   _itemPadding{8};
     int                   _iconTextSpacing{8};
-    int                   _checkmarkWidth{28};
 
     Style* _menuStyle{nullptr};
 

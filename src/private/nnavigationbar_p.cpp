@@ -33,10 +33,9 @@ class NavigationMenu : public NMenu {
   protected:
     void showEvent(QShowEvent* event) override {
         for (auto* owner = parentWidget(); owner; owner = owner->parentWidget()) {
-            auto* bar = qobject_cast<NNavigationBar*>(owner);
-            if (bar && !NNavigationAnimation::isEnabled(bar, bar->isAnimationEnabled())) {
-                QMenu::showEvent(event);
-                return;
+            if (auto* bar = qobject_cast<NNavigationBar*>(owner)) {
+                setDropDownAnimation(NNavigationAnimation::isEnabled(bar, bar->isAnimationEnabled()));
+                break;
             }
         }
         NMenu::showEvent(event);

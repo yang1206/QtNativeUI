@@ -60,8 +60,7 @@ void NDropDownButton::showMenu() {
     }
 
     d->_menu->setMinimumWidth(width());
-    QPoint pos = mapToGlobal(QPoint(0, height()));
-    d->_menu->exec(pos);
+    d->_menu->popupAt(this);
 }
 
 void NDropDownButton::paintEvent(QPaintEvent* event) {

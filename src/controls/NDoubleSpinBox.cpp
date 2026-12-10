@@ -217,5 +217,5 @@ void NDoubleSpinBox::contextMenuEvent(QContextMenuEvent* event) {
     action->setEnabled(length > 0 && !isAllSelected);
     connect(action, &QAction::triggered, lineEdit(), &QLineEdit::selectAll);
 
-    menu->exec(event->globalPos());
+    menu->popupContextMenu(event);
 }

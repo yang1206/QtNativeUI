@@ -43,6 +43,8 @@ menu->exec(QCursor::pos());
 
 ### 快捷键
 
+如果命令在菜单关闭时也应生效，可以将同一个 `QAction` 注册到所属窗口（`window->addAction(action)`）。临时右键菜单里的操作可以继续使用编辑器自身的快捷键。
+
 ```cpp
 // 创建菜单
 NMenu* menu = new NMenu("编辑");
@@ -192,13 +194,25 @@ menu->setItemToolTip(settingsAction, "打开应用设置");
 menu->exec(QCursor::pos());
 ```
 
-### 动画效果
+### 互斥菜单项
+
+`addRadioItem()` 将菜单项加入互斥的 `QActionGroup`。同组只允许选中一项，用 `checkedAction()` 读取当前选项。菜单项由菜单管理，调用方可以把组的父对象设为菜单。
+
+```cpp
+auto* group = new QActionGroup(menu);
+menu->addRadioItem(tr("标准"), *group, true);
+menu->addRadioItem(tr("紧凑"), *group);
+```
+
+### 从控件弹出
+
+使用 `popupAt(anchor)` 将菜单对齐到触发控件。菜单优先在控件下方显示，底部空间不足时可向上弹出。该调用立即返回，通过 `QAction::triggered` 处理命令。
 
 ```cpp
 // 创建菜单
 NMenu* menu = new NMenu("文件");
 
-// 启用下拉动画
+// 启用淡入动画
 menu->setDropDownAnimation(true);
 
 menu->addItem("新建");
@@ -208,10 +222,12 @@ menu->addSeparator();
 menu->addItem("退出");
 
 // 显示菜单
-menu->exec(QCursor::pos());
+menu->popupAt(button);
 ```
 
 ### 上下文菜单
+
+在 `contextMenuEvent()` 中可以调用 `menu->popupContextMenu(event)`，使用事件提供的位置异步弹出菜单。通过 `QAction::triggered` 处理命令。临时菜单可设置 `Qt::WA_DeleteOnClose`。
 
 ```cpp
 // 创建列表视图
@@ -324,7 +340,7 @@ menu->exec(QCursor::pos());
 |------|------|-----------|
 | `setItemEnabled(QAction* action, bool enabled)` | 启用/禁用菜单项 | - |
 | `setItemVisible(QAction* action, bool visible)` | 显示/隐藏菜单项 | - |
-| `setItemToolTip(QAction* action, const QString& toolTip)` | 设置菜单项工具提示 | - |
+| `setItemToolTip(QAction* action, const QString& toolTip)` | 设置菜单项提示。非空提示会开启菜单的提示显示 | - |
 
 ### 样式属性
 
@@ -342,8 +358,8 @@ menu->exec(QCursor::pos());
 
 | 方法 | 说明 | 参数/返回值 |
 |------|------|-----------|
-| `setDropDownAnimation(bool enabled)` | 启用/禁用下拉动画 | 布尔值 |
-| `dropDownAnimation()` | 获取是否启用下拉动画 | 返回 `bool` |
+| `setDropDownAnimation(bool enabled)` | 启用或禁用 NMenu 的淡入动画，默认关闭 | 布尔值 |
+| `dropDownAnimation()` | 获取淡入动画开关 | 返回 `bool` |
 
 ### 继承的 API
 

@@ -1,6 +1,9 @@
 #include "MenuPage.h"
+#include <QActionGroup>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QVBoxLayout>
+#include <QtNativeUI/NLineEdit.h>
 #include <QtNativeUI/NMenu.h>
 #include <QtNativeUI/NPushButton.h>
 
@@ -21,7 +24,7 @@ MenuPage::MenuPage(QWidget* parent)
     basicMenu->addItem("退出");
 
     connect(basicMenuButton, &NPushButton::clicked, [basicMenu, basicMenuButton]() {
-        basicMenu->exec(basicMenuButton->mapToGlobal(QPoint(0, basicMenuButton->height())));
+        basicMenu->popupAt(basicMenuButton);
     });
 
     basicLayout->addWidget(basicMenuButton);
@@ -43,7 +46,7 @@ MenuPage::MenuPage(QWidget* parent)
     iconMenu->addItem("退出", NRegularIconType::DismissCircle16Regular);
 
     connect(iconMenuButton, &NPushButton::clicked, [iconMenu, iconMenuButton]() {
-        iconMenu->exec(iconMenuButton->mapToGlobal(QPoint(0, iconMenuButton->height())));
+        iconMenu->popupAt(iconMenuButton);
     });
 
     iconLayout->addWidget(iconMenuButton);
@@ -59,13 +62,14 @@ MenuPage::MenuPage(QWidget* parent)
 
     NMenu* shortcutMenu = new NMenu(this);
     shortcutMenu->addItem("新建", NRegularIconType::DocumentAdd16Regular, QKeySequence::New);
-    shortcutMenu->addItem("打开", NRegularIconType::FolderOpen16Regular, QKeySequence::Open);
+    auto* openAction = shortcutMenu->addItem("打开", NRegularIconType::FolderOpen16Regular, QKeySequence::Open);
+    shortcutMenu->setItemToolTip(openAction, tr("打开已有文件"));
     shortcutMenu->addItem("保存", NRegularIconType::Save16Regular, QKeySequence::Save);
     shortcutMenu->addSeparator();
     shortcutMenu->addItem("退出", NRegularIconType::DismissCircle16Regular, QKeySequence::Quit);
 
     connect(shortcutMenuButton, &NPushButton::clicked, [shortcutMenu, shortcutMenuButton]() {
-        shortcutMenu->exec(shortcutMenuButton->mapToGlobal(QPoint(0, shortcutMenuButton->height())));
+        shortcutMenu->popupAt(shortcutMenuButton);
     });
 
     shortcutLayout->addWidget(shortcutMenuButton);
@@ -80,18 +84,41 @@ MenuPage::MenuPage(QWidget* parent)
     checkableMenuButton->setFixedSize(120, 40);
 
     NMenu* checkableMenu = new NMenu(this);
-    checkableMenu->addCheckableItem("选项 1", true);
+    checkableMenu->addCheckableItem("选项 1", NRegularIconType::Save16Regular, true);
+    checkableMenu->addItem("恢复默认设置");
     checkableMenu->addCheckableItem("选项 2", false);
     checkableMenu->addCheckableItem("选项 3", false);
 
     connect(checkableMenuButton, &NPushButton::clicked, [checkableMenu, checkableMenuButton]() {
-        checkableMenu->exec(checkableMenuButton->mapToGlobal(QPoint(0, checkableMenuButton->height())));
+        checkableMenu->popupAt(checkableMenuButton);
     });
 
     checkableLayout->addWidget(checkableMenuButton);
     checkableLayout->addStretch();
 
     addSection("可选中的菜单项", checkableLayout);
+
+    auto* radioLayout = new QHBoxLayout();
+    auto* radioButton = new NPushButton(tr("视图密度"), this);
+    auto* currentDensity = new QLabel(tr("当前：标准"), this);
+    auto* radioMenu = new NMenu(this);
+    auto* densityGroup = new QActionGroup(radioMenu);
+    radioMenu->addRadioItem(tr("标准"), *densityGroup, true);
+    radioMenu->addRadioItem(tr("紧凑"), *densityGroup);
+    radioMenu->addRadioItem(tr("宽松"), *densityGroup);
+    connect(radioButton, &NPushButton::clicked, radioMenu, [radioMenu, radioButton] {
+        radioMenu->popupAt(radioButton);
+    });
+    connect(densityGroup, &QActionGroup::triggered, currentDensity, [currentDensity](QAction* action) {
+        currentDensity->setText(tr("当前：%1").arg(action->text()));
+    });
+    radioLayout->addWidget(radioButton);
+    radioLayout->addWidget(currentDensity);
+    radioLayout->addStretch();
+    addSection(tr("互斥选项"), radioLayout);
+
+    auto* contextEditor = new NLineEdit(tr("右键或按 Shift+F10 打开菜单"), this);
+    addSection(tr("输入框上下文菜单"), contextEditor);
 
     QHBoxLayout* submenuLayout = new QHBoxLayout();
     submenuLayout->setSpacing(16);
@@ -112,7 +139,7 @@ MenuPage::MenuPage(QWidget* parent)
     submenu->addItem("退出", NRegularIconType::DismissCircle16Regular);
 
     connect(submenuButton, &NPushButton::clicked, [submenu, submenuButton]() {
-        submenu->exec(submenuButton->mapToGlobal(QPoint(0, submenuButton->height())));
+        submenu->popupAt(submenuButton);
     });
 
     submenuLayout->addWidget(submenuButton);

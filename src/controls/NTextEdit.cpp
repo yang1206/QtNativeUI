@@ -180,5 +180,5 @@ void NTextEdit::contextMenuEvent(QContextMenuEvent* event) {
     action->setEnabled(hasText && !isAllSelected);
     connect(action, &QAction::triggered, this, &NTextEdit::selectAll);
 
-    menu->exec(event->globalPos());
+    menu->popupContextMenu(event);
 }

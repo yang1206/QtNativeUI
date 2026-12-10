@@ -41,7 +41,10 @@ void NNavigationBar::setAnimationEnabled(bool enabled) {
         if (d->_compactMenu) {
             auto menus = d->_compactMenu->findChildren<QMenu*>();
             menus.prepend(d->_compactMenu);
-            for (auto* menu : menus) menu->setGraphicsEffect(nullptr);
+            for (auto* menu : menus) {
+                if (auto* navigationMenu = qobject_cast<NMenu*>(menu))
+                    navigationMenu->setDropDownAnimation(false);
+            }
         }
     }
     if (changed) emit animationEnabledChanged(enabled);

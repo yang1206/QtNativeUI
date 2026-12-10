@@ -6,6 +6,8 @@
 #include "stdafx.h"
 
 class NMenuPrivate;
+class QActionGroup;
+class QContextMenuEvent;
 class QTNATIVEUI_EXPORT NMenu : public QMenu {
     Q_OBJECT
     Q_Q_CREATE(NMenu)
@@ -24,6 +26,8 @@ class QTNATIVEUI_EXPORT NMenu : public QMenu {
 
     void setDropDownAnimation(bool enabled);
     bool dropDownAnimation() const;
+    void popupAt(QWidget* anchor);
+    void popupContextMenu(QContextMenuEvent* event);
 
     // 添加菜单项
     QAction* addItem(const QString& text);
@@ -37,6 +41,7 @@ class QTNATIVEUI_EXPORT NMenu : public QMenu {
     QAction* addCheckableItem(const QString& text, bool checked = false);
     QAction* addCheckableItem(const QString& text, NRegularIconType::Icon icon, bool checked = false);
     QAction* addCheckableItem(const QString& text, NFilledIconType::Icon icon, bool checked = false);
+    QAction* addRadioItem(const QString& text, QActionGroup& group, bool checked = false);
 
     // 添加子菜单
     NMenu* addSubMenu(const QString& text);
@@ -59,7 +64,6 @@ class QTNATIVEUI_EXPORT NMenu : public QMenu {
 
   private:
     void     init();
-    void     addMenuShadow();
     QAction* createAction(const QString& text, const QIcon& icon = QIcon());
 };
 
