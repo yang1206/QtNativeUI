@@ -1,6 +1,7 @@
 #ifndef INFOBARPAGE_H
 #define INFOBARPAGE_H
 
+#include <QPointer>
 #include "../BasePage.h"
 
 class NInfoBar;
@@ -12,7 +13,7 @@ class InfoBarPage : public BasePage {
     explicit InfoBarPage(QWidget* parent = nullptr);
 
   private:
-    NInfoBar* _persistentInfoBar{nullptr};
+    QPointer<NInfoBar> _persistentInfoBar;
 };
 
 #endif // INFOBARPAGE_H

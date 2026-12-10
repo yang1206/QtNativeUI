@@ -3,112 +3,91 @@
 
 #include <QMap>
 #include <QObject>
-#include <QVariantMap>
+#include <QPixmap>
+#include <QPointer>
 #include "QtNativeUI/NEnums.h"
 #include "QtNativeUI/NInfoBar.h"
 #include "QtNativeUI/NPushButton.h"
-#include "QtNativeUI/singleton.h"
-#include "QtNativeUI/stdafx.h"
 
 class QBoxLayout;
-enum WorkStatus {
-    Idle                = 0x0000,
-    CreateAnimation     = 0x0001,
-    OtherEventAnimation = 0x0002,
-};
+class QPainter;
+class QVariantAnimation;
 
-class NInfoBar;
 class NInfoBarManager : public QObject {
     Q_OBJECT
-    Q_SINGLETON_CREATE_H(NInfoBarManager)
-  private:
-    explicit NInfoBarManager(QObject* parent = nullptr);
-    ~NInfoBarManager();
 
   public:
-    void requestInfoBarEvent(NInfoBar* infoBar);
-    void postInfoBarCreateEvent(NInfoBar* infoBar);
-    void postInfoBarEndEvent(NInfoBar* infoBar);
-    void forcePostInfoBarEndEvent(NInfoBar* infoBar);
-    int  getInfoBarEventCount(NInfoBar* infoBar);
-    void updateActiveMap(NInfoBar* infoBar, bool isActive);
+    static NInfoBarManager* forHost(QWidget* host);
+    void                    add(NInfoBar* bar);
+    void                    remove(NInfoBar* bar);
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
   private:
-    QMap<NInfoBar*, QList<QVariantMap>> _infoBarEventMap;
+    explicit NInfoBarManager(QWidget* host);
+    void layout(NInfoBarType::PositionPolicy position, bool animate);
+
+    QMap<NInfoBarType::PositionPolicy, QList<NInfoBar*>> _stacks;
 };
 
-class QPushButton;
-class QPainter;
 class NInfoBarPrivate : public QObject {
     Q_OBJECT
     Q_D_CREATE(NInfoBar)
-    Q_PROPERTY_CREATE(qreal, Opacity)
+
   public:
-    explicit NInfoBarPrivate(QObject* parent = nullptr);
-    ~NInfoBarPrivate();
-    void             tryToRequestInfoBarEvent();
-    WorkStatus       getWorkMode() const;
-    Q_INVOKABLE void onOtherInfoBarEnd(QVariantMap eventData);
-    Q_INVOKABLE void infoBarEnd(const QVariantMap& eventData);
-    void             requestDismiss();
-    Q_SLOT void      onCloseButtonClicked();
+    explicit NInfoBarPrivate() = default;
 
   private:
     friend class NInfoBarManager;
+
+    void setup(NInfoBarType::InfoMode severity, const QString& title, const QString& message, bool showCloseButton);
+    void showNotification(int duration);
+    void requestDismiss();
+    void setAnchor(const QPoint& anchor, bool animate);
+    void animateOffset(const QPoint& startOffset, int duration);
+    void updateNotificationSize(int availableWidth);
+
+    void calculateTextLayout();
+    void paint(QPainter* painter);
+    void drawFace(QPainter* painter);
+    void drawText(QPainter* painter);
+    void invalidateFace();
+
     NThemeType::ThemeMode        _themeMode;
-    int                          _borderRadius{6};
-    QString                      _title{""};
-    QString                      _message{""};
-    NInfoBarType::PositionPolicy _position;
+    NInfoBarType::PositionPolicy _position{NInfoBarType::Top};
     NInfoBarType::InfoMode       _severity;
-    qreal                        _createTime{0};
+    QString                      _title;
+    QString                      _message;
+    QBoxLayout*                  _widgetsLayout{nullptr};
+    NPushButton*                 _closeButton{nullptr};
+    static constexpr int         _shadowBorderWidth = 6;
+    static constexpr int         _borderRadius      = 6;
+    static constexpr int         _leftPadding       = 20;
+    static constexpr int         _textLeft          = 50;
+    static constexpr int         _textSpacing       = 15;
+    static constexpr int         _iconSize          = 14;
+    static constexpr int         _minHeight         = 60;
 
-    int _leftPadding{20};
-    int _iconSize{14};
-    int _titleLeftSpacing{30};
-    int _textLeftSpacing{15};
-    int _closeButtonLeftRightMargin{20};
-    int _closeButtonWidth{30};
-    int _messageBarHorizontalMargin{20};
-    int _messageBarVerticalBottomMargin{20};
-    int _messageBarVerticalTopMargin{50};
-    int _messageBarSpacing{15};
-    int _shadowBorderWidth{6};
+    QFont   _titleFont;
+    QFont   _messageFont;
+    QString _displayTitle;
+    int     _titleWidth{0};
+    int     _titleHeight{0};
+    int     _textWidth{0};
+    int     _preferredWidth{300};
+    bool    _isLongMessage{false};
+    bool    _isFloatingNotification{false};
+    bool    _closing{false};
+    bool    _hasAnchor{false};
 
-    bool            _isLongMessage{false};
-    QList<QWidget*> _additionalWidgets;
-    QBoxLayout*     _widgetsLayout{nullptr};
+    QPointer<NInfoBarManager> _manager;
+    QPoint                    _anchor;
+    QVariantAnimation*        _motion{nullptr};
 
-    bool             _isInfoBarCreateAnimationFinished{false};
-    bool             _isReadyToEnd{false};
-    bool             _isNormalDisplay{false};
-    bool             _isInfoBarEventAnimationStart{false};
-    bool             _isFloatingNotification{false};
-    NPushButton*     _closeButton{nullptr};
-    bool             _showCloseButton{true};
-    Q_INVOKABLE void _infoBarCreate(int displayMsec);
-
-    void _calculateInitialPos(int& startX, int& startY, int& endX, int& endY);
-
-    QList<int> _getOtherInfoBarTotalData(bool isJudgeCreateOrder = false);
-
-    qreal _calculateTargetPosY();
-
-    bool _judgeCreateOrder(NInfoBar* otherInfoBar);
-
-    void _initializeInfoBar();
-
-    void _calculateTextLayout();
-
-    void _drawText(QPainter* painter);
-
-    void _drawCommonBackground(QPainter* painter, const QColor& bgColor);
-    void _drawIconWithCircle(QPainter* painter, NRegularIconType::Icon iconType, const QColor& circleBgColor);
-    void _drawIconWithCircle(QPainter* painter, NFilledIconType::Icon iconType, const QColor& circleBgColor);
-    void _drawSuccess(QPainter* painter);
-    void _drawWarning(QPainter* painter);
-    void _drawInformation(QPainter* painter);
-    void _drawError(QPainter* painter);
+    QPixmap _face;
+    QPixmap _closingFrame;
+    qreal   _opacity{1};
 };
 
 #endif // QTNATIVEUI_NINFOBAR_P_H

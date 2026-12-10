@@ -1,630 +1,386 @@
 #include "ninfobar_p.h"
 
-#include <QDateTime>
-#include <QGraphicsOpacityEffect>
+#include <QBoxLayout>
+#include <QEvent>
 #include <QPainter>
-#include <QPainterPath>
-#include <QPropertyAnimation>
 #include <QTimer>
+#include <QVariantAnimation>
 
 #include "QtNativeUI/NIcon.h"
-#include "QtNativeUI/NInfoBar.h"
 #include "QtNativeUI/NTheme.h"
 
-QMap<NInfoBarType::PositionPolicy, QList<NInfoBar*>*> _infoBarActiveMap;
+namespace {
 
-Q_SINGLETON_CREATE_CPP(NInfoBarManager)
+constexpr int horizontalMargin = 20;
+constexpr int topMargin        = 50;
+constexpr int bottomMargin     = 20;
+constexpr int spacing          = 15;
+constexpr int textTop          = 15;
+constexpr int textBottom       = 15;
+constexpr int lineSpacing      = 8;
+constexpr int wrapFlags        = Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap | Qt::TextWrapAnywhere;
 
-NInfoBarManager::NInfoBarManager(QObject* parent) {}
+struct InfoBarColors {
+    NFluentColorKey::Key background;
+    NFluentColorKey::Key accent;
+};
 
-NInfoBarManager::~NInfoBarManager() = default;
+InfoBarColors colorsFor(NInfoBarType::InfoMode severity) {
+    switch (severity) {
+        case NInfoBarType::Success:
+            return {NFluentColorKey::SystemFillColorSuccessBackground, NFluentColorKey::SystemFillColorSuccess};
+        case NInfoBarType::Warning:
+            return {NFluentColorKey::SystemFillColorCautionBackground, NFluentColorKey::SystemFillColorCaution};
+        case NInfoBarType::Error:
+            return {NFluentColorKey::SystemFillColorCriticalBackground, NFluentColorKey::SystemFillColorCritical};
+        default:
+            return {NFluentColorKey::SystemFillColorSolidAttentionBackground,
+                    NFluentColorKey::SystemFillColorAttentionBackground};
+    }
+}
 
-void NInfoBarManager::requestInfoBarEvent(NInfoBar* infoBar) {
-    if (!infoBar) {
+} // namespace
+
+NInfoBarManager* NInfoBarManager::forHost(QWidget* host) {
+    if (auto* manager = host->findChild<NInfoBarManager*>(QString(), Qt::FindDirectChildrenOnly))
+        return manager;
+    return new NInfoBarManager(host);
+}
+
+NInfoBarManager::NInfoBarManager(QWidget* host) : QObject(host) { host->installEventFilter(this); }
+
+void NInfoBarManager::add(NInfoBar* bar) {
+    const auto position = bar->d_func()->_position;
+    _stacks[position].append(bar);
+    layout(position, false);
+}
+
+void NInfoBarManager::remove(NInfoBar* bar) {
+    const auto position = bar->d_func()->_position;
+    auto       stack    = _stacks.find(position);
+    if (stack == _stacks.end() || !stack.value().removeOne(bar))
+        return;
+    if (stack.value().isEmpty()) {
+        _stacks.erase(stack);
         return;
     }
-    if (_infoBarEventMap.contains(infoBar)) {
-        QList<QVariantMap> eventList = _infoBarEventMap.value(infoBar);
-        QVariantMap        eventData = eventList.last();
-        eventList.removeLast();
-        if (eventList.isEmpty()) {
-            _infoBarEventMap.remove(infoBar);
-        } else {
-            _infoBarEventMap[infoBar] = eventList;
+
+    // The host may be destroying its children. Its manager owns this callback.
+    QTimer::singleShot(0, this, [this, position] { layout(position, true); });
+}
+
+bool NInfoBarManager::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == parent() && event->type() == QEvent::Resize) {
+        const auto positions = _stacks.keys();
+        for (auto position : positions)
+            layout(position, false);
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void NInfoBarManager::layout(NInfoBarType::PositionPolicy position, bool animate) {
+    const auto stack = _stacks.constFind(position);
+    if (stack == _stacks.cend())
+        return;
+
+    const auto* host = static_cast<QWidget*>(parent());
+    const bool  left =
+        position == NInfoBarType::TopLeft || position == NInfoBarType::BottomLeft || position == NInfoBarType::Left;
+    const bool right =
+        position == NInfoBarType::TopRight || position == NInfoBarType::BottomRight || position == NInfoBarType::Right;
+    const bool bottom = position == NInfoBarType::Bottom || position == NInfoBarType::BottomLeft ||
+                        position == NInfoBarType::BottomRight;
+    const bool side      = position == NInfoBarType::Left || position == NInfoBarType::Right;
+    const int  margin    = qMin(horizontalMargin, host->width() / 4);
+    const int  top       = qMin(topMargin, host->height() / 4);
+    const int  lowerEdge = host->height() - qMin(bottomMargin, host->height() / 4);
+    int        edge      = bottom ? lowerEdge : (side ? host->height() / 2 : top);
+    for (auto* bar : stack.value()) {
+        auto* d = bar->d_func();
+        if (!d->_closing)
+            d->updateNotificationSize(host->width() - 2 * margin);
+
+        const int y = bottom ? edge - bar->height() : edge;
+        if (y < top || y + bar->height() > lowerEdge) {
+            bar->hide();
+            continue;
         }
-        QString     functionName = eventData.value("EventFunctionName").toString();
-        QVariantMap functionData = eventData.value("EventFunctionData").toMap();
-        QMetaObject::invokeMethod(infoBar->d_func(),
-                                  functionName.toLocal8Bit().constData(),
-                                  Qt::AutoConnection,
-                                  Q_ARG(QVariantMap, functionData));
-    }
-}
 
-void NInfoBarManager::postInfoBarCreateEvent(NInfoBar* infoBar) {
-    if (!infoBar) {
-        return;
-    }
-    updateActiveMap(infoBar, true);
-    if (!_infoBarEventMap.contains(infoBar)) {
-        QList<QVariantMap> eventList;
-        QVariantMap        eventData;
-        eventData.insert("EventFunctionName", "infoBarEnd");
-        eventList.append(eventData);
-        _infoBarEventMap.insert(infoBar, eventList);
-    }
-}
-
-void NInfoBarManager::postInfoBarEndEvent(NInfoBar* infoBar) {
-    if (!infoBar) {
-        return;
-    }
-    updateActiveMap(infoBar, false);
-    NInfoBarType::PositionPolicy position = infoBar->d_ptr->_position;
-    foreach (auto otherInfoBar, *_infoBarActiveMap.value(position)) {
-        if (otherInfoBar->d_ptr->_judgeCreateOrder(infoBar)) {
-            QList<QVariantMap> eventList = _infoBarEventMap[otherInfoBar];
-            QVariantMap        eventData;
-            eventData.insert("EventFunctionName", "onOtherInfoBarEnd");
-            QVariantMap functionData;
-            functionData.insert("TargetPosY", otherInfoBar->d_ptr->_calculateTargetPosY());
-            eventData.insert("EventFunctionData", functionData);
-            if (otherInfoBar->d_ptr->getWorkMode() == WorkStatus::CreateAnimation) {
-                while (eventList.count() > 1) {
-                    eventList.removeLast();
-                }
-            }
-            eventList.insert(1, eventData);
-            _infoBarEventMap[otherInfoBar] = eventList;
-            otherInfoBar->d_ptr->tryToRequestInfoBarEvent();
+        const int  x        = left    ? margin
+                              : right ? host->width() - margin - bar->width()
+                                      : (host->width() - bar->width()) / 2;
+        const bool entering = !d->_hasAnchor;
+        d->setAnchor(QPoint(x, y), animate);
+        if (entering) {
+            const QPoint offset = left    ? QPoint(-bar->width() - x, 0)
+                                  : right ? QPoint(host->width() - x, 0)
+                                          : QPoint(0, -25);
+            d->animateOffset(offset, left || right ? 450 : 250);
         }
+        if (bar->isHidden() && !d->_closing)
+            bar->show();
+        edge += (bottom ? -1 : 1) * (bar->height() + spacing);
     }
 }
 
-void NInfoBarManager::forcePostInfoBarEndEvent(NInfoBar* infoBar) {
-    if (!infoBar) {
-        return;
-    }
-    _infoBarEventMap.remove(infoBar);
-    postInfoBarEndEvent(infoBar);
-}
-
-int NInfoBarManager::getInfoBarEventCount(NInfoBar* infoBar) {
-    if (!infoBar) {
-        return -1;
-    }
-    if (!_infoBarEventMap.contains(infoBar)) {
-        return -1;
-    }
-    QList<QVariantMap> eventList = _infoBarEventMap[infoBar];
-    return eventList.count();
-}
-
-void NInfoBarManager::updateActiveMap(NInfoBar* infoBar, bool isActive) {
-    if (!infoBar) {
-        return;
-    }
-    NInfoBarType::PositionPolicy position = infoBar->d_ptr->_position;
-    if (isActive) {
-        if (_infoBarActiveMap.contains(position)) {
-            _infoBarActiveMap[position]->append(infoBar);
-        } else {
-            QList<NInfoBar*>* infoBarList = new QList<NInfoBar*>();
-            infoBarList->append(infoBar);
-            _infoBarActiveMap.insert(position, infoBarList);
-        }
-    } else {
-        if (_infoBarActiveMap.contains(position)) {
-            if (_infoBarActiveMap[position]->count() > 0) {
-                _infoBarActiveMap[position]->removeOne(infoBar);
-            }
-        }
-    }
-}
-
-NInfoBarPrivate::NInfoBarPrivate(QObject* parent) : QObject{parent} {
-    setProperty("InfoBarClosedY", 0);
-    setProperty("InfoBarFinishY", 0);
-    _createTime = QDateTime::currentMSecsSinceEpoch();
-}
-
-NInfoBarPrivate::~NInfoBarPrivate() {}
-
-void NInfoBarPrivate::tryToRequestInfoBarEvent() {
+void NInfoBarPrivate::setup(NInfoBarType::InfoMode severity,
+                            const QString&         title,
+                            const QString&         message,
+                            bool                   showCloseButton) {
     Q_Q(NInfoBar);
-    if (!_isInfoBarCreateAnimationFinished || _isInfoBarEventAnimationStart) {
-        return;
-    }
-    NInfoBarManager::getInstance()->requestInfoBarEvent(q);
-}
+    _severity  = severity;
+    _title     = title;
+    _message   = message;
+    _themeMode = nTheme->isDarkMode() ? NThemeType::Dark : NThemeType::Light;
+    q->setObjectName(QStringLiteral("NInfoBar"));
+    q->setAccessibleName(title);
+    q->setAccessibleDescription(message);
 
-WorkStatus NInfoBarPrivate::getWorkMode() const {
-    if (!_isInfoBarCreateAnimationFinished) {
-        return WorkStatus::CreateAnimation;
+    auto* layout = new QHBoxLayout(q);
+    layout->setContentsMargins(0, 0, 15, 0);
+    layout->addStretch();
+    if (!_isFloatingNotification) {
+        _widgetsLayout = new QHBoxLayout;
+        _widgetsLayout->setSpacing(8);
+        layout->addLayout(_widgetsLayout);
     }
-    if (_isInfoBarEventAnimationStart) {
-        return WorkStatus::OtherEventAnimation;
+    if (showCloseButton) {
+        _closeButton = new NPushButton(q);
+        _closeButton->setObjectName(QStringLiteral("closeButton"));
+        _closeButton->setAccessibleName(NInfoBar::tr("Close notification"));
+        _closeButton->setTransparentBackground(true);
+        _closeButton->setFixedSize(30, 30);
+        _closeButton->setFlat(true);
+        _closeButton->setIcon(nIcon->fromRegular(NRegularIconType::Dismiss12Regular));
+        _closeButton->setIconSize(QSize(12, 12));
+        _closeButton->setBorderRadius(5);
+        const auto hover =
+            _severity == NInfoBarType::Information ? colorsFor(_severity).accent : colorsFor(_severity).background;
+        _closeButton->setLightHoverColor(NThemeColor(hover, NThemeType::Light));
+        _closeButton->setDarkHoverColor(NThemeColor(hover, NThemeType::Dark));
+        QObject::connect(_closeButton, &NPushButton::clicked, q, &NInfoBar::dismiss);
+        layout->addWidget(_closeButton);
     }
-    return WorkStatus::Idle;
-}
 
-void NInfoBarPrivate::onOtherInfoBarEnd(QVariantMap eventData) {
-    Q_Q(NInfoBar);
-    _isInfoBarEventAnimationStart         = true;
-    qreal               targetPosY        = eventData.value("TargetPosY").toReal();
-    QPropertyAnimation* closePosAnimation = new QPropertyAnimation(this, "InfoBarClosedY");
-    connect(closePosAnimation, &QPropertyAnimation::valueChanged, this, [=](const QVariant& value) {
-        q->move(q->pos().x(), value.toUInt());
+    connect(nTheme, &NTheme::themeModeChanged, q, [this] {
+        _themeMode = nTheme->isDarkMode() ? NThemeType::Dark : NThemeType::Light;
+        invalidateFace();
     });
-    connect(closePosAnimation, &QPropertyAnimation::finished, this, [this, q]() {
-        _isInfoBarEventAnimationStart = false;
-        if (NInfoBarManager::getInstance()->getInfoBarEventCount(q) > 1) {
-            NInfoBarManager::getInstance()->requestInfoBarEvent(q);
-        }
-        if (_isReadyToEnd) {
-            NInfoBarManager::getInstance()->requestInfoBarEvent(q);
-        }
-    });
-    closePosAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    closePosAnimation->setDuration(200);
-    closePosAnimation->setStartValue(q->pos().y());
-    closePosAnimation->setEndValue(targetPosY);
-    closePosAnimation->start(QAbstractAnimation::DeleteWhenStopped);
+    connect(nTheme, &NTheme::accentColorChanged, q, [this] { invalidateFace(); });
+    calculateTextLayout();
 }
 
-void NInfoBarPrivate::infoBarEnd(const QVariantMap& eventData) {
+void NInfoBarPrivate::showNotification(int duration) {
     Q_Q(NInfoBar);
-    NInfoBarManager::getInstance()->postInfoBarEndEvent(q);
-    QGraphicsOpacityEffect* opacityEffect = new QGraphicsOpacityEffect(q);
-    q->setGraphicsEffect(opacityEffect);
-
-    QPropertyAnimation* barFinishedOpacityAnimation = new QPropertyAnimation(opacityEffect, "opacity");
-    connect(barFinishedOpacityAnimation, &QPropertyAnimation::finished, q, [=]() { q->deleteLater(); });
-    barFinishedOpacityAnimation->setDuration(300);
-    barFinishedOpacityAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    barFinishedOpacityAnimation->setStartValue(1);
-    barFinishedOpacityAnimation->setEndValue(0);
-    barFinishedOpacityAnimation->start(QAbstractAnimation::DeleteWhenStopped);
-}
-
-void NInfoBarPrivate::onCloseButtonClicked() {
-    requestDismiss();
+    _manager = NInfoBarManager::forHost(q->parentWidget());
+    _manager->add(q);
+    if (duration > 0) {
+        const int entryTime = _position == NInfoBarType::Top || _position == NInfoBarType::Bottom ? 250 : 450;
+        QTimer::singleShot(entryTime, q, [q, duration] { QTimer::singleShot(duration, q, &NInfoBar::dismiss); });
+    }
 }
 
 void NInfoBarPrivate::requestDismiss() {
     Q_Q(NInfoBar);
-    if (_isReadyToEnd) {
+    if (_closing)
+        return;
+    _closing = true;
+    if (_motion)
+        _motion->stop();
+    if (!q->isVisible()) {
+        q->deleteLater();
         return;
     }
-    _isReadyToEnd    = true;
-    _isNormalDisplay = false;
-    if (_isFloatingNotification) {
-        NInfoBarManager::getInstance()->forcePostInfoBarEndEvent(q);
-    }
-    QGraphicsOpacityEffect* opacityEffect = new QGraphicsOpacityEffect(q);
-    q->setGraphicsEffect(opacityEffect);
 
-    QPropertyAnimation* opacityAnimation = new QPropertyAnimation(opacityEffect, "opacity");
-    connect(opacityAnimation, &QPropertyAnimation::finished, q, [=]() { q->deleteLater(); });
-    opacityAnimation->setStartValue(_pOpacity);
-    opacityAnimation->setEndValue(0);
-    opacityAnimation->setDuration(220);
-    opacityAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    opacityAnimation->start(QAbstractAnimation::DeleteWhenStopped);
-}
+    // Capture the child button together with the face, then fade the same pixels on every frame.
+    const qreal dpr = q->devicePixelRatioF();
+    QPixmap     frame(q->size() * dpr);
+    frame.setDevicePixelRatio(dpr);
+    frame.fill(Qt::transparent);
+    q->render(&frame, QPoint(), QRegion(), QWidget::DrawChildren);
+    _closingFrame = frame;
+    _face         = QPixmap();
+    if (_closeButton)
+        _closeButton->hide();
+    q->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-void NInfoBarPrivate::_infoBarCreate(int displayMsec) {
-    Q_Q(NInfoBar);
-    q->show();
-    int iconAreaWidth = _leftPadding + _titleLeftSpacing;
-    int closeButtonAreaWidth = _showCloseButton ? (_closeButtonWidth + _closeButtonLeftRightMargin) : 20;
-    int shadowWidth = 2 * _shadowBorderWidth;
-    
-    QFont titleFont = q->font();
-    titleFont.setPixelSize(16);
-    titleFont.setWeight(QFont::Bold);
-    QFontMetrics titleMetrics(titleFont);
-    int titleWidth = titleMetrics.horizontalAdvance(_title);
-    
-    QFont messageFont = q->font();
-    messageFont.setPixelSize(14);
-    messageFont.setWeight(QFont::Medium);
-    QFontMetrics messageMetrics(messageFont);
-    int messageWidth = messageMetrics.horizontalAdvance(_message);
-    
-    int minTextAreaWidth = std::max(titleWidth + _textLeftSpacing + messageWidth, 200);
-    int minTotalWidth = iconAreaWidth + minTextAreaWidth + closeButtonAreaWidth + shadowWidth;
-    
-    int finalWidth = std::max(300, std::min(600, minTotalWidth));
-    q->setFixedWidth(finalWidth);
-    
-    NInfoBarManager::getInstance()->postInfoBarCreateEvent(q);
-    int startX = 0;
-    int startY = 0;
-    int endX   = 0;
-    int endY   = 0;
-    _calculateInitialPos(startX, startY, endX, endY);
-    QPropertyAnimation* barPosAnimation = new QPropertyAnimation(q, "pos");
-    connect(barPosAnimation, &QPropertyAnimation::finished, q, [q, displayMsec, this]() {
-        _isNormalDisplay                  = true;
-        _isInfoBarCreateAnimationFinished = true;
-        if (NInfoBarManager::getInstance()->getInfoBarEventCount(q) > 1) {
-            NInfoBarManager::getInstance()->requestInfoBarEvent(q);
-        }
-        if (displayMsec > 0) {
-            QTimer::singleShot(displayMsec, q, [this, q]() {
-                _isReadyToEnd = true;
-                NInfoBarManager::getInstance()->requestInfoBarEvent(q);
-            });
-        }
+    auto* fade = new QVariantAnimation(q);
+    fade->setStartValue(1.0);
+    fade->setEndValue(0.0);
+    fade->setDuration(220);
+    fade->setEasingCurve(QEasingCurve::InOutSine);
+    connect(fade, &QVariantAnimation::valueChanged, q, [this, q](const QVariant& value) {
+        _opacity = value.toReal();
+        q->update();
     });
-    switch (_position) {
-        case NInfoBarType::Top:
-        case NInfoBarType::Bottom: {
-            barPosAnimation->setDuration(250);
-            break;
-        }
-        default: {
-            barPosAnimation->setDuration(450);
-            break;
-        }
-    }
-    barPosAnimation->setStartValue(QPoint(startX, startY));
-    barPosAnimation->setEndValue(QPoint(endX, endY));
-    barPosAnimation->setEasingCurve(QEasingCurve::InOutSine);
-    barPosAnimation->start(QAbstractAnimation::DeleteWhenStopped);
+    connect(fade, &QVariantAnimation::finished, q, &QObject::deleteLater);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
-void NInfoBarPrivate::_calculateInitialPos(int& startX, int& startY, int& endX, int& endY) {
+void NInfoBarPrivate::setAnchor(const QPoint& anchor, bool animate) {
     Q_Q(NInfoBar);
-    QList<int> resultList         = _getOtherInfoBarTotalData();
-    int        minimumHeightTotal = resultList[0];
-    int        indexLessCount     = resultList[1];
-    switch (_position) {
-        case NInfoBarType::Top: {
-            // 25动画距离
-            startX = q->parentWidget()->width() / 2 - q->minimumWidth() / 2;
-            startY = minimumHeightTotal + _messageBarSpacing * indexLessCount + _messageBarVerticalTopMargin - 25;
-            endX   = startX;
-            endY   = minimumHeightTotal + _messageBarSpacing * indexLessCount + _messageBarVerticalTopMargin;
-            break;
-        }
-        case NInfoBarType::Left: {
-            startX = -q->minimumWidth();
-            startY = minimumHeightTotal + _messageBarSpacing * indexLessCount + q->parentWidget()->height() / 2;
-            endX   = _messageBarHorizontalMargin;
-            endY   = startY;
-            break;
-        }
-        case NInfoBarType::Bottom: {
-            startX = q->parentWidget()->width() / 2 - q->minimumWidth() / 2;
-            startY = q->parentWidget()->height() - q->minimumHeight() - minimumHeightTotal -
-                     _messageBarSpacing * indexLessCount - _messageBarVerticalBottomMargin - 25;
-            endX = startX;
-            endY = q->parentWidget()->height() - q->minimumHeight() - minimumHeightTotal -
-                   _messageBarSpacing * indexLessCount - _messageBarVerticalBottomMargin;
-            break;
-        }
-        case NInfoBarType::Right: {
-            startX = q->parentWidget()->width();
-            startY = minimumHeightTotal + _messageBarSpacing * indexLessCount + q->parentWidget()->height() / 2;
-            endX   = q->parentWidget()->width() - q->minimumWidth() - _messageBarHorizontalMargin;
-            endY   = startY;
-            break;
-        }
-        case NInfoBarType::TopRight: {
-            startX = q->parentWidget()->width();
-            startY = minimumHeightTotal + _messageBarSpacing * indexLessCount + _messageBarVerticalTopMargin;
-            endX   = q->parentWidget()->width() - q->minimumWidth() - _messageBarHorizontalMargin;
-            endY   = startY;
-            break;
-        }
-        case NInfoBarType::TopLeft: {
-            startX = -q->minimumWidth();
-            startY = minimumHeightTotal + _messageBarSpacing * indexLessCount + _messageBarVerticalTopMargin;
-            endX   = _messageBarHorizontalMargin;
-            endY   = startY;
-            break;
-        }
-        case NInfoBarType::BottomRight: {
-            startX = q->parentWidget()->width();
-            startY = q->parentWidget()->height() - q->minimumHeight() - minimumHeightTotal -
-                     _messageBarSpacing * indexLessCount - _messageBarVerticalBottomMargin;
-            endX = q->parentWidget()->width() - q->minimumWidth() - _messageBarHorizontalMargin;
-            endY = startY;
-            break;
-        }
-        case NInfoBarType::BottomLeft: {
-            startX = -q->minimumWidth();
-            startY = q->parentWidget()->height() - q->minimumHeight() - minimumHeightTotal -
-                     _messageBarSpacing * indexLessCount - _messageBarVerticalBottomMargin;
-            endX = _messageBarHorizontalMargin;
-            endY = startY;
-            break;
-        }
-    }
-    if (endY < _messageBarVerticalTopMargin ||
-        endY > q->parentWidget()->height() - _messageBarVerticalBottomMargin - q->minimumHeight()) {
-        NInfoBarManager::getInstance()->updateActiveMap(q, false);
-        q->deleteLater();
-    }
-}
-
-QList<int> NInfoBarPrivate::_getOtherInfoBarTotalData(bool isJudgeCreateOrder) {
-    Q_Q(NInfoBar);
-    QList<int>        resultList;
-    int               minimumHeightTotal = 0;
-    int               indexLessCount     = 0;
-    QList<NInfoBar*>* infoBarList        = _infoBarActiveMap[_position];
-    for (auto infoBar : *infoBarList) {
-        if (infoBar == q) {
-            continue;
-        }
-        if (!isJudgeCreateOrder || (isJudgeCreateOrder && _judgeCreateOrder(infoBar))) {
-            indexLessCount++;
-            minimumHeightTotal += infoBar->minimumHeight();
-        }
-    }
-    resultList.append(minimumHeightTotal);
-    resultList.append(indexLessCount);
-    return resultList;
-}
-
-qreal NInfoBarPrivate::_calculateTargetPosY() {
-    Q_Q(NInfoBar);
-    QList<int> resultList         = _getOtherInfoBarTotalData(true);
-    int        minimumHeightTotal = resultList[0];
-    int        indexLessCount     = resultList[1];
-    switch (_position) {
-        case NInfoBarType::Top:
-        case NInfoBarType::TopRight:
-        case NInfoBarType::TopLeft: {
-            return minimumHeightTotal + _messageBarSpacing * indexLessCount + _messageBarVerticalTopMargin;
-        }
-        case NInfoBarType::Left:
-        case NInfoBarType::Right: {
-            return minimumHeightTotal + _messageBarSpacing * indexLessCount + q->parentWidget()->height() / 2;
-        }
-        case NInfoBarType::Bottom:
-        case NInfoBarType::BottomRight:
-        case NInfoBarType::BottomLeft: {
-            return q->parentWidget()->height() - q->minimumHeight() - minimumHeightTotal -
-                   _messageBarSpacing * indexLessCount - _messageBarVerticalBottomMargin;
-        }
-    }
-    return 0;
-}
-
-bool NInfoBarPrivate::_judgeCreateOrder(NInfoBar* otherInfoBar) {
-    if (otherInfoBar->d_ptr->_createTime < _createTime) {
-        return true;
+    if (_hasAnchor && _anchor == anchor)
+        return;
+    const bool   slide  = animate && _hasAnchor && !_closing && q->isVisible();
+    const QPoint offset = q->pos() - anchor;
+    _anchor             = anchor;
+    _hasAnchor          = true;
+    if (slide) {
+        animateOffset(offset, 200);
+    } else if (!_closing && _motion && _motion->state() == QAbstractAnimation::Running) {
+        q->move(_anchor + _motion->currentValue().toPoint());
     } else {
-        return false;
+        q->move(_anchor);
     }
 }
 
-void NInfoBarPrivate::_drawCommonBackground(QPainter* painter, const QColor& bgColor) {
+void NInfoBarPrivate::animateOffset(const QPoint& startOffset, int duration) {
     Q_Q(NInfoBar);
-    QRect foregroundRect(_shadowBorderWidth,
-                         _shadowBorderWidth,
-                         q->width() - 2 * _shadowBorderWidth,
-                         q->height() - 2 * _shadowBorderWidth);
-    painter->setBrush(bgColor);
-    painter->drawRoundedRect(foregroundRect, _borderRadius, _borderRadius);
-}
-
-void NInfoBarPrivate::_drawIconWithCircle(QPainter*              painter,
-                                          NRegularIconType::Icon iconType,
-                                          const QColor&          circleBgColor) {
-    Q_Q(NInfoBar);
-    painter->save();
-    int iconY = _isLongMessage ? 15 + q->fontMetrics().height() / 2 + 2 : q->height() / 2;
-
-    QPainterPath textPath;
-    textPath.addEllipse(QPoint(_leftPadding + _iconSize, iconY), 9, 9);
-    painter->setClipPath(textPath);
-    QColor iconColor = nTheme->isDarkMode() ? NThemeColor(NFluentColorKey::TextFillColorPrimary, NThemeType::Light)
-                                            : NThemeColor(NFluentColorKey::TextFillColorPrimary, NThemeType::Dark);
-    painter->fillPath(textPath, circleBgColor);
-
-    painter->drawPixmap(_leftPadding + _iconSize / 2,
-                        iconY - _iconSize / 2,
-                        _iconSize,
-                        _iconSize,
-                        nIcon->fromRegular(iconType, _iconSize, iconColor).pixmap(_iconSize, _iconSize));
-    painter->restore();
-}
-
-void NInfoBarPrivate::_drawIconWithCircle(QPainter*             painter,
-                                          NFilledIconType::Icon iconType,
-                                          const QColor&         circleBgColor) {
-    Q_Q(NInfoBar);
-    painter->save();
-    int iconY = _isLongMessage ? 15 + q->fontMetrics().height() / 2 + 2 : q->height() / 2;
-
-    QPainterPath textPath;
-    textPath.addEllipse(QPoint(_leftPadding + _iconSize, iconY), 9, 9);
-    painter->setClipPath(textPath);
-    QColor iconColor = nTheme->isDarkMode() ? NThemeColor(NFluentColorKey::TextFillColorPrimary, NThemeType::Light)
-                                            : NThemeColor(NFluentColorKey::TextFillColorPrimary, NThemeType::Dark);
-    painter->fillPath(textPath, circleBgColor);
-
-    painter->drawPixmap(_leftPadding + _iconSize / 2,
-                        iconY - _iconSize / 2,
-                        _iconSize,
-                        _iconSize,
-                        nIcon->fromFilled(iconType, _iconSize, iconColor).pixmap(_iconSize, _iconSize));
-    painter->restore();
-}
-
-void NInfoBarPrivate::_drawSuccess(QPainter* painter) {
-    _drawCommonBackground(painter, NThemeColor(NFluentColorKey::SystemFillColorSuccessBackground, _themeMode));
-    _drawIconWithCircle(painter,
-                        NRegularIconType::Checkmark12Regular,
-                        NThemeColor(NFluentColorKey::SystemFillColorSuccess, _themeMode));
-    painter->setPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode));
-}
-
-void NInfoBarPrivate::_drawWarning(QPainter* painter) {
-    _drawCommonBackground(painter, NThemeColor(NFluentColorKey::SystemFillColorCautionBackground, _themeMode));
-    _drawIconWithCircle(
-        painter, NFilledIconType::Important12Filled, NThemeColor(NFluentColorKey::SystemFillColorCaution, _themeMode));
-    painter->setPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode));
-}
-
-void NInfoBarPrivate::_drawInformation(QPainter* painter) {
-    Q_Q(NInfoBar);
-    QColor bgColor = NThemeColor(NFluentColorKey::SystemFillColorSolidAttentionBackground, _themeMode);
-    QRect  foregroundRect(_shadowBorderWidth,
-                         _shadowBorderWidth,
-                         q->width() - 2 * _shadowBorderWidth,
-                         q->height() - 2 * _shadowBorderWidth);
-    painter->setBrush(bgColor);
-    painter->drawRoundedRect(foregroundRect, _borderRadius, _borderRadius);
-
-    painter->save();
-    QColor iconColor =
-        !nTheme->isDarkMode() == NThemeType::Light ? nTheme->accentColor().light() : nTheme->accentColor().dark();
-    int iconSize = _iconSize * 2;
-
-    // 计算图标垂直位置，与标题保持一致
-    int iconY = _isLongMessage ? 15 + q->fontMetrics().height() / 2 + 2 : q->height() / 2;
-
-    painter->drawPixmap(
-        _leftPadding,
-        iconY - iconSize / 2,
-        iconSize,
-        iconSize,
-        nIcon->fromFilled(NFilledIconType::Info12Filled, iconSize, iconColor).pixmap(iconSize, iconSize));
-    painter->restore();
-
-    QColor textColor = NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode);
-    painter->setPen(textColor);
-}
-
-void NInfoBarPrivate::_drawError(QPainter* painter) {
-    _drawCommonBackground(painter, NThemeColor(NFluentColorKey::SystemFillColorCriticalBackground, _themeMode));
-    _drawIconWithCircle(
-        painter, NRegularIconType::Dismiss12Regular, NThemeColor(NFluentColorKey::SystemFillColorCritical, _themeMode));
-    painter->setPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode));
-}
-
-void NInfoBarPrivate::_initializeInfoBar() {
-    Q_Q(NInfoBar);
-
-    q->setMinimumHeight(60);
-
-    _calculateTextLayout();
-
-    q->updateGeometry();
-}
-
-void NInfoBarPrivate::_calculateTextLayout() {
-    Q_Q(NInfoBar);
-
-    int iconAreaWidth = _leftPadding + _titleLeftSpacing;
-    int closeButtonAreaWidth = _showCloseButton ? (_closeButtonWidth + _closeButtonLeftRightMargin) : 20;
-    int shadowWidth = 2 * _shadowBorderWidth;
-    
-    int textAreaWidth = q->width() - iconAreaWidth - closeButtonAreaWidth - shadowWidth;
-    
-    if (!_additionalWidgets.isEmpty()) {
-        int widgetsWidth = 0;
-        for (auto widget : _additionalWidgets) {
-            widgetsWidth += widget->width() + 8;
-        }
-        textAreaWidth -= (widgetsWidth + 10);
+    if (!_motion) {
+        _motion = new QVariantAnimation(q);
+        _motion->setEndValue(QPoint());
+        _motion->setEasingCurve(QEasingCurve::InOutSine);
+        connect(_motion, &QVariantAnimation::valueChanged, q, [this, q](const QVariant& value) {
+            q->move(_anchor + value.toPoint());
+        });
     }
+    _motion->stop();
+    _motion->setDuration(duration);
+    _motion->setStartValue(startOffset);
+    q->move(_anchor + startOffset);
+    _motion->start();
+}
 
-    QFont titleFont = q->font();
-    titleFont.setPixelSize(16);
-    titleFont.setWeight(QFont::Bold);
-    QFontMetrics titleMetrics(titleFont);
-    int titleWidth = titleMetrics.horizontalAdvance(_title);
-    int titleHeight = titleMetrics.height();
+void NInfoBarPrivate::updateNotificationSize(int availableWidth) {
+    Q_Q(NInfoBar);
+    const int width = qMax(1, qMin(_preferredWidth, availableWidth));
+    if (q->width() != width || q->minimumWidth() != width) {
+        q->setFixedWidth(width);
+        calculateTextLayout();
+    }
+    if (q->height() != q->minimumHeight())
+        q->resize(width, q->minimumHeight());
+}
 
-    QFont messageFont = q->font();
-    messageFont.setPixelSize(14);
-    messageFont.setWeight(QFont::Medium);
-    QFontMetrics messageMetrics(messageFont);
-    int messageWidth = messageMetrics.horizontalAdvance(_message);
+void NInfoBarPrivate::calculateTextLayout() {
+    Q_Q(NInfoBar);
+    _titleFont = q->font();
+    _titleFont.setPixelSize(16);
+    _titleFont.setBold(true);
+    _messageFont = q->font();
+    _messageFont.setPixelSize(14);
+    _messageFont.setWeight(QFont::Medium);
 
-    int singleLineWidth = titleWidth + _textLeftSpacing + messageWidth;
-    _isLongMessage = (singleLineWidth > textAreaWidth) || (_message.length() > 50) || (_message.contains('\n'));
+    const QFontMetrics titleMetrics(_titleFont);
+    const QFontMetrics messageMetrics(_messageFont);
+    _titleWidth  = titleMetrics.horizontalAdvance(_title);
+    _titleHeight = titleMetrics.height();
+    const int contentWidth =
+        _titleWidth + (_title.isEmpty() ? 0 : _textSpacing) + messageMetrics.horizontalAdvance(_message);
+    const int decorationWidth = _textLeft + 2 * _shadowBorderWidth + (_closeButton ? 50 : 20);
+    const int actionWidth = _widgetsLayout && _widgetsLayout->count() > 0 ? _widgetsLayout->sizeHint().width() + 10 : 0;
+    _preferredWidth       = qBound(300, qMax(200, contentWidth) + decorationWidth, 600);
+    _textWidth            = qMax(1, q->width() - decorationWidth - actionWidth);
+    _isLongMessage        = contentWidth > _textWidth || _message.contains(QLatin1Char('\n')) || _message.size() > 50;
+    _displayTitle         = titleMetrics.elidedText(_title, Qt::ElideRight, _textWidth);
 
+    int height = _minHeight;
     if (_isLongMessage) {
-        QRect messageRect(0, 0, textAreaWidth - 20, 1000);
-        QRect boundingRect = messageMetrics.boundingRect(messageRect, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, _message);
-        
-        int topMargin = 15;
-        int titleMessageSpacing = 8;
-        int bottomMargin = 15;
-        
-        int totalHeight = topMargin + titleHeight + titleMessageSpacing + boundingRect.height() + bottomMargin;
-        q->setMinimumHeight(std::max(60, totalHeight));
-    } else {
-        q->setMinimumHeight(60);
+        const int titleBlock    = _title.isEmpty() ? 0 : _titleHeight + (_message.isEmpty() ? 0 : lineSpacing);
+        const int messageHeight = messageMetrics.boundingRect(QRect(0, 0, _textWidth, 0), wrapFlags, _message).height();
+        height                  = qMax(height, textTop + titleBlock + messageHeight + textBottom);
     }
+    if (q->minimumHeight() != height)
+        q->setMinimumHeight(height);
+    invalidateFace();
 }
 
-void NInfoBarPrivate::_drawText(QPainter* painter) {
+void NInfoBarPrivate::invalidateFace() {
     Q_Q(NInfoBar);
+    _face = QPixmap();
+    q->update();
+}
 
-    QColor textColor = NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode);
-    painter->setPen(textColor);
-    int iconAreaWidth = _leftPadding + _titleLeftSpacing;
-    int closeButtonAreaWidth = _showCloseButton ? (_closeButtonWidth + _closeButtonLeftRightMargin) : 20;
-    int shadowWidth = 2 * _shadowBorderWidth;
-    
-    int textAreaX = iconAreaWidth;
-    int textAreaWidth = q->width() - iconAreaWidth - closeButtonAreaWidth - shadowWidth;
-    
-    if (!_additionalWidgets.isEmpty()) {
-        int widgetsWidth = 0;
-        for (auto widget : _additionalWidgets) {
-            widgetsWidth += widget->width() + 8;
-        }
-        textAreaWidth -= (widgetsWidth + 10);
+void NInfoBarPrivate::paint(QPainter* painter) {
+    Q_Q(NInfoBar);
+    if (!_closingFrame.isNull()) {
+        painter->setOpacity(_opacity);
+        painter->drawPixmap(QPoint(), _closingFrame);
+        return;
+    }
+    if (!_isFloatingNotification) {
+        drawFace(painter);
+        return;
     }
 
-    QFont titleFont = q->font();
-    titleFont.setWeight(QFont::Bold);
-    titleFont.setPixelSize(16);
-    painter->setFont(titleFont);
-    
-    int titleHeight = painter->fontMetrics().height();
-    int titleWidth = painter->fontMetrics().horizontalAdvance(_title);
+    const qreal dpr    = painter->device()->devicePixelRatioF();
+    const QSize pixels = q->size() * dpr;
+    if (_face.size() != pixels || _face.devicePixelRatio() != dpr) {
+        _face = QPixmap(pixels);
+        _face.setDevicePixelRatio(dpr);
+        _face.fill(Qt::transparent);
+        QPainter facePainter(&_face);
+        drawFace(&facePainter);
+    }
+    painter->drawPixmap(QPoint(), _face);
+}
 
-    if (_isLongMessage) {
-        int titleY = 15;
-        painter->drawText(QRect(textAreaX, titleY, textAreaWidth, titleHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, _title);
-        
-        QFont messageFont = q->font();
-        messageFont.setWeight(QFont::Medium);
-        messageFont.setPixelSize(14);
-        painter->setFont(messageFont);
-        
-        int messageY = titleY + titleHeight + 8;
-        int messageHeight = q->height() - messageY - 15;
-        
-        painter->drawText(QRect(textAreaX, messageY, textAreaWidth, messageHeight),
-                         Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, _message);
+void NInfoBarPrivate::drawFace(QPainter* painter) {
+    Q_Q(NInfoBar);
+    painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    nTheme->drawEffectShadow(painter, q->rect(), _shadowBorderWidth, _borderRadius, NDesignTokenKey::ElevationRest);
+    const auto colors = colorsFor(_severity);
+    painter->setPen(NThemeColor(NFluentColorKey::CardStrokeColorDefault, _themeMode));
+    painter->setBrush(NThemeColor(colors.background, _themeMode));
+    painter->drawRoundedRect(
+        q->rect().adjusted(_shadowBorderWidth, _shadowBorderWidth, -_shadowBorderWidth, -_shadowBorderWidth),
+        _borderRadius,
+        _borderRadius);
+
+    const int iconY = _isLongMessage ? textTop + _titleHeight / 2 + 2 : q->height() / 2;
+    if (_severity == NInfoBarType::Information) {
+        const int    size = 2 * _iconSize;
+        const QColor color =
+            _themeMode == NThemeType::Dark ? nTheme->accentColor().dark() : nTheme->accentColor().light();
+        nIcon->fromFilled(NFilledIconType::Info12Filled, size, color)
+            .paint(painter, QRect(_leftPadding, iconY - size / 2, size, size));
     } else {
-        int textY = (q->height() - titleHeight) / 2;
-        
-        painter->drawText(QRect(textAreaX, textY, titleWidth, titleHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, _title);
-        
-        QFont messageFont = q->font();
-        messageFont.setWeight(QFont::Medium);
-        messageFont.setPixelSize(14);
-        painter->setFont(messageFont);
-        
-        int messageX = textAreaX + titleWidth + _textLeftSpacing;
-        int messageWidth = textAreaWidth - titleWidth - _textLeftSpacing;
-        
-        painter->drawText(QRect(messageX, textY + 1, messageWidth, titleHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, _message);
+        const QPoint center(_leftPadding + _iconSize, iconY);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(NThemeColor(colors.accent, _themeMode));
+        painter->drawEllipse(center, 9, 9);
+        const QColor color = NThemeColor(NFluentColorKey::TextFillColorPrimary,
+                                         _themeMode == NThemeType::Dark ? NThemeType::Light : NThemeType::Dark);
+        const QIcon  icon =
+            _severity == NInfoBarType::Warning
+                 ? nIcon->fromFilled(NFilledIconType::Important12Filled, _iconSize, color)
+                 : nIcon->fromRegular(_severity == NInfoBarType::Success ? NRegularIconType::Checkmark12Regular
+                                                                        : NRegularIconType::Dismiss12Regular,
+                                     _iconSize,
+                                     color);
+        icon.paint(painter, QRect(center.x() - _iconSize / 2, center.y() - _iconSize / 2, _iconSize, _iconSize));
+    }
+    drawText(painter);
+}
+
+void NInfoBarPrivate::drawText(QPainter* painter) {
+    Q_Q(NInfoBar);
+    const int y = _isLongMessage ? textTop : (q->height() - _titleHeight) / 2;
+    painter->setPen(NThemeColor(NFluentColorKey::TextFillColorPrimary, _themeMode));
+    painter->setFont(_titleFont);
+    painter->drawText(QRect(_textLeft, y, _textWidth, _titleHeight), Qt::AlignLeft | Qt::AlignVCenter, _displayTitle);
+    if (_message.isEmpty())
+        return;
+
+    painter->setFont(_messageFont);
+    if (_isLongMessage) {
+        const int messageY = y + (_title.isEmpty() ? 0 : _titleHeight + lineSpacing);
+        painter->drawText(
+            QRect(_textLeft, messageY, _textWidth, qMax(0, q->height() - messageY - textBottom)), wrapFlags, _message);
+    } else {
+        const int offset = _title.isEmpty() ? 0 : _titleWidth + _textSpacing;
+        painter->drawText(QRect(_textLeft + offset, y + 1, _textWidth - offset, _titleHeight),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          _message);
     }
 }
