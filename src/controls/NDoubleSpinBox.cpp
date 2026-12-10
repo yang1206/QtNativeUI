@@ -176,7 +176,7 @@ void NDoubleSpinBox::contextMenuEvent(QContextMenuEvent* event) {
         connect(action, &QAction::triggered, this, [this]() {
             if (lineEdit()->hasSelectedText()) {
                 int     startIndex = lineEdit()->selectionStart();
-                int     endIndex   = startIndex + lineEdit()->selectedText().length();
+                int     endIndex   = lineEdit()->selectionEnd();
                 QString text       = lineEdit()->text();
                 text.remove(startIndex, endIndex - startIndex);
                 lineEdit()->setText(text);
@@ -210,7 +210,11 @@ void NDoubleSpinBox::contextMenuEvent(QContextMenuEvent* event) {
 
     action = menu->addAction(tr("Select All"));
     action->setShortcut(QKeySequence::SelectAll);
-    action->setEnabled(!lineEdit()->text().isEmpty() && !(lineEdit()->selectedText() == lineEdit()->text()));
+    const qsizetype length = lineEdit()->text().size();
+    const bool isAllSelected = lineEdit()->inputMask().isEmpty()
+                                   ? lineEdit()->selectionStart() == 0 && lineEdit()->selectionEnd() == length
+                                   : lineEdit()->selectedText() == lineEdit()->text();
+    action->setEnabled(length > 0 && !isAllSelected);
     connect(action, &QAction::triggered, lineEdit(), &QLineEdit::selectAll);
 
     menu->exec(event->globalPos());

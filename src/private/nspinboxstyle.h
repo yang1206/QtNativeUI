@@ -1,6 +1,7 @@
 #ifndef NSPINBOXSTYLE_H
 #define NSPINBOXSTYLE_H
 
+#include <QIcon>
 #include <QProxyStyle>
 #include "QtNativeUI/NEnums.h"
 
@@ -53,6 +54,8 @@ class NSpinBoxStyle : public QProxyStyle {
 
   private:
     const NSpinBoxStyleInterface* m_styleInterface;
+    const QIcon m_upIcon;
+    const QIcon m_downIcon;
 };
 
 #endif // NSPINBOXSTYLE_H

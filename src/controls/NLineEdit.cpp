@@ -199,7 +199,10 @@ void NLineEdit::contextMenuEvent(QContextMenuEvent* event) {
     }
     action = menu->addAction(tr("Select All"));
     action->setShortcut(QKeySequence::SelectAll);
-    action->setEnabled(!text().isEmpty() && !(selectedText() == text()));
+    const qsizetype length = text().size();
+    const bool isAllSelected = inputMask().isEmpty() ? selectionStart() == 0 && selectionEnd() == length
+                                                     : selectedText() == text();
+    action->setEnabled(length > 0 && !isAllSelected);
     connect(action, &QAction::triggered, this, &NLineEdit::selectAll);
     menu->exec(event->globalPos());
 }

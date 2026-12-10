@@ -1,6 +1,6 @@
 #include "nspinboxstyle.h"
 #include <QLineEdit>
-#include <QPainterPath>
+#include <QPainter>
 #include <QStyleOptionSpinBox>
 #include "QtNativeUI/NDoubleSpinBox.h"
 #include "QtNativeUI/NIcon.h"
@@ -8,7 +8,9 @@
 #include "QtNativeUI/NTheme.h"
 
 NSpinBoxStyle::NSpinBoxStyle(const NSpinBoxStyleInterface* styleInterface, QStyle* style)
-    : QProxyStyle(style), m_styleInterface(styleInterface) {}
+    : QProxyStyle(style), m_styleInterface(styleInterface),
+      m_upIcon(nIcon->fromRegular(NRegularIconType::ChevronUp20Regular, 8)),
+      m_downIcon(nIcon->fromRegular(NRegularIconType::ChevronDown20Regular, 8)) {}
 
 void NSpinBoxStyle::drawPrimitive(PrimitiveElement    element,
                                   const QStyleOption* option,
@@ -63,13 +65,10 @@ void NSpinBoxStyle::drawComplexControl(ComplexControl             control,
         int    bottomLineWidth = m_styleInterface->bottomLineWidth(hasFocus);
 
         int          bottomRectHeight = bottomLineWidth + m_styleInterface->borderRadius() / 2;
-        QRect        bottomRect       = foregroundRect;
-        QPainterPath clipPath;
-        clipPath.addRect(
-            QRect(0, foregroundRect.bottom() - bottomRectHeight + 4, widget->width(), bottomRectHeight * 2));
-        painter->setClipPath(clipPath);
+        painter->setClipRect(0, foregroundRect.bottom() - bottomRectHeight + 4,
+                             widget->width(), bottomRectHeight * 2);
         painter->setPen(QPen(bottomLineColor, bottomLineWidth));
-        painter->drawRoundedRect(bottomRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
+        painter->drawRoundedRect(foregroundRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
 
         painter->restore();
 
@@ -82,9 +81,9 @@ void NSpinBoxStyle::drawComplexControl(ComplexControl             control,
             painter->save();
             painter->setPen(Qt::NoPen);
             painter->setBrush(upBgColor);
-            painter->drawRoundedRect(upRect, 4, 4);
-            QIcon upIcon = nIcon->fromRegular(NRegularIconType::ChevronUp20Regular, 8);
-            upIcon.paint(painter, upRect, Qt::AlignCenter, upEnabled ? QIcon::Normal : QIcon::Disabled);
+            if (upBgColor.alpha() != 0)
+                painter->drawRoundedRect(upRect, 4, 4);
+            m_upIcon.paint(painter, upRect, Qt::AlignCenter, upEnabled ? QIcon::Normal : QIcon::Disabled);
             painter->restore();
         }
 
@@ -99,49 +98,32 @@ void NSpinBoxStyle::drawComplexControl(ComplexControl             control,
             painter->save();
             painter->setPen(Qt::NoPen);
             painter->setBrush(downBgColor);
-            painter->drawRoundedRect(downRect, 4, 4);
-            QIcon downIcon = nIcon->fromRegular(NRegularIconType::ChevronDown20Regular, 8);
-            downIcon.paint(painter, downRect, Qt::AlignCenter, downEnabled ? QIcon::Normal : QIcon::Disabled);
+            if (downBgColor.alpha() != 0)
+                painter->drawRoundedRect(downRect, 4, 4);
+            m_downIcon.paint(painter, downRect, Qt::AlignCenter, downEnabled ? QIcon::Normal : QIcon::Disabled);
 
             painter->restore();
         }
         QColor textColor          = m_styleInterface->textColorForState(isDark, isEnabled);
         QColor selectionBgColor   = m_styleInterface->selectionBackgroundColor(isDark);
         QColor selectionTextColor = m_styleInterface->selectionTextColor(isDark);
-        if (const NSpinBox* spinBox = qobject_cast<const NSpinBox*>(widget)) {
-            NSpinBox* nonConstSpinBox = const_cast<NSpinBox*>(spinBox);
-            QPalette  pal             = nonConstSpinBox->palette();
-            pal.setColor(QPalette::Text, textColor);
-            pal.setColor(QPalette::ButtonText, textColor);
-
-            pal.setColor(QPalette::Highlight, selectionBgColor);
-            pal.setColor(QPalette::HighlightedText, selectionTextColor);
-            nonConstSpinBox->setPalette(pal);
-
-            if (QLineEdit* lineEdit = nonConstSpinBox->getLineEdit()) {
-                QPalette lineEditPal = lineEdit->palette();
-                lineEditPal.setColor(QPalette::Text, textColor);
-                lineEditPal.setColor(QPalette::Highlight, selectionBgColor);
-                lineEditPal.setColor(QPalette::HighlightedText, selectionTextColor);
-                lineEdit->setPalette(lineEditPal);
-            }
-        } else if (const NDoubleSpinBox* doubleSpinBox = qobject_cast<const NDoubleSpinBox*>(widget)) {
-            NDoubleSpinBox* nonConstDoubleSpinBox = const_cast<NDoubleSpinBox*>(doubleSpinBox);
-            QPalette        pal                   = nonConstDoubleSpinBox->palette();
-            pal.setColor(QPalette::Text, textColor);
-            pal.setColor(QPalette::ButtonText, textColor);
-            pal.setColor(QPalette::Highlight, selectionBgColor);
-            pal.setColor(QPalette::HighlightedText, selectionTextColor);
-            nonConstDoubleSpinBox->setPalette(pal);
-
-            if (QLineEdit* lineEdit = nonConstDoubleSpinBox->getLineEdit()) {
-                QPalette lineEditPal = lineEdit->palette();
-                lineEditPal.setColor(QPalette::Text, textColor);
-                lineEditPal.setColor(QPalette::Highlight, selectionBgColor);
-                lineEditPal.setColor(QPalette::HighlightedText, selectionTextColor);
-                lineEdit->setPalette(lineEditPal);
-            }
-        }
+        const auto applyColors = [&](QWidget* target, bool setButtonText) {
+            const QPalette& previous = target->palette();
+            QPalette palette = previous;
+            palette.setColor(QPalette::Text, textColor);
+            if (setButtonText)
+                palette.setColor(QPalette::ButtonText, textColor);
+            palette.setColor(QPalette::Highlight, selectionBgColor);
+            palette.setColor(QPalette::HighlightedText, selectionTextColor);
+            if (palette != previous || palette.resolveMask() != previous.resolveMask())
+                target->setPalette(palette);
+        };
+        applyColors(const_cast<QWidget*>(widget), true);
+        const auto* spinBox = qobject_cast<const NSpinBox*>(widget);
+        auto* editor = spinBox ? const_cast<NSpinBox*>(spinBox)->getLineEdit()
+                               : const_cast<NDoubleSpinBox*>(static_cast<const NDoubleSpinBox*>(widget))->getLineEdit();
+        if (editor)
+            applyColors(editor, false);
 
         return;
     }

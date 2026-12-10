@@ -3,7 +3,9 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
@@ -14,8 +16,38 @@
 #include <QTimer>
 #include <QValidator>
 
+#include <algorithm>
+
 #include <QtNativeUI/NLineEdit.h>
+#include <QtNativeUI/NDoubleSpinBox.h>
+#include <QtNativeUI/NMenu.h>
+#include <QtNativeUI/NPlainTextEdit.h>
+#include <QtNativeUI/NSpinBox.h>
+#include <QtNativeUI/NTextEdit.h>
 #include <QtNativeUI/NTheme.h>
+
+namespace {
+bool selectAllEnabled(QAbstractScrollArea& editor) {
+    QContextMenuEvent event(QContextMenuEvent::Mouse, QPoint(8, 8),
+                            editor.viewport()->mapToGlobal(QPoint(8, 8)));
+    bool enabled = false;
+    bool opened = false;
+    QTimer dismissMenu;
+    dismissMenu.setSingleShot(true);
+    QObject::connect(&dismissMenu, &QTimer::timeout, &editor, [&] {
+        if (auto* menu = qobject_cast<NMenu*>(QApplication::activePopupWidget())) {
+            opened = true;
+            enabled = menu->actions().last()->isEnabled();
+            menu->close();
+        }
+    });
+    dismissMenu.start(0);
+    QApplication::sendEvent(editor.viewport(), &event);
+    if (!opened)
+        QTest::qFail("The editor context menu did not open.", __FILE__, __LINE__);
+    return enabled;
+}
+}
 
 // 创建一个用于测试的NLineEdit子类
 class TestNLineEdit : public NLineEdit {
@@ -72,6 +104,8 @@ class tst_NLineEdit : public QObject {
     // 操作和菜单测试
     void testAddAction();
     void testContextMenu();
+    void multilineSelectAllMenu();
+    void inputPerformance();
 
     // NLineEdit特有功能测试
     void testBorderRadius();
@@ -666,6 +700,80 @@ void tst_NLineEdit::testContextMenu() {
 
     lineEdit.setContextMenuPolicy(Qt::NoContextMenu);
     QCOMPARE(lineEdit.contextMenuPolicy(), Qt::NoContextMenu);
+}
+
+void tst_NLineEdit::multilineSelectAllMenu() {
+    NTextEdit rich;
+    NPlainTextEdit plain;
+    auto check = [](auto& editor) {
+        editor.show();
+        QVERIFY(!selectAllEnabled(editor));
+        editor.setPlainText(QStringLiteral("first\nsecond"));
+        QTextCursor cursor = editor.textCursor();
+        cursor.movePosition(QTextCursor::Start);
+        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+        editor.setTextCursor(cursor);
+        QVERIFY(selectAllEnabled(editor));
+        editor.selectAll();
+        QVERIFY(!selectAllEnabled(editor));
+    };
+    check(rich);
+    check(plain);
+}
+
+void tst_NLineEdit::inputPerformance() {
+    if (!qEnvironmentVariableIsSet("QTNATIVEUI_INPUT_BENCH"))
+        QSKIP("Set QTNATIVEUI_INPUT_BENCH to measure painting and context menus.");
+
+    NLineEdit line;
+    NSpinBox spin;
+    NDoubleSpinBox doubleSpin;
+    NTextEdit rich;
+    NPlainTextEdit plain;
+    line.setText(QStringLiteral("QtNativeUI input"));
+    for (auto* field : QList<QWidget*>{&line, &spin, &doubleSpin, &rich, &plain}) {
+        const bool multiline = field == &rich || field == &plain;
+        field->resize(240, multiline ? 160 : 40);
+        field->ensurePolished();
+        QPixmap canvas(field->size() * field->devicePixelRatioF());
+        canvas.setDevicePixelRatio(field->devicePixelRatioF());
+        for (int i = 0; i < 100; ++i)
+            field->render(&canvas);
+        QList<double> timings;
+        for (int sample = 0; sample < 5; ++sample) {
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < 3000; ++i)
+                field->render(&canvas);
+            timings.append(timer.nsecsElapsed() / 3000000.0);
+        }
+        std::sort(timings.begin(), timings.end());
+        qInfo() << "PAINT" << field->metaObject()->className() << "DPR" << canvas.devicePixelRatio()
+                << "us/paint" << timings.at(2) << timings;
+    }
+
+    const QString contents = QStringLiteral("QtNativeUI Context menu performance sample.\n").repeated(250000);
+    rich.setPlainText(contents);
+    plain.setPlainText(contents);
+    rich.selectAll();
+    plain.selectAll();
+    for (auto* field : QList<QAbstractScrollArea*>{&rich, &plain}) {
+        field->show();
+        QCoreApplication::processEvents();
+        QList<double> timings;
+        for (int sample = 0; sample < 9; ++sample) {
+            QElapsedTimer timer;
+            timer.start();
+            const bool enabled = selectAllEnabled(*field);
+            const qint64 elapsed = timer.nsecsElapsed();
+            QVERIFY(!enabled);
+            timings.append(elapsed / 1000000.0);
+        }
+        std::sort(timings.begin(), timings.end());
+        qInfo() << "MENU" << field->metaObject()->className() << contents.size()
+                << "ms/open" << timings.at(4) << timings;
+        field->hide();
+    }
 }
 
 // NLineEdit特有功能测试

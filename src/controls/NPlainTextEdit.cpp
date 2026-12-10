@@ -171,9 +171,10 @@ void NPlainTextEdit::contextMenuEvent(QContextMenuEvent* event) {
 
     action = menu->addAction(tr("全选"));
     action->setShortcut(QKeySequence::SelectAll);
-    bool hasText = !document()->isEmpty();
-    bool isAllSelected =
-        hasText && textCursor().hasSelection() && textCursor().selectedText().length() == toPlainText().length();
+    const bool hasText = !document()->isEmpty();
+    const QTextCursor cursor = textCursor();
+    const bool isAllSelected = cursor.selectionStart() == 0
+                               && cursor.selectionEnd() == document()->characterCount() - 1;
     action->setEnabled(hasText && !isAllSelected);
     connect(action, &QAction::triggered, this, &NPlainTextEdit::selectAll);
 

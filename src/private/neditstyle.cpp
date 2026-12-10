@@ -1,9 +1,9 @@
 #include "neditstyle.h"
 #include <QLineEdit>
-#include <QPainterPath>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QStyleOptionFrame>
-#include "QtNativeUI/NTheme.h"
+#include <QTextEdit>
 
 NEditStyle::NEditStyle(const NEditStyleInterface* styleInterface, QStyle* style)
     : QProxyStyle(style), m_styleInterface(styleInterface) {}
@@ -36,19 +36,6 @@ void NEditStyle::drawPrimitive(PrimitiveElement    element,
                 painter->drawRoundedRect(
                     foregroundRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
 
-                if (const QTextEdit* textEdit = qobject_cast<const QTextEdit*>(widget)) {
-                    QTextEdit* nonConstTextEdit = const_cast<QTextEdit*>(textEdit);
-                    QPalette   pal              = nonConstTextEdit->viewport()->palette();
-                    pal.setColor(QPalette::Base, bgColor);
-                    nonConstTextEdit->viewport()->setPalette(pal);
-                } else if (const QPlainTextEdit* plainTextEdit = qobject_cast<const QPlainTextEdit*>(widget)) {
-                    QPlainTextEdit* nonConstPlainTextEdit = const_cast<QPlainTextEdit*>(plainTextEdit);
-                    QPalette        pal                   = nonConstPlainTextEdit->viewport()->palette();
-                    pal.setColor(QPalette::Base, bgColor);
-                    nonConstPlainTextEdit->viewport()->setPalette(pal);
-                }
-
-
                 QColor borderColor = m_styleInterface->borderColorForState(isDark, isEnabled);
                 painter->setPen(QPen(borderColor, m_styleInterface->borderWidth()));
                 painter->setBrush(Qt::NoBrush);
@@ -59,42 +46,26 @@ void NEditStyle::drawPrimitive(PrimitiveElement    element,
                 int    bottomLineWidth = m_styleInterface->bottomLineWidth(hasFocus);
 
                 int          bottomRectHeight = bottomLineWidth + m_styleInterface->borderRadius() / 2;
-                QRect        bottomRect       = foregroundRect;
-                QPainterPath clipPath;
-                clipPath.addRect(
-                    QRect(0, foregroundRect.bottom() - bottomRectHeight + 4, widget->width(), bottomRectHeight * 2));
-                painter->setClipPath(clipPath);
+                painter->setClipRect(0, foregroundRect.bottom() - bottomRectHeight + 4,
+                                     widget->width(), bottomRectHeight * 2);
                 painter->setPen(QPen(bottomLineColor, bottomLineWidth));
                 painter->drawRoundedRect(
-                    bottomRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
+                    foregroundRect, m_styleInterface->borderRadius(), m_styleInterface->borderRadius());
 
                 QColor selectionBgColor   = m_styleInterface->selectionBackgroundColor(isDark);
                 QColor selectionTextColor = m_styleInterface->selectionTextColor(isDark);
                 QColor textColor          = m_styleInterface->textColorForState(isDark, isEnabled);
 
-                if (const QLineEdit* lineEdit = qobject_cast<const QLineEdit*>(widget)) {
-                    QLineEdit* nonConstLineEdit = const_cast<QLineEdit*>(lineEdit);
-                    QPalette   pal              = nonConstLineEdit->palette();
-                    pal.setColor(QPalette::Text, textColor);
-                    pal.setColor(QPalette::Highlight, selectionBgColor);
-                    pal.setColor(QPalette::HighlightedText, selectionTextColor);
-                    nonConstLineEdit->setPalette(pal);
-                } else if (const QTextEdit* textEdit = qobject_cast<const QTextEdit*>(widget)) {
-                    QTextEdit* nonConstTextEdit = const_cast<QTextEdit*>(textEdit);
-                    QPalette   pal              = nonConstTextEdit->palette();
-                    pal.setColor(QPalette::Text, textColor);
-                    pal.setColor(QPalette::Highlight, selectionBgColor);
-                    pal.setColor(QPalette::HighlightedText, selectionTextColor);
-                    nonConstTextEdit->setPalette(pal);
-                    nonConstTextEdit->viewport()->setPalette(pal);
-                } else if (const QPlainTextEdit* plainTextEdit = qobject_cast<const QPlainTextEdit*>(widget)) {
-                    QPlainTextEdit* nonConstPlainTextEdit = const_cast<QPlainTextEdit*>(plainTextEdit);
-                    QPalette        pal                   = nonConstPlainTextEdit->palette();
-                    pal.setColor(QPalette::Text, textColor);
-                    pal.setColor(QPalette::Highlight, selectionBgColor);
-                    pal.setColor(QPalette::HighlightedText, selectionTextColor);
-                    nonConstPlainTextEdit->setPalette(pal);
-                    nonConstPlainTextEdit->viewport()->setPalette(pal);
+                QPalette palette = widget->palette();
+                palette.setColor(QPalette::Text, textColor);
+                palette.setColor(QPalette::Highlight, selectionBgColor);
+                palette.setColor(QPalette::HighlightedText, selectionTextColor);
+                if (palette != widget->palette() || palette.resolveMask() != widget->palette().resolveMask())
+                    const_cast<QWidget*>(widget)->setPalette(palette);
+                if (const auto* editor = qobject_cast<const QAbstractScrollArea*>(widget)) {
+                    if (editor->viewport()->palette() != palette
+                        || editor->viewport()->palette().resolveMask() != palette.resolveMask())
+                        editor->viewport()->setPalette(palette);
                 }
 
                 painter->restore();
