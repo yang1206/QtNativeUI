@@ -1,11 +1,7 @@
 #include "ncontentdialog_p.h"
 #include "nframelesshelper_p.h"
 
-#include <QApplication>
 #include <QLabel>
-#include <QScreen>
-#include <QStyle>
-#include <QTimer>
 
 #include "QtNativeUI/NOverlay.h"
 #include "QtNativeUI/NPushButton.h"
@@ -39,10 +35,13 @@ void NContentDialogPrivate::initialize() {
     _frameless = new NFramelessHelper(q, q);
     _frameless->setup();
 
-    if (q->parentWidget()) {
-        _overlay = new NOverlay(q->parentWidget());
-        _overlay->setOpacity(90);
-    }
+    // Both the buttons and the inherited QDialog close paths finish here.
+    connect(q, &QDialog::finished, q, [this, q] {
+        if (!_open)
+            return;
+        _open = false;
+        emit q->dialogClosed(_dialogResult);
+    });
 
     q->resize(400, 250);
     q->setWindowModality(Qt::ApplicationModal);
@@ -74,41 +73,37 @@ void NContentDialogPrivate::initialize() {
 
     _buttonWidget = new QWidget(q);
     _buttonWidget->setFixedHeight(60);
-    _buttonLayout = new QHBoxLayout(_buttonWidget);
-    _buttonLayout->setSpacing(NSpacingToken(NDesignTokenKey::SpacingM).toInt());
+    auto* buttonLayout = new QHBoxLayout(_buttonWidget);
+    buttonLayout->setSpacing(NSpacingToken(NDesignTokenKey::SpacingM).toInt());
 
-    _leftButton = new NPushButton("cancel", q);
-    QObject::connect(_leftButton, &NPushButton::clicked, q, [this, q]() {
-        _dialogResult = NContentDialog::ResultClose;
-        q->closeButtonClicked();
-        q->onCloseButtonClicked();
-        doCloseAnimation();
-    });
-    _leftButton->setMinimumSize(0, 0);
-    _leftButton->setMaximumSize(QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
-    _leftButton->setFixedHeight(38);
-
-    _middleButton = new NPushButton("minimum", q);
-    QObject::connect(_middleButton, &NPushButton::clicked, q, [this, q]() {
-        _dialogResult = NContentDialog::ResultSecondary;
-        q->secondaryButtonClicked();
-        q->onSecondaryButtonClicked();
-    });
-    _middleButton->setMinimumSize(0, 0);
-    _middleButton->setMaximumSize(QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
-    _middleButton->setFixedHeight(38);
-
-    _rightButton = new NPushButton("exit", q);
-    QObject::connect(_rightButton, &NPushButton::clicked, q, [this, q]() {
-        _dialogResult = NContentDialog::ResultPrimary;
-        q->primaryButtonClicked();
-        q->onPrimaryButtonClicked();
-        doCloseAnimation();
-    });
+    const auto createButton = [this, q](NContentDialog::DialogResult result, auto clicked, auto handler) {
+        auto* button = new NPushButton(q);
+        button->setMinimumSize(0, 0);
+        button->setMaximumSize(QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
+        button->setFixedHeight(38);
+        connect(button, &NPushButton::clicked, q, [this, q, result, clicked, handler] {
+            QPointer<NContentDialog> guard(q);
+            _dialogResult = result;
+            (q->*clicked)();
+            if (!guard)
+                return;
+            (q->*handler)();
+            // A callback may close, destroy or even reopen the dialog.
+            if (guard && _dialogResult == result && q->isVisible() && result != NContentDialog::ResultSecondary)
+                q->closeDialog();
+        });
+        return button;
+    };
+    _leftButton = createButton(NContentDialog::ResultClose, &NContentDialog::closeButtonClicked,
+                               &NContentDialog::onCloseButtonClicked);
+    _middleButton = createButton(NContentDialog::ResultSecondary, &NContentDialog::secondaryButtonClicked,
+                                 &NContentDialog::onSecondaryButtonClicked);
+    _rightButton = createButton(NContentDialog::ResultPrimary, &NContentDialog::primaryButtonClicked,
+                                &NContentDialog::onPrimaryButtonClicked);
     _rightButton->setButtonType(NPushButton::Accent);
-    _rightButton->setMinimumSize(0, 0);
-    _rightButton->setMaximumSize(QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
-    _rightButton->setFixedHeight(38);
+    buttonLayout->addWidget(_leftButton);
+    buttonLayout->addWidget(_middleButton);
+    buttonLayout->addWidget(_rightButton);
 
     _contentWidget              = new QWidget(q);
     QVBoxLayout* centralVLayout = new QVBoxLayout(_contentWidget);
@@ -129,15 +124,6 @@ void NContentDialogPrivate::initialize() {
 }
 
 void NContentDialogPrivate::updateButtonsLayout() {
-    QLayoutItem* item;
-    while ((item = _buttonLayout->takeAt(0)) != nullptr) {
-        delete item;
-    }
-
-    _buttonLayout->addWidget(_leftButton);
-    _buttonLayout->addWidget(_middleButton);
-    _buttonLayout->addWidget(_rightButton);
-
     _leftButton->setText(_pCloseButtonText);
     _middleButton->setText(_pSecondaryButtonText);
     _rightButton->setText(_pPrimaryButtonText);
@@ -159,15 +145,4 @@ void NContentDialogPrivate::setupContentLayout() {
     _contentLabel->setVisible(!_pContent.isEmpty());
 
     _titleBarWidget->setVisible(!_pTitle.isEmpty() || !_pContent.isEmpty());
-}
-
-void NContentDialogPrivate::doCloseAnimation() {
-    Q_Q(NContentDialog);
-    if (_overlay) {
-        _overlay->hideOverlay();
-    }
-
-    q->dialogClosed(_dialogResult);
-
-    q->QDialog::close();
 }

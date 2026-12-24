@@ -3,6 +3,7 @@
 
 #include "QtNativeUI/NDialog.h"
 
+#include <QPointer>
 #include <QVBoxLayout>
 
 class NFramelessHelper;
@@ -20,12 +21,14 @@ public:
     void setupLayout();
     void registerSystemButtons();
 
-    NDialog*          q_ptr         = nullptr;
-    NFramelessHelper* frameless     = nullptr;
-    NWindowBar*       windowBar     = nullptr;
-    QWidget*          titleBar      = nullptr;
-    QWidget*          contentWidget = nullptr;
-    QVBoxLayout*      mainLayout    = nullptr;
+    NDialog*                q_ptr         = nullptr;
+    NFramelessHelper*       frameless     = nullptr;
+    QPointer<NWindowBar>    windowBar;
+    QPointer<QWidget>       titleBar;
+    QPointer<QWidget>       contentWidget;
+    QMetaObject::Connection titleBarDestroyed;
+    bool                    showWindowBar = true;
+    QVBoxLayout*            mainLayout    = nullptr;
 };
 
 #endif // QTNATIVEUI_NDIALOG_P_H

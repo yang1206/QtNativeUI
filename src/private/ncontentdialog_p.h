@@ -33,21 +33,20 @@ class NContentDialogPrivate : public QObject {
     void initialize();
     void updateButtonsLayout();
     void setupContentLayout();
-    void doCloseAnimation();
 
     NThemeType::ThemeMode        _themeMode;
     bool                         _isDark;
+    bool                         _open{false};
     NContentDialog::DialogResult _dialogResult{NContentDialog::ResultNone};
 
-    NFramelessHelper*    _frameless{nullptr};
-    QPointer<NOverlay>   _overlay;
-    QWidget*          _contentWidget{nullptr};
-    QWidget*          _titleBarWidget{nullptr};
-    QWidget*          _buttonWidget{nullptr};
-    QLabel*           _titleLabel{nullptr};
-    QLabel*           _contentLabel{nullptr};
-    QVBoxLayout*      _mainLayout{nullptr};
-    QHBoxLayout*      _buttonLayout{nullptr};
+    NFramelessHelper*  _frameless{nullptr};
+    QPointer<NOverlay> _overlay;
+    QPointer<QWidget>  _contentWidget;
+    QWidget*           _titleBarWidget{nullptr};
+    QWidget*           _buttonWidget{nullptr};
+    QLabel*            _titleLabel{nullptr};
+    QLabel*            _contentLabel{nullptr};
+    QVBoxLayout*       _mainLayout{nullptr};
 
     NPushButton* _leftButton{nullptr};
     NPushButton* _middleButton{nullptr};

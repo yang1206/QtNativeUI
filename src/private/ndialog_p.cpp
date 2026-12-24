@@ -47,7 +47,8 @@ void NDialogPrivate::setupDefaultWindowBar()
     if (auto* themeBtn = windowBar->systemButton(NWindowButton::Theme))
         themeBtn->hide();
 
-    frameless->setTitleBar(windowBar);
+    titleBar = windowBar.data();
+    frameless->setTitleBar(titleBar);
     registerSystemButtons();
 
     mainLayout->addWidget(windowBar);

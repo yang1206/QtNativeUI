@@ -19,7 +19,10 @@ NDialog::NDialog(QWidget* parent) : QDialog(parent), d_ptr(new NDialogPrivate())
     connect(d->windowBar, &NWindowBar::closeRequested, this, &QDialog::reject);
 }
 
-NDialog::~NDialog() { delete d_ptr; }
+NDialog::~NDialog() {
+    disconnect(d_ptr->titleBarDestroyed);
+    delete d_ptr;
+}
 
 void NDialog::paintEvent(QPaintEvent* event) {
     Q_D(NDialog);
@@ -98,28 +101,49 @@ QVariant NDialog::windowAttribute(const QString& key) const {
     return d->frameless->windowAttribute(key);
 }
 
-void NDialog::setTitleBar(QWidget* titleBar) {
+void NDialog::setTitleBar(QWidget* widget) {
     Q_D(NDialog);
 
-    if (d->windowBar) {
-        d->windowBar->hide();
-        d->mainLayout->removeWidget(d->windowBar);
-    }
+    if (widget && (widget == this || widget->isAncestorOf(this) || widget == d->contentWidget))
+        return;
 
-    if (d->titleBar) {
-        d->mainLayout->removeWidget(d->titleBar);
-    }
+    QPointer<QWidget> next = widget ? widget : d->windowBar.data();
+    if (!next || next == d->titleBar)
+        return;
 
-    d->titleBar = titleBar;
-    if (titleBar) {
-        d->mainLayout->insertWidget(0, titleBar);
-        d->frameless->setTitleBar(titleBar);
+    QPointer<NDialog> guard(this);
+    const auto isCurrent = [&] { return guard && next && d->titleBar == next; };
+    disconnect(d->titleBarDestroyed);
+    auto* previous = d->titleBar.data();
+    d->titleBar = next;
+    const bool useDefault = next == d->windowBar.data();
+    if (!useDefault) {
+        d->titleBarDestroyed = connect(next, &QObject::destroyed, this, [this, d] {
+            d->titleBar.clear();
+            setTitleBar(nullptr);
+        });
     }
+    if (previous && previous->parentWidget() == this) {
+        d->mainLayout->removeWidget(previous);
+        previous->hide();
+    }
+    if (!isCurrent())
+        return;
+    d->mainLayout->insertWidget(0, next);
+    if (!isCurrent())
+        return;
+    next->setVisible(!useDefault || d->showWindowBar);
+    if (!isCurrent())
+        return;
+    // QWindowKit clears the system button mappings when the title bar changes.
+    d->frameless->setTitleBar(next);
+    if (useDefault && isCurrent())
+        d->registerSystemButtons();
 }
 
 QWidget* NDialog::titleBar() const {
     Q_D(const NDialog);
-    return d->titleBar ? d->titleBar : d->windowBar;
+    return d->titleBar;
 }
 
 NWindowBar* NDialog::windowBar() const {
@@ -129,9 +153,9 @@ NWindowBar* NDialog::windowBar() const {
 
 void NDialog::setWindowBarVisible(bool visible) {
     Q_D(NDialog);
-    if (d->windowBar) {
+    d->showWindowBar = visible;
+    if (d->windowBar && d->titleBar == d->windowBar.data())
         d->windowBar->setVisible(visible);
-    }
 }
 
 bool NDialog::windowBarVisible() const {
@@ -142,14 +166,23 @@ bool NDialog::windowBarVisible() const {
 void NDialog::setContentWidget(QWidget* widget) {
     Q_D(NDialog);
 
-    if (d->contentWidget) {
-        d->mainLayout->removeWidget(d->contentWidget);
-    }
+    if (widget == d->contentWidget)
+        return;
+    if (widget && (widget == this || widget->isAncestorOf(this) || widget == d->windowBar || widget == d->titleBar))
+        return;
 
+    QPointer<NDialog> guard(this);
+    auto* previous = d->contentWidget.data();
     d->contentWidget = widget;
-    if (widget) {
-        d->mainLayout->addWidget(widget, 1);
+    if (previous && previous->parentWidget() == this) {
+        d->mainLayout->removeWidget(previous);
+        previous->hide();
     }
+    if (!guard || !widget || d->contentWidget != widget)
+        return;
+    d->mainLayout->addWidget(widget, 1);
+    if (guard && d->contentWidget == widget)
+        widget->show();
 }
 
 QWidget* NDialog::contentWidget() const {

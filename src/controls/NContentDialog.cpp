@@ -1,11 +1,10 @@
 #include <QtNativeUI/NContentDialog.h>
 #include "../private/ncontentdialog_p.h"
 
-#include <QApplication>
+#include <QHideEvent>
 #include <QPainterPath>
 #include <QResizeEvent>
-#include <QScreen>
-#include <QStyle>
+#include <QShowEvent>
 
 #include "QtNativeUI/NOverlay.h"
 #include "QtNativeUI/NTheme.h"
@@ -36,33 +35,35 @@ NContentDialog::~NContentDialog() {}
 
 void NContentDialog::setContentWidget(QWidget* widget) {
     Q_D(NContentDialog);
-    if (!widget)
+    if (!widget || widget == d->_contentWidget || widget == this || widget->isAncestorOf(this)
+        || widget == d->_titleBarWidget || widget == d->_buttonWidget)
         return;
 
-    d->_mainLayout->takeAt(0);
-    d->_mainLayout->takeAt(0);
-    delete d->_contentWidget;
-    d->_mainLayout->addWidget(widget);
-    d->_mainLayout->addWidget(d->_buttonWidget);
+    QPointer<NContentDialog> guard(this);
+    auto* previous = d->_contentWidget.data();
+    d->_contentWidget = widget;
+    if (previous && previous->parentWidget() == this) {
+        d->_mainLayout->removeWidget(previous);
+        previous->hide();
+    }
+    if (!guard || d->_contentWidget != widget)
+        return;
+    d->_mainLayout->insertWidget(1, widget, 1);
+    if (guard && d->_contentWidget == widget)
+        widget->show();
 }
 
 NContentDialog::DialogResult NContentDialog::showDialog() {
-    Q_D(NContentDialog);
-
-    d->_dialogResult = ResultNone;
-
-    d->setupContentLayout();
-    d->updateButtonsLayout();
-
+    // exec() may delete the dialog before it returns (WA_DeleteOnClose).
+    DialogResult result = ResultNone;
+    const auto connection = connect(this, &NContentDialog::dialogClosed, this,
+                                    [&result](DialogResult value) { result = value; });
     QDialog::exec();
-
-    return d->_dialogResult;
+    QObject::disconnect(connection);
+    return result;
 }
 
-void NContentDialog::closeDialog() {
-    Q_D(NContentDialog);
-    d->doCloseAnimation();
-}
+void NContentDialog::closeDialog() { close(); }
 
 NContentDialog::DialogResult NContentDialog::result() const {
     Q_D(const NContentDialog);
@@ -70,21 +71,36 @@ NContentDialog::DialogResult NContentDialog::result() const {
 }
 
 void NContentDialog::showEvent(QShowEvent* event) {
+    QDialog::showEvent(event);
+    if (event->spontaneous())
+        return;
     Q_D(NContentDialog);
+
+    d->_open = true;
+    d->_dialogResult = ResultNone;
+    d->setupContentLayout();
+    d->updateButtonsLayout();
 
 #ifdef Q_OS_MAC
     d->_frameless->setNativeSystemButtonsVisible(false);
 #endif
 
-    QWidget* activeWindow = QApplication::activeWindow();
-    if (d->_overlay && activeWindow) {
-        d->_overlay->setParent(activeWindow);
-        d->_overlay->showOverlay();
+    if (auto* parent = parentWidget()) {
+        if (!d->_overlay) {
+            d->_overlay = new NOverlay(parent->window());
+            d->_overlay->setOpacity(90);
+        }
+        d->_overlay->showOverlay(parent->window());
     }
 
     emit dialogOpened();
+}
 
-    QDialog::showEvent(event);
+void NContentDialog::hideEvent(QHideEvent* event) {
+    QDialog::hideEvent(event);
+    Q_D(NContentDialog);
+    if (!event->spontaneous() && d->_overlay)
+        d->_overlay->hideOverlay();
 }
 
 void NContentDialog::paintEvent(QPaintEvent* event) {

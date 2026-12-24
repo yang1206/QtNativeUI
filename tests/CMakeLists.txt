@@ -60,6 +60,8 @@ add_qtnativeui_test(tst_noverlay)
 add_qtnativeui_test(tst_ntooltip)
 add_qtnativeui_test(tst_nmainwindow)
 target_link_libraries(tst_nmainwindow PRIVATE QWKWidgets)
+add_qtnativeui_test(tst_ndialog)
+target_link_libraries(tst_ndialog PRIVATE QWKWidgets)
 if(WIN32)
     target_link_libraries(tst_nmainwindow PRIVATE dwmapi)
 

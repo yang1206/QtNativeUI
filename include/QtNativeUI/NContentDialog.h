@@ -30,6 +30,7 @@ class QTNATIVEUI_EXPORT NContentDialog : public QDialog {
     explicit NContentDialog(QWidget* parent = nullptr);
     ~NContentDialog() override;
 
+    /// Replaced widgets are hidden and remain children of the dialog.
     void setContentWidget(QWidget* widget);
 
     DialogResult showDialog();
@@ -45,6 +46,7 @@ class QTNATIVEUI_EXPORT NContentDialog : public QDialog {
 
   protected:
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;

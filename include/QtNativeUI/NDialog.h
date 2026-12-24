@@ -83,7 +83,7 @@ class QTNATIVEUI_EXPORT NDialog : public QDialog {
 
     /**
      * @brief Set custom title bar widget
-     * @param titleBar Custom title bar widget, replaces the default NWindowBar
+     * @param titleBar Custom title bar widget, or nullptr to restore the default NWindowBar
      * @note On macOS, native system buttons (traffic lights) remain visible by default.
      *       To hide them, call setNativeSystemButtonsVisible(false) in showEvent.
      * @see titleBar(), setNativeSystemButtonsVisible()
@@ -96,6 +96,7 @@ class QTNATIVEUI_EXPORT NDialog : public QDialog {
     void setWindowBarVisible(bool visible);
     bool windowBarVisible() const;
 
+    /// Replaced widgets are hidden and remain children of the dialog. Pass nullptr to clear.
     void     setContentWidget(QWidget* widget);
     QWidget* contentWidget() const;
 
