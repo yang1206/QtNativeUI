@@ -7,7 +7,9 @@
 #include <QPointer>
 #include <QWidget>
 #ifdef Q_OS_WIN
+#include <QHash>
 #include <QLibrary>
+#include <QWKCore/qwkconfig.h>
 #include <QtCore/qt_windows.h>
 #include <dwmapi.h>
 #endif
@@ -25,6 +27,38 @@ NFramelessHelper::~NFramelessHelper() = default;
 
 #ifdef Q_OS_WIN
 namespace {
+// QWindowKit caches the first managed HWND's WNDPROC for all windows. OpenGL
+// can subclass just one HWND, even across two shows of the same QDialog.
+// Give QWindowKit a common entry point and keep each window's actual chain.
+thread_local QHash<HWND, WNDPROC> previousWindowProcs;
+
+LRESULT CALLBACK forwardToHostWindow(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    const auto previous = previousWindowProcs.value(window);
+    if (!previous)
+        return DefWindowProcW(window, message, wParam, lParam);
+
+    // QWindowKit can detach before the last native messages are delivered.
+    const LRESULT result = CallWindowProcW(previous, window, message, wParam, lParam);
+    if (message == WM_NCDESTROY)
+        previousWindowProcs.remove(window);
+    return result;
+}
+
+void prepareWindowProc(QWidget* host) {
+    const auto window = reinterpret_cast<HWND>(host->internalWinId());
+    if (!window || QWINDOWKIT_CONFIG(FORCE_QT_WINDOW_CONTEXT)
+        || QGuiApplication::platformName() != QStringLiteral("windows") || previousWindowProcs.contains(window))
+        return;
+
+    const auto previous = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(forwardToHostWindow)));
+    if (!previous) {
+        qErrnoWarning(int(GetLastError()), "QtNativeUI: failed to install window procedure");
+        return;
+    }
+    previousWindowProcs.insert(window, previous);
+}
+
 bool setAccentBlur(HWND window, bool enabled) {
     struct AccentPolicy { int state; int flags; DWORD color; int animation; };
     struct CompositionData { int attribute; void* data; SIZE_T size; };
@@ -96,7 +130,12 @@ void NFramelessHelper::setup()
     m_host->setAttribute(Qt::WA_TranslucentBackground);
 
     m_windowAgent = new QWK::WidgetWindowAgent(m_host);
+#ifdef Q_OS_WIN
+    // setup() immediately takes over any existing native window.
+    prepareWindowProc(m_host);
+#endif
     m_windowAgent->setup(m_host);
+    // Qt invokes the last installed filter first, before QWindowKit handles WinIdChange.
     m_host->installEventFilter(this);
 
 #ifdef Q_OS_MAC
@@ -123,6 +162,7 @@ bool NFramelessHelper::eventFilter(QObject* object, QEvent* event) {
             if (!guard)
                 return true;
         } else if (event->type() == QEvent::WinIdChange) {
+            prepareWindowProc(m_host);
             // Refresh after QWindowKit finishes initializing the new native handle.
             QMetaObject::invokeMethod(this, refresh, Qt::QueuedConnection);
         }

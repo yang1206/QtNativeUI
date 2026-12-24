@@ -62,4 +62,13 @@ add_qtnativeui_test(tst_nmainwindow)
 target_link_libraries(tst_nmainwindow PRIVATE QWKWidgets)
 if(WIN32)
     target_link_libraries(tst_nmainwindow PRIVATE dwmapi)
+
+    # QWindowKit caches the first managed window procedure, so run this scenario in its own process.
+    if(QT_VERSION_MAJOR EQUAL 6)
+        find_package(Qt6 QUIET COMPONENTS OpenGLWidgets)
+        if(TARGET Qt6::OpenGLWidgets)
+            add_qtnativeui_test(tst_ndialog_opengl)
+            target_link_libraries(tst_ndialog_opengl PRIVATE Qt6::OpenGLWidgets)
+        endif()
+    endif()
 endif()
