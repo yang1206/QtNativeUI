@@ -6,6 +6,7 @@
 #include <QtNativeUI/NPicker.h>
 #include <QtNativeUI/NTheme.h>
 #include "../private/npicker_p.h"
+#include <algorithm>
 
 Q_PROPERTY_CREATE_Q_CPP(NPicker, int, BorderRadius)
 Q_PROPERTY_CREATE_Q_CPP(NPicker, bool, Container)
@@ -86,8 +87,26 @@ NPicker::~NPicker() {}
 
 void NPicker::setCurrentData(const QString& data) {
     Q_D(NPicker);
-    if (d->_pItems.contains(data)) {
-        setCurrentIndex(d->_pItems.indexOf(data));
+    // A single scan is cheap for short lists such as days of the month.
+    const bool useRecent = d->_pItems.size() > 32;
+    auto&      recent    = d->_recentMatches;
+    if (useRecent) {
+        for (int index : recent) {
+            if (index >= 0 && index < d->_pItems.size() && d->_pItems.at(index) == data) {
+                setCurrentIndex(index);
+                return;
+            }
+        }
+    }
+
+    const int index = d->_pItems.indexOf(data);
+    if (index >= 0) {
+        // Only remember first matches from indexOf. An explicit index can point at a later duplicate.
+        if (useRecent) {
+            std::copy_backward(recent.begin(), recent.end() - 1, recent.end());
+            recent.front() = index;
+        }
+        setCurrentIndex(index);
     }
 }
 
@@ -101,6 +120,7 @@ QString NPicker::getCurrentData() const {
 
 void NPicker::setItems(QStringList Items) {
     Q_D(NPicker);
+    d->_recentMatches.fill(-1);
     d->_pItems = Items;
     update();
     Q_EMIT pItemsChanged();
