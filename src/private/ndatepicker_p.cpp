@@ -5,6 +5,23 @@
 #include <QtNativeUI/NIcon.h>
 #include <QtNativeUI/NTheme.h>
 
+namespace {
+QStringList yearLabels(int first, int last) {
+    auto generate = [first, last] {
+        QStringList years;
+        for (int year = first; year <= last; ++year)
+            years.append(QString::number(year));
+        return years;
+    };
+    if (first == 1900 && last == 9999) {
+        // Only the default range is shared. Numeric year labels do not depend on the locale.
+        static const QStringList defaultYears = generate();
+        return defaultYears;
+    }
+    return generate();
+}
+} // namespace
+
 NDatePickerContainer::NDatePickerContainer(QWidget* parent) : QWidget(parent) {
     _pAnimationPixOffsetY = 0;
     _pButtonAreaHeight    = 38;
@@ -248,11 +265,7 @@ void NDatePickerPrivate::rebuildPickers() {
     _monthPicker = nullptr;
     _dayPicker   = nullptr;
 
-    QStringList years;
-    for (int i = _pMinimumDate.year(); i <= _pMaximumDate.year(); i++) {
-        years.append(QString::number(i));
-    }
-    addPicker(years, false, 80);
+    addPicker(yearLabels(_pMinimumDate.year(), _pMaximumDate.year()), false, 80);
     if (_datePickerContainer->_pickerList.isEmpty()) {
         return;
     }

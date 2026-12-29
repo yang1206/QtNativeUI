@@ -45,6 +45,7 @@ endfunction()
 
 add_qtnativeui_test(tst_npushbutton)
 add_qtnativeui_test(tst_ncalendardatepicker)
+add_qtnativeui_test(tst_ndatepicker)
 add_qtnativeui_test(tst_nlineedit)
 add_qtnativeui_test(tst_ncombobox)
 add_qtnativeui_test(tst_nprogressbar)
