@@ -156,6 +156,18 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
     int logicalFocusChild() const override {
         return m_view->hasFocus() ? indexes().indexOf(m_view->currentIndex()) : -1;
     }
+#if QTNATIVEUI_HAS_ACCESSIBLE_SELECTION_INTERFACE
+    int selectedItemCount() const override {
+        return m_tree ? collectSelection(nullptr) : LogicalItemAccessibleAdapter::selectedItemCount();
+    }
+    QList<QAccessibleInterface*> selectedItems() const override {
+        if (!m_tree)
+            return LogicalItemAccessibleAdapter::selectedItems();
+        QList<QAccessibleInterface*> items;
+        collectSelection(&items);
+        return items;
+    }
+#endif
     QStringList logicalChildActions(int i) const override {
         const auto state = logicalChildState(i);
         if (!state.valid || !state.enabled || !state.focusable || state.invisible)
@@ -193,6 +205,26 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
     }
 
   private:
+#if QTNATIVEUI_HAS_ACCESSIBLE_SELECTION_INTERFACE
+    int collectSelection(QList<QAccessibleInterface*>* items) const {
+        // Keep accessible order and visibility, without computing visualRect for every row.
+        const auto& rows = indexes();
+        const auto* selection = m_view->selectionModel();
+        if (!selection)
+            return 0;
+        int count = 0;
+        for (int i = 0; i < rows.size(); ++i) {
+            if (!selection->isSelected(rows.at(i)))
+                continue;
+            ++count;
+            if (items) {
+                if (auto* item = child(i))
+                    items->append(item);
+            }
+        }
+        return count;
+    }
+#endif
     const QList<QPersistentModelIndex>& indexes() const {
         if (m_model != m_view->model())
             const_cast<NavigationAccessible*>(this)->bindModel();
