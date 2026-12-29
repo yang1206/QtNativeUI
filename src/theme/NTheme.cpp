@@ -1,4 +1,6 @@
 #include <QApplication>
+#include <QImage>
+#include <QPaintEngine>
 #include <QPainterPath>
 #include <QPalette>
 #include <QRadialGradient>
@@ -344,6 +346,28 @@ void NTheme::setToken(const NDesignTokenKey::AnimationEasing& key, const QVarian
     d->_customAnimationEasingTokens[key] = value;
 }
 
+static bool canClipShadowRows(const QPainter* painter, const QRect& rect) {
+    if (painter->compositionMode() != QPainter::CompositionMode_SourceOver || !painter->brushOrigin().isNull()
+        || painter->backgroundMode() != Qt::TransparentMode || painter->hasClipping() || !rect.topLeft().isNull())
+        return false;
+    const QPaintEngine* engine = painter->paintEngine();
+    if (!engine || engine->type() != QPaintEngine::Raster)
+        return false;
+    // A straight-alpha target can incur rounding even when the source is transparent.
+    const auto* target = engine->paintDevice();
+    if (!target || target->devType() != QInternal::Image)
+        return false;
+    const auto* image = static_cast<const QImage*>(target);
+    const QRegion clip = engine->systemClip();
+    if (!clip.isEmpty() && (clip.rectCount() != 1 || clip.boundingRect() != image->rect()))
+        return false;
+    const qreal dpr = image->devicePixelRatioF();
+    if (dpr < 1 || painter->deviceTransform() != QTransform::fromScale(dpr, dpr) || rect.size() * dpr != image->size())
+        return false;
+    const auto format = image->format();
+    return format == QImage::Format_ARGB32_Premultiplied || format == QImage::Format_RGB32;
+}
+
 void NTheme::drawEffectShadow(QPainter*                  painter,
                               QRect                      widgetRect,
                               int                        shadowBorderWidth,
@@ -367,7 +391,17 @@ void NTheme::drawEffectShadow(QPainter*                  painter,
     QRectF shadowArea = widgetRect.adjusted(
         -effectiveShadowWidth, -effectiveShadowWidth + yOffset / 4, effectiveShadowWidth, effectiveShadowWidth);
 
-    QRadialGradient outerGradient(widgetRect.center(), effectiveShadowWidth * 1.2);
+    // All three gradients end in transparent padding. Keep the full horizontal
+    // spans: changing their start can change Qt's radial gradient rounding.
+    const qreal outerRadius = effectiveShadowWidth * 1.2;
+    if (outerRadius > 0 && borderRadius >= 0 && widgetRect.height() > 2 * (outerRadius + borderRadius + 4)
+        && canClipShadowRows(painter, widgetRect)) {
+        const qreal extent = outerRadius + 2;
+        painter->setClipRect(QRectF(shadowArea.left() - 2, widgetRect.center().y() - extent,
+                                    shadowArea.width() + 4, 2 * extent), Qt::IntersectClip);
+    }
+
+    QRadialGradient outerGradient(widgetRect.center(), outerRadius);
     QColor          outerShadow = shadowColor;
     outerShadow.setAlpha(shadowColor.alpha() * 0.2);
     outerGradient.setColorAt(0, outerShadow);

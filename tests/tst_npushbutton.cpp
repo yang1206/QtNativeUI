@@ -80,6 +80,7 @@ class tst_NPushButton : public QObject {
     void colorProperties();
     void themeChange();
     void paintEvent();
+    void shadowPreservesPixelsAndPainterState();
 
     // 性能相关测试
     void cacheEfficiency();
@@ -734,6 +735,51 @@ void tst_NPushButton::themeChange() {
     button.update();
     QTest::qWait(100);
     QVERIFY(!button.icon().isNull());
+}
+
+void tst_NPushButton::shadowPreservesPixelsAndPainterState() {
+    const QRect rect(0, 0, 513, 129);
+    for (const qreal scale : {1.0, 1.25, 1.75, 2.0}) {
+        QImage shadow(rect.size() * scale, QImage::Format_ARGB32_Premultiplied);
+        shadow.setDevicePixelRatio(scale);
+        shadow.fill(Qt::transparent);
+        QImage reference = shadow.copy();
+        // An explicit full clip keeps the original unrestricted shadow path.
+        for (QImage* image : {&shadow, &reference}) {
+            QPainter painter(image);
+            if (image == &reference)
+                painter.setClipRect(rect.adjusted(-1, -1, 1, 1));
+            const QRegion before = painter.clipRegion();
+            nTheme->drawEffectShadow(&painter, rect, 9, 8, NDesignTokenKey::ElevationRest);
+            QCOMPARE(painter.clipRegion(), before);
+            QCOMPARE(painter.hasClipping(), image == &reference);
+        }
+        QCOMPARE(shadow, reference);
+        QVERIFY(shadow.pixelColor((QPointF(rect.center()) * scale).toPoint()).alpha() > 0);
+
+        // With Source composition transparent gradient padding clears the destination.
+        shadow.fill(Qt::white);
+        QPainter painter(&shadow);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        nTheme->drawEffectShadow(&painter, rect, 9, 8, NDesignTokenKey::ElevationRest);
+        painter.end();
+        QCOMPARE(shadow.pixelColor(shadow.width() / 2, 3).alpha(), 0);
+    }
+
+    // A translated sub-rectangle on a larger image can start its spans at
+    // different pixels after clipping, even well away from the clipped rows.
+    QImage offset(QSize(471, 134) * 1.5, QImage::Format_RGB32);
+    offset.setDevicePixelRatio(1.5);
+    offset.fill(QColor(69, 162, 113));
+    QImage reference = offset.copy();
+    for (QImage* image : {&offset, &reference}) {
+        QPainter painter(image);
+        painter.translate(7, 3);
+        if (image == &reference)
+            painter.setClipRect(-10, -10, 500, 160);
+        nTheme->drawEffectShadow(&painter, QRect(12, 14, 439, 102), 12, 36, NDesignTokenKey::ElevationRest);
+    }
+    QCOMPARE(offset, reference);
 }
 
 void tst_NPushButton::paintEvent() {
