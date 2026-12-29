@@ -216,7 +216,10 @@ void NTreeCheckController::process() {
         }
         // 子树处理后，只扫描祖先的直接子节点，并同样服从本轮时间和步数预算。
         if (m_ancestor.isValid() && m_model) {
-            if (m_ancestorChild < m_model->rowCount(m_ancestor)) {
+            // A partial child or a mix of checked and unchecked children fixes
+            // the result. Only this read-only ancestor scan may stop early.
+            if (m_ancestorCounts.state(Qt::Unchecked) != Qt::PartiallyChecked
+                && m_ancestorChild < m_model->rowCount(m_ancestor)) {
                 const QModelIndex child = m_model->index(m_ancestorChild++, 0, m_ancestor);
                 if (child.flags() & Qt::ItemIsUserCheckable)
                     m_ancestorCounts.add(static_cast<Qt::CheckState>(child.data(Qt::CheckStateRole).toInt()));

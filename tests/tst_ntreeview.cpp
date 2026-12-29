@@ -124,6 +124,7 @@ class tst_NTreeView : public QObject {
     void multiSelectionPaintVisitsOnlyVisibleRows();
     void checkStateControlsMultiSelectionAppearance();
     void mouseAndKeyboardChecksShareParentState();
+    void mixedAncestorSkipsRemainingSiblings();
     void largeCheckOperationYieldsAndCancelsOnReset();
     void resetFromCheckDataChangedIsSafe();
     void revealGeometryAndAnimationSwitch();
@@ -563,6 +564,44 @@ void tst_NTreeView::mouseAndKeyboardChecksShareParentState() {
     QCOMPARE(folder->child(1)->checkState(), Qt::Unchecked);
     folder->removeRow(1);
     QTRY_COMPARE(folder->checkState(), Qt::Checked);
+}
+
+void tst_NTreeView::mixedAncestorSkipsRemainingSiblings() {
+    class CountingModel : public QStandardItemModel {
+      public:
+        mutable int tailReads = 0;
+        QVariant data(const QModelIndex& index, int role) const override {
+            if (role == Qt::CheckStateRole && index.row() >= 100)
+                ++tailReads;
+            return QStandardItemModel::data(index, role);
+        }
+    } model;
+    auto* root = checkItem(QStringLiteral("root"));
+    auto* folder = checkItem(QStringLiteral("folder"));
+    root->appendRow(folder);
+    folder->appendRow(checkItem(QStringLiteral("first")));
+    for (int row = 1; row < 512; ++row) {
+        root->appendRow(checkItem(QString::number(row)));
+        folder->appendRow(checkItem(QString::number(row)));
+    }
+    model.appendRow(root);
+    NTreeView view;
+    view.setModel(&model);
+    showTree(view, QAbstractItemView::MultiSelection);
+    view.expandAll();
+    view.setCurrentIndex(folder->child(0)->index());
+    model.tailReads = 0;
+    pressSpace(view);
+    QTRY_COMPARE(root->checkState(), Qt::PartiallyChecked);
+    QCOMPARE(folder->checkState(), Qt::PartiallyChecked);
+    QCOMPARE(folder->child(0)->checkState(), Qt::Checked);
+    QCOMPARE(model.tailReads, 0);
+
+    // Uniform siblings still require the complete scan at both levels.
+    pressSpace(view);
+    QTRY_COMPARE(root->checkState(), Qt::Unchecked);
+    QCOMPARE(folder->checkState(), Qt::Unchecked);
+    QVERIFY(model.tailReads >= 2 * (512 - 100));
 }
 
 void tst_NTreeView::largeCheckOperationYieldsAndCancelsOnReset() {
