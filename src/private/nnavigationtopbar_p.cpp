@@ -21,6 +21,7 @@ namespace { void installTopItemAccessibility(); }
 #include <QKeyEvent>
 #include <QPainter>
 #include <QResizeEvent>
+#include <QSet>
 #include <QTimer>
 
 class NNavigationTopIndicator : public QWidget {
@@ -272,11 +273,12 @@ void NNavigationTopBar::scheduleRefresh() {
 
 void NNavigationTopBar::refresh() {
     if (!_active) return;
-    QStringList alive;
+    QSet<QString> alive;
+    alive.reserve(_model->rowCount() + _footer->getFooterNodeCount());
     _mainItems.clear(); _footerItems.clear();
     auto append = [&](NNavigationNode* node, QList<NNavigationTopItem*>& list) {
         const QString key = node->getNodeKey();
-        alive.append(key);
+        alive.insert(key);
         auto* item = _items.value(key);
         if (!item) {
             item = new NNavigationTopItem(this);
