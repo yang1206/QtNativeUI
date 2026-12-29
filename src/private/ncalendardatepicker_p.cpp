@@ -59,7 +59,7 @@ void NCalendarDatePickerPrivate::initUi() {
 
     updateDisplayText();
 
-    QObject::connect(nTheme, &NTheme::themeModeChanged, [this](NThemeType::ThemeMode themeMode) {
+    QObject::connect(nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode themeMode) {
         _themeMode = themeMode;
         _isDark    = nTheme->isDarkMode();
         updateDisplayText();

@@ -470,6 +470,12 @@ void tst_NCalendarDatePicker::cacheEfficiency() {
 }
 
 void tst_NCalendarDatePicker::memoryLeakTest() {
+    // 先检查接收者数量，避免用主题切换触发已销毁控件的回调。
+    const auto themeConnections = [] {
+        const auto count = &tst_NCalendarDatePicker::receivers;
+        return (nTheme->*count)(SIGNAL(themeModeChanged(NThemeType::ThemeMode)));
+    };
+    const int before = themeConnections();
     const int                     pickerCount = 50;
     QVector<NCalendarDatePicker*> pickers;
     pickers.reserve(pickerCount);
@@ -483,12 +489,14 @@ void tst_NCalendarDatePicker::memoryLeakTest() {
         pickers.append(picker);
     }
 
+    QVERIFY(themeConnections() > before);
     // 销毁所有日期选择器
     qDeleteAll(pickers);
     pickers.clear();
 
     // 强制垃圾回收
     QCoreApplication::processEvents();
+    QCOMPARE(themeConnections(), before);
 }
 
 void tst_NCalendarDatePicker::longRunningMemoryTest() {
