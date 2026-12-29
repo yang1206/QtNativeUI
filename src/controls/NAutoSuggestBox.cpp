@@ -92,8 +92,14 @@ QString NAutoSuggestBox::addSuggestion(NFilledIconType::Icon icon, const QString
 
 void NAutoSuggestBox::removeSuggestion(const QString& key) {
     Q_D(NAutoSuggestBox);
-    for (int i = 0; i < d->_suggestions.size(); ++i) {
+    // Sequential removals shift the next generated UUID into the same slot.
+    int first = d->_removalHint;
+    if (first < 0 || first >= d->_suggestions.size() || d->_suggestions.at(first)->getKey() != key)
+        first = 0;
+    for (int i = first; i < d->_suggestions.size(); ++i) {
         if (d->_suggestions[i]->getKey() == key) {
+            if (d->_removalHint >= 0)
+                d->_removalHint = i;
             NAutoSuggestion* suggestion = d->_suggestions.takeAt(i);
             suggestion->deleteLater();
             break;

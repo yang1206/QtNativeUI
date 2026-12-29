@@ -10,6 +10,8 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QStyleFactory>
 #include <QTest>
@@ -18,6 +20,7 @@
 
 #include <algorithm>
 
+#include <QtNativeUI/NAutoSuggestBox.h>
 #include <QtNativeUI/NLineEdit.h>
 #include <QtNativeUI/NDoubleSpinBox.h>
 #include <QtNativeUI/NMenu.h>
@@ -77,6 +80,7 @@ class tst_NLineEdit : public QObject {
     void testMaxLength();
     void testPlaceholderText();
     void testEchoMode();
+    void suggestionRemovalOrder();
     void testValidator();
     void testInputMask();
     void testCursorPosition();
@@ -393,6 +397,39 @@ void tst_NLineEdit::testPlaceholderText() {
     lineEdit.setText("Real Text");
     QCOMPARE(lineEdit.text(), QString("Real Text"));
     QCOMPARE(lineEdit.placeholderText(), QString("Placeholder"));
+}
+
+void tst_NLineEdit::suggestionRemovalOrder() {
+    NAutoSuggestBox box;
+    const auto a = box.addSuggestion("same");
+    const auto b = box.addSuggestion("same");
+    const auto c = box.addSuggestion("same");
+    const auto d = box.addSuggestion("same");
+    const auto item = [&](const QString& key) -> QObject* {
+        for (auto* child : box.children())
+            if (child->property("pKey").toString() == key)
+                return child;
+        return nullptr;
+    };
+    QPointer<QObject> first = item(a);
+    QPointer<QObject> last = item(d);
+    QVERIFY(first && last);
+    box.removeSuggestion(b);
+    box.removeSuggestion(c);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!item(b) && !item(c));
+    // The next expected row contains d, but an earlier item now has that key too.
+    {
+        const QSignalBlocker blocked(first.data());
+        QVERIFY(first->setProperty("pKey", d));
+    }
+    box.removeSuggestion(d);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!first && last);
+    box.removeSuggestion("missing");
+    box.removeSuggestion(0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!last);
 }
 
 void tst_NLineEdit::testEchoMode() {

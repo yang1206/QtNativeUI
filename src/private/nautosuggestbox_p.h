@@ -16,12 +16,16 @@ class NAutoSuggestion : public QObject {
     Q_PROPERTY_CREATE(NRegularIconType::Icon, Icon)
     Q_PROPERTY_CREATE(NFilledIconType::Icon, FilledIcon)
     Q_PROPERTY_CREATE(QString, Text)
-    Q_PROPERTY_CREATE(QString, Key)
+    Q_PROPERTY(QString pKey READ getKey WRITE setKey NOTIFY pKeyChanged)
+    QString _pKey;
     Q_PROPERTY_CREATE(QVariantMap, Data)
 
   public:
     explicit NAutoSuggestion(QObject* parent = nullptr);
     ~NAutoSuggestion();
+    QString getKey() const { return _pKey; }
+    void setKey(const QString& key);
+    Q_SIGNAL void pKeyChanged();
 };
 
 class QVBoxLayout;
@@ -56,6 +60,7 @@ class NAutoSuggestBoxPrivate : public QObject {
     explicit NAutoSuggestBoxPrivate(QObject* parent = nullptr);
     ~NAutoSuggestBoxPrivate();
     bool eventFilter(QObject* watched, QEvent* event) override;
+    static void disableRemovalHint(NAutoSuggestBox* box) { box->d_func()->_removalHint = -1; }
 
   public slots:
     void onTextChanged(const QString& text);
@@ -90,6 +95,7 @@ class NAutoSuggestBoxPrivate : public QObject {
 
     NAutoSuggestBox::FilterMode _filterMode{NAutoSuggestBox::Contains};
     int                         _currentIndex{-1};
+    int                         _removalHint{0};
 };
 
 #endif // NSUGGESTBOXPRIVATE_H

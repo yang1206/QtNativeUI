@@ -29,6 +29,17 @@ NAutoSuggestion::NAutoSuggestion(QObject* parent) : QObject(parent) {
 
 NAutoSuggestion::~NAutoSuggestion() {}
 
+void NAutoSuggestion::setKey(const QString& key) {
+    if (_pKey == key)
+        return;
+    // A property write may introduce duplicate IDs. Preserve first-match
+    // order even if the caller has blocked the change notification.
+    if (auto* box = qobject_cast<NAutoSuggestBox*>(parent()))
+        NAutoSuggestBoxPrivate::disableRemovalHint(box);
+    _pKey = key;
+    emit pKeyChanged();
+}
+
 NAutoSuggestPopup::NAutoSuggestPopup(QWidget* parent) : QWidget(parent) {
     setObjectName("NAutoSuggestPopup");
     setAttribute(Qt::WA_TranslucentBackground);
