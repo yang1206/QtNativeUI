@@ -27,6 +27,7 @@ class NNavigationFooterModel : public QAbstractListModel {
                                                          NFilledIconType::Icon icon      = NFilledIconType::None);
 
     int              getFooterNodeCount() const;
+    bool             isFooterNodeHidden(int row) const { return _footerNodeList.at(row)->getIsHidden(); }
     NNavigationNode* getNavigationNode(QString footerKey);
     void             removeNavigationNode(QString footerKey);
     Qt::ItemFlags flags(const QModelIndex& index) const override;
