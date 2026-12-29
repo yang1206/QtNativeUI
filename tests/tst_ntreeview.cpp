@@ -111,6 +111,8 @@ class tst_NTreeView : public QObject {
     void removeCurrentAndParentDuringTransition();
     void sortingAndColumnChanges();
     void rowMovement();
+    void independentCheckUpdatesKeepQueueOrder();
+    void pendingChecksSurviveChangesAndReset();
     void proxyFilteringDuringTransition();
     void replaceModelAndSelectionModel();
     void destroyModelAndSelectionModel();
@@ -232,6 +234,73 @@ void tst_NTreeView::rowMovement() {
     QCOMPARE(view.currentIndex().data().toString(), QStringLiteral("c"));
     QCOMPARE(view.currentIndex().row(), 0);
     QVERIFY(hasMarkAt(view, view.currentIndex()));
+}
+
+void tst_NTreeView::independentCheckUpdatesKeepQueueOrder() {
+    class Model : public QStandardItemModel {
+      public:
+        mutable int parentReads = 0;
+        QModelIndex parent(const QModelIndex& index) const override {
+            ++parentReads;
+            return QStandardItemModel::parent(index);
+        }
+    } model;
+    constexpr int count = 512;
+    for (int row = 0; row < count; ++row) {
+        auto* root = checkItem(QString::number(row));
+        root->appendRow(checkItem(QStringLiteral("child")));
+        model.appendRow(root);
+    }
+    NTreeView view;
+    view.setModel(&model);
+    showTree(view);
+    QList<int> changes;
+    connect(&model, &QStandardItemModel::itemChanged, &view, [&](QStandardItem* item) {
+        if (!item->parent())
+            changes.append(item->row());
+    });
+    model.parentReads = 0;
+    for (int row = 0; row < count; ++row)
+        model.item(row)->child(0)->setCheckState(Qt::Checked);
+    QVERIFY2(model.parentReads < count * 256, "Independent branches should not rescan the pending queue");
+    QTRY_COMPARE(changes.size(), count);
+    for (int row = 0; row < count; ++row) {
+        QCOMPARE(changes.at(row), row);
+        QCOMPARE(model.item(row)->checkState(), Qt::Checked);
+    }
+}
+
+void tst_NTreeView::pendingChecksSurviveChangesAndReset() {
+    QStandardItemModel model;
+    auto* a = checkItem(QStringLiteral("a"));
+    auto* b = checkItem(QStringLiteral("b"));
+    auto* nested = checkItem(QStringLiteral("nested"));
+    nested->appendRow(checkItem(QStringLiteral("grandchild")));
+    b->appendRow(nested);
+    a->appendRow(checkItem(QStringLiteral("child")));
+    model.appendRow(a);
+    model.appendRow(b);
+    NTreeView view;
+    view.setModel(&model);
+    showTree(view);
+    a->child(0)->setCheckState(Qt::Checked);
+    model.insertRow(0, checkItem(QStringLiteral("inserted")));
+    nested->child(0)->setCheckState(Qt::Checked);
+    a->child(0)->setCheckState(Qt::Unchecked);
+    QTRY_COMPARE(b->checkState(), Qt::Checked);
+    QCOMPARE(nested->checkState(), Qt::Checked);
+    QCOMPARE(a->checkState(), Qt::Unchecked);
+    a->child(0)->setCheckState(Qt::Checked);
+    QVERIFY(model.removeRow(a->row()));
+    nested->child(0)->setCheckState(Qt::Unchecked);
+    QTRY_COMPARE(b->checkState(), Qt::Unchecked);
+    nested->child(0)->setCheckState(Qt::Checked);
+    model.clear();
+    auto* replacement = checkItem(QStringLiteral("replacement"));
+    replacement->appendRow(checkItem(QStringLiteral("child")));
+    model.appendRow(replacement);
+    replacement->child(0)->setCheckState(Qt::Checked);
+    QTRY_COMPARE(replacement->checkState(), Qt::Checked);
 }
 
 void tst_NTreeView::proxyFilteringDuringTransition() {

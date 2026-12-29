@@ -6,6 +6,7 @@
 #include <QPersistentModelIndex>
 #include <QPointer>
 #include <QQueue>
+#include <QSet>
 #include <QTimer>
 #include <QVector>
 #include <functional>
@@ -52,6 +53,7 @@ class NTreeCheckController : public QObject {
 
     QTimer m_timer;
     QQueue<Operation> m_pending;
+    QSet<QPersistentModelIndex> m_pendingTopLevel;
     QVector<Frame> m_stack;
     Operation m_active;
     QPointer<QAbstractItemModel> m_model;
