@@ -3,11 +3,11 @@
 #include "QtNativeUI/NRangeSlider.h"
 
 NRangeSliderPrivate::NRangeSliderPrivate(QObject* parent) : QObject(parent) {
-    _lowerThumbAnimation = new QPropertyAnimation(this, "lowerThumbScale");
+    _lowerThumbAnimation = new QPropertyAnimation(this, "lowerThumbScale", this);
     _lowerThumbAnimation->setEasingCurve(QEasingCurve::OutQuad);
     _lowerThumbAnimation->setDuration(150);
 
-    _upperThumbAnimation = new QPropertyAnimation(this, "upperThumbScale");
+    _upperThumbAnimation = new QPropertyAnimation(this, "upperThumbScale", this);
     _upperThumbAnimation->setEasingCurve(QEasingCurve::OutQuad);
     _upperThumbAnimation->setDuration(150);
 }
