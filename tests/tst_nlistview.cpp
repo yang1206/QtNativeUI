@@ -6,6 +6,7 @@
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QTest>
+#include <QVariantAnimation>
 
 #include <QAbstractItemDelegate>
 
@@ -20,6 +21,7 @@ class tst_NListView : public QObject {
     void placeholderWhenEmpty();
     void selectionIndicatorToggle();
     void subtitleIncreasesRowHeight();
+    void multiSelectionSharesOnlySimultaneousReveals();
     void placeholderAccessibleDescription();
     void modelDestroyWhileViewAlive();
     void editableEditorUsesNLineEdit();
@@ -59,6 +61,43 @@ void tst_NListView::subtitleIncreasesRowHeight() {
     const QModelIndex index = model->index(0, 0);
     const QSize       hint  = view.itemDelegate()->sizeHint(QStyleOptionViewItem(), index);
     QVERIFY(hint.height() >= 54);
+}
+
+void tst_NListView::multiSelectionSharesOnlySimultaneousReveals() {
+    QStandardItemModel model(128, 1);
+    NListView view;
+    view.setModel(&model);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    auto running = [&] {
+        QList<QVariantAnimation*> result;
+        for (auto* animation : view.findChildren<QVariantAnimation*>()) {
+            if (animation->state() == QAbstractAnimation::Running && animation->duration() == 200)
+                result.append(animation);
+        }
+        return result;
+    };
+    view.selectAll();
+    QCOMPARE(running().size(), 1);
+    auto* first = running().first();
+    first->setCurrentTime(60);
+    auto* selection = view.selectionModel();
+    const auto index = model.index(2, 0);
+    selection->select(index, QItemSelectionModel::Deselect);
+    QCOMPARE(running().size(), 1);
+    QCOMPARE(first->currentTime(), 60);
+    selection->select(index, QItemSelectionModel::Select);
+    QCOMPARE(running().size(), 2);
+    first->setCurrentTime(first->duration());
+    QCOMPARE(running().size(), 1);
+    QVERIFY(running().first() != first);
+    QCOMPARE(running().first()->currentTime(), 0);
+    selection->select(index, QItemSelectionModel::Deselect);
+    QVERIFY(running().isEmpty());
+    selection->clearSelection();
+    view.selectAll();
+    QCOMPARE(running().size(), 1);
+    model.clear();
+    QVERIFY(running().isEmpty());
 }
 
 void tst_NListView::placeholderAccessibleDescription() {

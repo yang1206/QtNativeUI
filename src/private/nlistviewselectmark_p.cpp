@@ -106,31 +106,61 @@ void NListViewSelectMarkController::resetState() {
     clearMultiRevealAnimations();
 }
 
-void NListViewSelectMarkController::clearMultiRevealAnimations() {
-    for (QVariantAnimation* animation : m_revealAnimations) {
-        if (animation) {
-            animation->stop();
-            animation->deleteLater();
+// Rows selected in one notification share a clock. Later selections have their
+// own clock, even when they reselect a row removed from an earlier batch.
+struct NListViewSelectMarkController::RevealBatch : QVariantAnimation {
+    using QVariantAnimation::QVariantAnimation;
+    QSet<QPersistentModelIndex> members;
+
+    void detachRow(const QPersistentModelIndex& index) {
+        members.remove(index);
+        if (members.isEmpty()) {
+            stop();
+            deleteLater();
         }
     }
+};
+
+void NListViewSelectMarkController::clearMultiRevealAnimations() {
+    const QSet<RevealBatch*> batches(m_revealAnimations.cbegin(), m_revealAnimations.cend());
     m_revealAnimations.clear();
+    for (auto* batch : batches) {
+        batch->members.clear();
+        batch->stop();
+        batch->deleteLater();
+    }
 }
 
-void NListViewSelectMarkController::startRevealAnimation(const QModelIndex& index) {
-    if (!m_view || !index.isValid() || !m_view->getSelectionIndicatorAnimated())
+void NListViewSelectMarkController::startRevealAnimation(const QItemSelection& selected,
+                                                         const QItemSelectionModel* selection) {
+    if (!m_view->getSelectionIndicatorAnimated())
         return;
-    const QPersistentModelIndex key(index);
-    if (m_revealAnimations.contains(key))
+    QSet<QPersistentModelIndex> members;
+    for (const QModelIndex& index : selected.indexes()) {
+        if (index.isValid() && index.column() == 0 && selection->isSelected(index)) {
+            const QPersistentModelIndex key(index);
+            if (!m_revealAnimations.contains(key))
+                members.insert(key);
+        }
+    }
+    if (members.isEmpty())
         return;
-    auto* animation = new QVariantAnimation(this);
+    auto* animation = new RevealBatch(this);
+    animation->members.swap(members);
     animation->setStartValue(0.0);
     animation->setEndValue(1.0);
     animation->setDuration(200);
     animation->setEasingCurve(QEasingCurve::OutCubic);
-    m_revealAnimations.insert(key, animation);
+    for (const auto& key : animation->members)
+        m_revealAnimations.insert(key, animation);
     connect(animation, &QVariantAnimation::valueChanged, this, [this]() { requestViewportUpdate(); });
-    connect(animation, &QVariantAnimation::finished, this, [this, key, animation]() {
-        m_revealAnimations.remove(key);
+    connect(animation, &QVariantAnimation::finished, this, [this, animation]() {
+        for (const auto& key : animation->members) {
+            auto it = m_revealAnimations.find(key);
+            if (it != m_revealAnimations.end() && it.value() == animation)
+                m_revealAnimations.erase(it);
+        }
+        animation->members.clear();
         animation->deleteLater();
         requestViewportUpdate();
     });
@@ -158,26 +188,20 @@ void NListViewSelectMarkController::syncMultiSelection(const QItemSelection& sel
     for (auto it = m_revealAnimations.begin(); it != m_revealAnimations.end();) {
         const QModelIndex index = it.key();
         if (!index.isValid() || index.model() != m_view->model() || !selection->isSelected(index)) {
-            if (it.value()) {
-                it.value()->stop();
-                it.value()->deleteLater();
-            }
+            auto* batch = it.value();
+            const QPersistentModelIndex key = it.key();
             it = m_revealAnimations.erase(it);
+            batch->detachRow(key);
         } else {
             ++it;
         }
     }
     for (const QModelIndex& index : deselected.indexes()) {
         const QPersistentModelIndex key(index);
-        if (QVariantAnimation* animation = m_revealAnimations.take(key)) {
-            animation->stop();
-            animation->deleteLater();
-        }
+        if (auto* batch = m_revealAnimations.take(key))
+            batch->detachRow(key);
     }
-    for (const QModelIndex& index : selected.indexes()) {
-        if (index.isValid() && index.column() == 0 && selection->isSelected(index))
-            startRevealAnimation(index);
-    }
+    startRevealAnimation(selected, selection);
     if (selection->selectedIndexes().isEmpty())
         clearMultiRevealAnimations();
     requestViewportUpdate();
