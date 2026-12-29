@@ -10,6 +10,8 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
+#include <QProxyStyle>
 #include <QSignalSpy>
 #include <QStyleFactory>
 #include <QTest>
@@ -71,6 +73,7 @@ class tst_NLineEdit : public QObject {
     // 基础功能测试
     void getSetCheck();
     void testConstruction();
+    void multilineStyleLifetime();
     void testDefaultProperties();
     void testTextOperations();
     void testReadOnly();
@@ -223,6 +226,27 @@ void tst_NLineEdit::testConstruction() {
     NLineEdit lineEdit4("Parent Text", &parent);
     QCOMPARE(lineEdit4.text(), QString("Parent Text"));
     QCOMPARE(lineEdit4.parent(), &parent);
+}
+
+void tst_NLineEdit::multilineStyleLifetime() {
+    QPointer<QStyle> applicationStyle = QApplication::style();
+    QPointer<QProxyStyle> plainStyle;
+    QPointer<QProxyStyle> richStyle;
+    {
+        QWidget parent;
+        NPlainTextEdit plain(&parent);
+        NTextEdit rich(&parent);
+        // style() can expose the application or widget style sheet wrapper.
+        plainStyle = plain.findChild<QProxyStyle*>(QString(), Qt::FindDirectChildrenOnly);
+        richStyle = rich.findChild<QProxyStyle*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(plainStyle);
+        QVERIFY(richStyle);
+        QVERIFY(plainStyle != richStyle);
+    }
+    QVERIFY(plainStyle.isNull());
+    QVERIFY(richStyle.isNull());
+    QVERIFY(applicationStyle);
+    QCOMPARE(QApplication::style(), applicationStyle.data());
 }
 
 void tst_NLineEdit::testDefaultProperties() {
