@@ -24,7 +24,7 @@ class tst_NDatePicker : public QObject {
         QCOMPARE(years.size(), 8100);
         QCOMPARE(years.first(), QStringLiteral("1900"));
         QCOMPARE(years.last(), QStringLiteral("9999"));
-        QVERIFY(left->getItems().constData() == years.constData());
+        QVERIFY(left->getItems().isSharedWith(years));
 
         QSignalSpy changed(right, &NPicker::pItemsChanged);
         auto edited = left->getItems();
@@ -36,7 +36,7 @@ class tst_NDatePicker : public QObject {
 
         NDatePicker third;
         QVERIFY(yearPicker(third));
-        QVERIFY(yearPicker(third)->getItems().constData() == years.constData());
+        QVERIFY(yearPicker(third)->getItems().isSharedWith(years));
     }
 
     void rebuildRangeAndLocale() {
