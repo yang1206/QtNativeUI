@@ -5,6 +5,7 @@
 #include <QAbstractTableModel>
 #include <QApplication>
 #include <QHeaderView>
+#include <QImage>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QTest>
@@ -89,6 +90,8 @@ class tst_NTableView : public QObject {
     void modelBinding();
     void headerRemainsVisibleAfterResize();
     void verticalHeaderToggle();
+    void headerPaintRange_data();
+    void headerPaintRange();
     void sortingWithStandardModel();
     void sortingWithCustomModel();
     void rowSelection();
@@ -262,6 +265,72 @@ void tst_NTableView::verticalHeaderToggle() {
     m_table->setVerticalHeaderVisible(false);
     QVERIFY(!m_table->isVerticalHeaderVisible());
     QVERIFY(m_table->horizontalHeader()->isVisible());
+}
+
+void tst_NTableView::headerPaintRange_data() {
+    QTest::addColumn<Qt::Orientation>("orientation");
+    QTest::addColumn<Qt::LayoutDirection>("direction");
+    QTest::newRow("columns") << Qt::Horizontal << Qt::LeftToRight;
+    QTest::newRow("columns-rtl") << Qt::Horizontal << Qt::RightToLeft;
+    QTest::newRow("rows-rtl") << Qt::Vertical << Qt::RightToLeft;
+}
+
+void tst_NTableView::headerPaintRange() {
+    QFETCH(Qt::Orientation, orientation);
+    QFETCH(Qt::LayoutDirection, direction);
+    struct HeaderModel final : QStandardItemModel {
+        using QStandardItemModel::QStandardItemModel;
+        mutable QList<int> painted;
+        QVariant headerData(int section, Qt::Orientation axis, int role) const override {
+            if (role == Qt::TextAlignmentRole)
+                painted.append(section);
+            return QStandardItemModel::headerData(section, axis, role);
+        }
+    } model(10, 10);
+
+    NTableView table;
+    table.resize(400, 240);
+    table.setLayoutDirection(direction);
+    table.setVerticalHeaderVisible(true);
+    table.setModel(&model);
+    table.horizontalHeader()->setStretchLastSection(false);
+    const bool horizontal = orientation == Qt::Horizontal;
+    auto* header = horizontal ? table.horizontalHeader() : table.verticalHeader();
+    header->hideSection(1);
+    header->moveSection(8, 2);
+    header->resizeSection(8, 71);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+
+    auto* viewport = header->viewport();
+    const auto sectionRect = [&](int logical) {
+        const int pos = header->sectionViewportPosition(logical);
+        const int size = header->sectionSize(logical);
+        return horizontal ? QRect(pos, 0, size, viewport->height()) : QRect(0, pos, viewport->width(), size);
+    };
+    const auto checkPaint = [&](const QRect& clip) {
+        // Reference the full visual order, independent of the optimized viewport lookup.
+        QList<int> expected;
+        for (int i = 0; i < header->count(); ++i) {
+            const int logical = header->logicalIndex(i);
+            if (!header->isSectionHidden(logical) && sectionRect(logical).intersects(clip))
+                expected.append(logical);
+        }
+        QImage image(viewport->size(), QImage::Format_ARGB32_Premultiplied);
+        model.painted.clear();
+        viewport->render(&image, QPoint(), clip);
+        QCOMPARE(model.painted, expected);
+    };
+    header->setOffset(17);
+    checkPaint(viewport->rect());
+    const QRect moved = sectionRect(8);
+    checkPaint(moved);
+    checkPaint(QRect(moved.bottomRight(), QSize(1, 1)));
+    header->setOffset(-17);
+    checkPaint(viewport->rect());
+    header->setOffset(header->length() - 25);
+    checkPaint(viewport->rect());
+    checkPaint(QRect(viewport->rect().center(), QSize(1, 1)));
 }
 
 void tst_NTableView::sortingWithStandardModel() {
