@@ -7,11 +7,13 @@
 #include <QFrame>
 #include <QHeaderView>
 #include <QMouseEvent>
+#include <QPaintEngine>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QStyledItemDelegate>
 #include <QTimer>
+#include <cmath>
 
 #include "../private/naccessible_p.h"
 #include "../private/nitemeditor_p.h"
@@ -171,6 +173,25 @@ void intersectTableRoundedClip(QPainter* painter, const NTableView* table, const
     const QPainterPath clip = tableRoundedClipInWidget(table, widget);
     if (!clip.isEmpty())
         painter->setClipPath(clip, Qt::IntersectClip);
+}
+
+bool isInteriorCell(QPainter* painter, NTableView* table, const QRect& cell) {
+    const int radius = table->getBorderRadius();
+    const int pad = table->getCellHorizontalPadding();
+    if (radius <= 0 || radius >= table->height() / 2 - 2 || cell.width() < 8 || cell.height() < 4
+        || pad < 0 || pad >= cell.width() / 2 || !painter->paintEngine()
+        || painter->paintEngine()->type() != QPaintEngine::Raster)
+        return false;
+
+    // 子像素位置会改变 Qt 光栅引擎的抗锯齿结果，保留原路径。
+    const auto& t = painter->deviceTransform();
+    if (t.type() > QTransform::TxScale || t.m11() != t.m22() || t.m11() < 1 || std::floor(t.m11()) != t.m11()
+        || std::floor(t.dx()) != t.dx() || std::floor(t.dy()) != t.dy())
+        return false;
+
+    // 只跳过圆角之间的矩形区域，在分隔线和焦点框外再留出 2 像素。
+    return table->rect().adjusted(2, 2 + radius, -2, -2 - radius)
+        .contains(cell.translated(table->viewport()->mapTo(table, QPoint())));
 }
 
 void placeHorizontalOverlayScrollBar(NScrollBar* bar,
@@ -394,7 +415,8 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
         }
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
-        if (m_view->viewport())
+        const bool interior = m_view->viewport() && isInteriorCell(painter, m_view, option.rect);
+        if (!interior && m_view->viewport())
             intersectTableRoundedClip(painter, m_view, m_view->viewport());
         painter->fillRect(option.rect, background);
         if (enabled && (selected || rowSelected))
@@ -416,6 +438,9 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
         const QVariant decoration = index.data(Qt::DecorationRole);
         const QVariant checkState = index.data(Qt::CheckStateRole);
         if (decoration.isValid() || checkState.isValid()) {
+            // 样式委托可以在内容矩形外绘图。
+            if (interior)
+                intersectTableRoundedClip(painter, m_view, m_view->viewport());
             QStyledItemDelegate::paint(painter, content, index);
         } else {
             painter->setFont(content.font);
