@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QDebug>
 #include <QKeyEvent>
+#include <QListView>
 #include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
@@ -46,6 +47,7 @@ class tst_NCalendarDatePicker : public QObject {
     void testSelectedDate();
     void testDateRange();
     void testMultipleDates();
+    void testCalendarSelectionBatches();
     void testMinMaxDate();
 
     // 格式和显示测试
@@ -389,6 +391,54 @@ void tst_NCalendarDatePicker::testSignals() {
 
     QVERIFY(connect(&picker, &NCalendarDatePicker::popupOpened, [&]() {}));
     QVERIFY(connect(&picker, &NCalendarDatePicker::popupClosed, [&]() {}));
+}
+
+void tst_NCalendarDatePicker::testCalendarSelectionBatches() {
+    NCalendarWidget calendar;
+    QItemSelectionModel* selection = nullptr;
+    for (auto* view : calendar.findChildren<QListView*>()) {
+        if (view->model() && view->model()->rowCount() > 7) {
+            selection = view->selectionModel();
+        }
+    }
+    QVERIFY(selection);
+    const QDate start = QDate::currentDate();
+    const QDate end = start.addDays(1094);
+    calendar.setDateSelectionMode(NCalendarWidget::DateRange);
+    QSignalSpy changes(selection, &QItemSelectionModel::selectionChanged);
+    QSignalSpy rangeChanged(&calendar, &NCalendarWidget::selectedDateRangeChanged);
+    QSignalSpy dateChanged(&calendar, &NCalendarWidget::pSelectedDateChanged);
+    calendar.setDateRange(end, start);
+    QCOMPARE(calendar.selectedDateRange(), qMakePair(start, end));
+    QCOMPARE(calendar.getSelectedDate(), start);
+    QCOMPARE(rangeChanged.count(), 1);
+    QCOMPARE(dateChanged.count(), 1);
+    QCOMPARE(selection->selectedIndexes().size(), 1095);
+    QVERIFY(changes.count() <= 2); // Clear the old selection, then select all rows at once.
+    const int first = selection->selectedIndexes().first().row();
+
+    calendar.setDateSelectionMode(NCalendarWidget::MultipleDate);
+    changes.clear();
+    dateChanged.clear();
+    QSignalSpy datesChanged(&calendar, &NCalendarWidget::selectedDatesChanged);
+    const QList<QDate> dates{end, start.addDays(1), start, end, start.addDays(4)};
+    calendar.setSelectedDates(dates + QList<QDate>{QDate(), calendar.getMaximumDate().addDays(1)});
+    calendar.setSelectedDates(dates);
+    QCOMPARE(calendar.selectedDates(), dates);
+    QCOMPARE(calendar.getSelectedDate(), end);
+    QCOMPARE(datesChanged.count(), 1);
+    QCOMPARE(dateChanged.count(), 1);
+    QCOMPARE(selection->selectedIndexes().size(), 4);
+    for (int offset : {0, 1, 4, 1094}) {
+        QVERIFY(selection->isSelected(selection->model()->index(first + offset, 0)));
+    }
+    QVERIFY(changes.count() <= 2);
+    calendar.setSelectedDates({});
+    QVERIFY(!selection->hasSelection());
+
+    const QDate maximum = calendar.getMaximumDate();
+    calendar.setDateRange(maximum.addDays(10), maximum.addDays(-2));
+    QCOMPARE(selection->selectedIndexes().size(), 3);
 }
 
 void tst_NCalendarDatePicker::testMinMaxDate() {

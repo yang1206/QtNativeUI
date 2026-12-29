@@ -1,7 +1,10 @@
 #include "ncalendarwidget_p.h"
 
 #include <QApplication>
+#include <QItemSelectionModel>
 #include <QScrollBar>
+#include <algorithm>
+#include <utility>
 
 #include "QtNativeUI/NCalendarWidget.h"
 #include "QtNativeUI/NPushButton.h"
@@ -268,20 +271,44 @@ void NCalendarWidgetPrivate::updateDateSelection() {
             }
             break;
 
-        case NCalendarWidget::MultipleDate:
-            for (const QDate& date : _selectedDates) {
-                QModelIndex index = _calendarModel->getIndexFromDate(date);
-                _calendarView->selectionModel()->select(index, QItemSelectionModel::Select);
+        case NCalendarWidget::MultipleDate: {
+            // Sort only the model rows. Public dates retain their order and duplicates.
+            QList<int> rows;
+            rows.reserve(_selectedDates.size());
+            for (const QDate& date : std::as_const(_selectedDates)) {
+                const QModelIndex index = _calendarModel->getIndexFromDate(date);
+                if (index.isValid()) {
+                    rows.append(index.row());
+                }
             }
+            std::sort(rows.begin(), rows.end());
+            QItemSelection selection;
+            for (qsizetype i = 0; i < rows.size();) {
+                const int first = rows[i++];
+                int last = first;
+                while (i < rows.size() && rows[i] <= last + 1) {
+                    last = rows[i++];
+                }
+                selection.select(_calendarModel->index(first), _calendarModel->index(last));
+            }
+            _calendarView->selectionModel()->select(selection, QItemSelectionModel::Select);
             break;
+        }
 
         case NCalendarWidget::DateRange:
             if (_selectedDateRange.first.isValid() && _selectedDateRange.second.isValid()) {
-                QDate currentDate = _selectedDateRange.first;
-                while (currentDate <= _selectedDateRange.second) {
-                    QModelIndex index = _calendarModel->getIndexFromDate(currentDate);
-                    _calendarView->selectionModel()->select(index, QItemSelectionModel::Select);
-                    currentDate = currentDate.addDays(1);
+                // Days, months and years all map to consecutive rows. A reversed
+                // input can leave one or both endpoints outside the model.
+                QModelIndex first = _calendarModel->getIndexFromDate(_selectedDateRange.first);
+                QModelIndex last  = _calendarModel->getIndexFromDate(_selectedDateRange.second);
+                if (!first.isValid() && _selectedDateRange.first < _calendarModel->getMinimumDate()) {
+                    first = _calendarModel->index(0);
+                }
+                if (!last.isValid() && _selectedDateRange.second > _calendarModel->getMaximumDate()) {
+                    last = _calendarModel->index(_calendarView->model()->rowCount() - 1);
+                }
+                if (first.isValid() && last.isValid() && first.row() <= last.row()) {
+                    _calendarView->selectionModel()->select(QItemSelection(first, last), QItemSelectionModel::Select);
                 }
             } else if (_selectedDateRange.first.isValid()) {
                 QModelIndex index = _calendarModel->getIndexFromDate(_selectedDateRange.first);
