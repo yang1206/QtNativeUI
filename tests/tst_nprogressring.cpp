@@ -38,6 +38,8 @@ class tst_NProgressRing : public QObject {
         panel.hide();
         QCOMPARE(loop->state(), QAbstractAnimation::Paused);
         QVERIFY(!ring.isPaused());
+        QTest::qWait(50);
+        QCOMPARE(loop->currentTime(), 725);
         QCOMPARE(ring.grab().toImage(), frame);
         ring.pause();
         ring.resume();
@@ -49,7 +51,7 @@ class tst_NProgressRing : public QObject {
         QTRY_VERIFY(ring.grab().toImage() != frame);
     }
 
-    void rangeChangesStopLoop() {
+    void rangeChangesSuspendLoop() {
         Ring  ring;
         auto* loop = ring.loop();
         QVERIFY(loop);
@@ -57,18 +59,27 @@ class tst_NProgressRing : public QObject {
         ring.show();
         QVERIFY(QTest::qWaitForWindowExposed(&ring));
         QCOMPARE(loop->state(), QAbstractAnimation::Running);
+        loop->setCurrentTime(819);
+        const auto frame = ring.grab().toImage();
         ring.setRange(0, 100);
+        ring.setIndeterminate(true);
+        QCOMPARE(loop->currentTime(), 819);
+        QCOMPARE(ring.grab().toImage(), frame);
+        ring.setIndeterminate(false);
         ring.setValue(100);
-        QCOMPARE(loop->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(loop->state(), QAbstractAnimation::Paused);
+        QVERIFY(!ring.isPaused());
         QTRY_COMPARE(ring.progressPosition(), 1.0);
+        QCOMPARE(loop->currentTime(), 819);
         ring.setMinimum(100);
         QCOMPARE(loop->state(), QAbstractAnimation::Running);
+        QCOMPARE(loop->currentTime(), 819);
         ring.setMinimum(0);
-        QCOMPARE(loop->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(loop->state(), QAbstractAnimation::Paused);
         ring.setMaximum(-1);
         QCOMPARE(loop->state(), QAbstractAnimation::Running);
         ring.setMaximum(100);
-        QCOMPARE(loop->state(), QAbstractAnimation::Stopped);
+        QCOMPARE(loop->state(), QAbstractAnimation::Paused);
     }
 
     void visibilityRespectsUserState() {
@@ -97,6 +108,11 @@ class tst_NProgressRing : public QObject {
         QCOMPARE(loop->state(), QAbstractAnimation::Running);
         ring.setAnimationEnabled(false);
         QVERIFY(loop->state() != QAbstractAnimation::Running);
+        ring.pause();
+        ring.hide();
+        ring.resume();
+        ring.show();
+        QCOMPARE(loop->state(), QAbstractAnimation::Paused);
         ring.setAnimationEnabled(true);
         QCOMPARE(loop->state(), QAbstractAnimation::Running);
     }

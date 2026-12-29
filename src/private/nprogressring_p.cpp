@@ -86,9 +86,10 @@ bool NProgressRingPrivate::eventFilter(QObject* watched, QEvent* event) {
 
 void NProgressRingPrivate::syncIndeterminateAnimation() {
     const auto state = _indeterminateAnimation->state();
-    if (_maximum > _minimum || _isError) {
+    if (_isError) {
         _indeterminateAnimation->stop();
-    } else if (!_shown || !_pAnimationEnabled || _isPaused) {
+    } else if (_maximum > _minimum || !_shown || !_pAnimationEnabled || _isPaused) {
+        // A temporary range change must not restart the arc at zero on return.
         if (state == QAbstractAnimation::Running)
             _indeterminateAnimation->pause();
     } else if (state == QAbstractAnimation::Paused) {
