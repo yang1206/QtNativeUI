@@ -31,11 +31,16 @@ NStackedWidget::~NStackedWidget() {
 }
 
 void NStackedWidget::setBackGroundColor(QColor color) {
+    // 只跳过完全一致的 RGB 值。其他颜色空间转换到 RGB 时可能损失精度。
+    if (m_background.spec() == QColor::Rgb && color.spec() == QColor::Rgb && m_background.rgba64() == color.rgba64())
+        return;
     m_background = color;
     update();
 }
 
 void NStackedWidget::setBorderRadius(int radius) {
+    if (m_borderRadius == radius)
+        return;
     m_borderRadius = radius;
     update();
 }
