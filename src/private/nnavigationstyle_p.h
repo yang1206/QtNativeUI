@@ -25,6 +25,9 @@ class NNavigationStyle : public QProxyStyle {
     explicit NNavigationStyle(QStyle* style = nullptr);
     ~NNavigationStyle();
 
+    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget,
+                  QStyleHintReturn* result = nullptr) const override;
+
     void drawPrimitive(PrimitiveElement    element,
                        const QStyleOption* option,
                        QPainter*           painter,

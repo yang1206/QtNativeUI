@@ -2,7 +2,6 @@
 #include <QAccessible>
 #include <QProxyStyle>
 #include <QAbstractItemModelTester>
-#include <QElapsedTimer>
 #include <QLabel>
 #include <QListView>
 #include <QPointer>
@@ -472,9 +471,8 @@ void TestNNavigation::animationPolicyInterruptions() {
                 || animation->parent()->inherits("NNavigationBarPrivate"))) running = animation;
     }
     if (surface == 4) {
-        QTest::qWait(60);
-        const int width = view.findChild<NNavigationBar*>()->width();
-        QVERIFY(width > view.compactPaneWidth() && width < view.expandedPaneWidth());
+        auto* bar = view.findChild<NNavigationBar*>();
+        QTRY_VERIFY(bar->width() > view.compactPaneWidth() && bar->width() < view.expandedPaneWidth());
     } else {
         QVERIFY(running);
         running->setCurrentTime(running->duration() / 3);
@@ -642,7 +640,10 @@ void TestNNavigation::accessibleEventsUseLogicalItems() {
                         : static_cast<QAbstractItemView*>(view.findChild<QTreeView*>());
     auto* root = QAccessible::queryAccessibleInterface(items);
     QVERIFY(root);
-    view.show(); QTest::qWait(20);
+    view.show();
+    view.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&view));
+    QCOMPARE(root->childCount(), 2);
     int indexedEvents = 0;
     bool selection = false, focus = false;
     accessibilityObserver = [&, items](QAccessibleEvent* event) {
@@ -660,6 +661,7 @@ void TestNNavigation::accessibleEventsUseLogicalItems() {
     const auto clearObserver = qScopeGuard([] { accessibilityObserver = {}; });
     view.navigateTo(targetKey);
     items->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(items->hasFocus());
     items->setCurrentIndex(items->model()->index(0, 0));
     items->setCurrentIndex(items->model()->index(1, 0));
     view.setNodeVisible(firstKey, false);
@@ -1879,15 +1881,14 @@ void TestNNavigation::configurablePaneWidths() {
     view.setExpandedPaneWidth(210);
     view.setPaneOpen(true);
     QTRY_COMPARE(bar->width(), 210);
-    QCOMPARE(stack->x(), 210);
+    QTRY_COMPARE(stack->x(), 210);
     QCOMPARE(view.currentWidget(), home);
     QCOMPARE(view.historyCount(), 0);
     view.setDisplayMode(NNavigationType::Compact);
-    QTest::qWait(320);
-    QCOMPARE(stack->x(), 92);
+    QTRY_COMPARE(bar->width(), 92);
+    QTRY_COMPARE(stack->x(), 92);
     view.setPaneOpen(true);
-    QTest::qWait(320);
-    QCOMPARE(bar->width(), 210);
+    QTRY_COMPARE(bar->width(), 210);
     QCOMPARE(stack->x(), 92);
     view.setCompactPaneWidth(80);
     QCOMPARE(stack->x(), 80);
@@ -2160,19 +2161,23 @@ void TestNNavigation::backShortcutIsScoped() {
     for (auto* view : {first, second}) {
         configure(*view);
         view->addPageNode("Home", new QWidget, icon);
-        auto* input = new NLineEdit;
-        view->addPageNode("Editor", input, icon);
+        // A text editor consumes Option+Left for word navigation on macOS.
+        auto* input = new QWidget;
+        input->setFocusPolicy(Qt::StrongFocus);
+        view->addPageNode("Content", input, icon);
         view->navigateTo(key(input));
     }
     window.show();
     window.activateWindow();
-    QTest::qWait(50);
+    QVERIFY(QTest::qWaitForWindowActive(&window));
     outside->setFocus();
+    QTRY_VERIFY(outside->hasFocus());
     QTest::keyClick(outside, Qt::Key_Left, Qt::AltModifier);
     QCOMPARE(first->historyCount(), 1);
     QCOMPARE(second->historyCount(), 1);
     auto* input = first->currentWidget();
     input->setFocus();
+    QTRY_VERIFY(input->hasFocus());
     QTest::keyClick(input, Qt::Key_Left, Qt::AltModifier);
     QCOMPARE(first->historyCount(), 0);
     QCOMPARE(second->historyCount(), 1);
@@ -2180,6 +2185,7 @@ void TestNNavigation::backShortcutIsScoped() {
     second->setPaneOpen(true);
     input = second->currentWidget();
     input->setFocus();
+    QTRY_VERIFY(input->hasFocus());
     QTest::keyClick(input, Qt::Key_Left, Qt::AltModifier);
     QVERIFY(!second->isPaneOpen());
     QCOMPARE(second->historyCount(), 1);
@@ -2518,9 +2524,14 @@ void TestNNavigation::decorativeNodesDoNotNavigate() {
     QCOMPARE(selected.size(), 0);
     QCOMPARE(view.currentWidget(), home);
     QCOMPARE(view.historyCount(), 0);
+    tree->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(tree->hasFocus());
     tree->setCurrentIndex(model->index(0, 0));
     QTest::keyClick(tree, Qt::Key_Down);
     QCOMPARE(tree->currentIndex(), model->index(3, 0));
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(selected.size(), 0);
+    QVERIFY(tree->selectionModel()->isSelected(model->index(0, 0)));
     QTest::keyClick(tree, Qt::Key_Return);
     QCOMPARE(view.currentWidget(), page);
     QCOMPARE(invoked.size(), 1);
@@ -3344,12 +3355,17 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
     QTest::qWait(650);
     if (expanding) view.expandNavigationNode(group);
     else view.collapseNavigationNode(group);
-    QElapsedTimer elapsed;
-    elapsed.start();
-    bool reversed = false;
+    // Sample the group animation at fixed positions, independent of the runner's frame rate.
+    auto* motion = tree->findChild<QVariantAnimation*>(QString(), Qt::FindDirectChildrenOnly);
+    QVERIFY(motion);
+    QCOMPARE(motion->state(), QAbstractAnimation::Running);
     int movingFrames = 0;
     int previousBlue = -1;
-    while (elapsed.elapsed() < 400) {
+    const int reverseFrame = 6;
+    const int frames = 20;
+    for (int i = 0; i <= frames + (reverse ? reverseFrame : 0); ++i) {
+        const int step = reverse && i > reverseFrame ? i - reverseFrame : i;
+        motion->setCurrentTime(motion->duration() * step / frames);
         const QImage frame = tree->viewport()->grab().toImage();
         int lastChild = -1, firstFollowing = frame.height();
         const int witnessLeft = qMax(0, frame.width() - qCeil(40 * frame.devicePixelRatio()));
@@ -3362,20 +3378,19 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
         QVERIFY(firstFollowing < frame.height());
         QVERIFY2(lastChild < firstFollowing,
                  qPrintable(QString("Child reaches y=%1 below following row y=%2 at %3 ms (DPR %4)")
-                                .arg(lastChild).arg(firstFollowing).arg(elapsed.elapsed()).arg(tree->devicePixelRatioF())));
+                                .arg(lastChild).arg(firstFollowing).arg(motion->currentTime()).arg(tree->devicePixelRatioF())));
         if (previousBlue >= 0 && firstFollowing != previousBlue) ++movingFrames;
         previousBlue = firstFollowing;
-        if (reverse && !reversed && elapsed.elapsed() >= 70) {
+        if (reverse && i == reverseFrame) {
             const int top = qRound((tree->visualRect(delegate->group).bottom() + 1) * frame.devicePixelRatio());
             const QRect movingRows(0, top, frame.width(), frame.height() - top);
             if (expanding) view.collapseNavigationNode(group);
             else view.expandNavigationNode(group);
             QCOMPARE(tree->viewport()->grab().toImage().copy(movingRows), frame.copy(movingRows));
-            reversed = true;
+            QCOMPARE(motion->state(), QAbstractAnimation::Running);
         }
-        QTest::qWait(12);
     }
-    // Verify that motion remains enabled without asserting a machine-dependent frame rate.
+    QCOMPARE(motion->state(), QAbstractAnimation::Stopped);
     QVERIFY(movingFrames > 0);
     QCOMPARE(tree->isExpanded(delegate->group), expanding != reverse);
 }

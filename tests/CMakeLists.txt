@@ -56,6 +56,8 @@ add_qtnativeui_test(tst_nlistview)
 add_qtnativeui_test(tst_ntreeview)
 add_qtnativeui_test(tst_ntabs)
 add_qtnativeui_test(tst_nnavigation)
+# This suite alone exercises dozens of timed transitions on the CI desktop.
+set_tests_properties(tst_nnavigation PROPERTIES TIMEOUT 120)
 add_qtnativeui_test(tst_noverlay)
 add_qtnativeui_test(tst_ntooltip)
 add_qtnativeui_test(tst_nmainwindow)

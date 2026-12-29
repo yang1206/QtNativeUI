@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QGraphicsEffect>
 #include <QListView>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QScrollBar>
@@ -32,6 +33,7 @@ class tst_NComboBox : public QObject {
     void bottomEdgeAndReopenUseQtGeometry();
     void scrollBarRequiresOverflow();
     void popupVisibilityTracksRealWindow();
+    void destroyWithVisiblePopup();
     void popupRevealReleasesItsEffect();
     void rightToLeftMirrorsArrow();
     void displaysModelIcons();
@@ -68,6 +70,7 @@ void tst_NComboBox::bottomEdgeAndReopenUseQtGeometry() {
     QVERIFY(bounds.contains(shortPopup));
     QVERIFY(shortPopup.bottom() <= combo.mapToGlobal(QPoint()).y());
     combo.hidePopup();
+    QVERIFY(!popup->isVisible());
     combo.setMaxVisibleItems(6);
     combo.showPopup();
     QTRY_VERIFY(combo.view()->isVisible());
@@ -93,6 +96,7 @@ void tst_NComboBox::scrollBarRequiresOverflow() {
     QVERIFY(!scrollBar->isVisible());
 
     combo.hidePopup();
+    QVERIFY(!combo.isPopupVisible());
     combo.addItem(QStringLiteral("Six"));
     combo.showPopup();
     QTRY_VERIFY(scrollBar->isVisible());
@@ -114,6 +118,21 @@ void tst_NComboBox::popupVisibilityTracksRealWindow() {
     QTest::keyClick(combo.view(), Qt::Key_Escape);
     QTRY_VERIFY(!combo.property("popupVisible").toBool());
     QTRY_COMPARE(visibility.count(), 2);
+}
+
+void tst_NComboBox::destroyWithVisiblePopup() {
+    QPointer<QWidget> popup;
+    {
+        TestComboBox combo;
+        combo.addItems({QStringLiteral("One"), QStringLiteral("Two")});
+        combo.show();
+        combo.showPopup();
+        QTRY_VERIFY(combo.isPopupVisible());
+        popup = combo.view()->window();
+        // Leave the popup open with its visibility notification still queued.
+    }
+    QVERIFY(popup.isNull());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
 }
 
 void tst_NComboBox::popupRevealReleasesItsEffect() {

@@ -841,11 +841,12 @@ void tst_NToolButton::focusRendering() {
     NToolButton button;
     button.setText("Focus Test");
     button.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&button));
+    button.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&button));
     
     // 测试获得焦点
     button.setFocus();
-    QVERIFY(button.hasFocus());
+    QTRY_VERIFY(button.hasFocus());
     QTest::qWait(100);
     
     // 测试失去焦点

@@ -4,6 +4,7 @@
 #include <QContextMenuEvent>
 #include <QElapsedTimer>
 #include <QGraphicsEffect>
+#include <QKeySequence>
 #include <QMainWindow>
 #include <QPainter>
 #include <QPointer>
@@ -172,7 +173,14 @@ void tst_NMenu::keyboardNavigation() {
     QTRY_VERIFY(!submenu->isVisible());
     QVERIFY(menu.isVisible());
     QSignalSpy triggered(first, &QAction::triggered);
-    QTest::keyClick(&menu, Qt::Key_O);
+    if (QKeySequence::mnemonic(first->text()).isEmpty()) {
+        // macOS disables menu mnemonics by default.
+        QTest::keyClick(&menu, Qt::Key_Up);
+        QCOMPARE(menu.activeAction(), first);
+        QTest::keyClick(&menu, Qt::Key_Return);
+    } else {
+        QTest::keyClick(&menu, Qt::Key_O);
+    }
     QCOMPARE(triggered.count(), 1);
     QVERIFY(!menu.isVisible());
 }
