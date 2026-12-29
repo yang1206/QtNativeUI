@@ -22,6 +22,7 @@ class tst_NListView : public QObject {
     void subtitleIncreasesRowHeight();
     void placeholderAccessibleDescription();
     void modelDestroyWhileViewAlive();
+    void singleIndicatorWithSharedSelection();
     void editableEditorUsesNLineEdit();
     void selectionIndicatorSurvivesModelReset();
     void selectionIndicatorAfterRowRemoved();
@@ -78,6 +79,44 @@ void tst_NListView::modelDestroyWhileViewAlive() {
     view.setModel(nullptr);
     QCoreApplication::processEvents();
     QVERIFY(view.isShowingPlaceholder());
+}
+
+void tst_NListView::singleIndicatorWithSharedSelection() {
+    class Model : public QStandardItemModel {
+      public:
+        mutable int queries{0};
+        Qt::ItemFlags flags(const QModelIndex& index) const override {
+            ++queries;
+            return QStandardItemModel::flags(index);
+        }
+    } model;
+    for (int row = 0; row < 4000; ++row)
+        model.appendRow(new QStandardItem(QString::number(row)));
+    QItemSelectionModel selection(&model);
+    NListView view;
+    view.setModel(&model);
+    view.setSelectionMode(QAbstractItemView::SingleSelection);
+    view.setSelectionModel(&selection);
+    view.setSelectionIndicatorAnimated(false);
+    view.resize(320, 360);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    const QItemSelection range(model.index(2, 0), model.index(3999, 0));
+    selection.select(range, QItemSelectionModel::ClearAndSelect);
+    model.queries = 0;
+    selection.setCurrentIndex(model.index(1, 0), QItemSelectionModel::NoUpdate);
+    QVERIFY2(model.queries < 400, "Moving focus should not visit all 3998 selected rows");
+
+    selection.clearSelection();
+    model.item(2)->setEnabled(false);
+    model.item(3)->setSelectable(false);
+    selection.select(range, QItemSelectionModel::ClearAndSelect);
+    const auto first = selection.selectedIndexes().first();
+    QCOMPARE(first, model.index(4, 0));
+    const QRect row = view.visualRect(first);
+    const auto marked = view.viewport()->grab(row).toImage();
+    view.setSelectionIndicatorVisible(false);
+    QVERIFY(view.viewport()->grab(row).toImage() != marked);
 }
 
 void tst_NListView::editableEditorUsesNLineEdit() {
