@@ -17,6 +17,7 @@
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QtMath>
+#include <typeinfo>
 
 #include <QtNativeUI/NScrollBar.h>
 #include <QtNativeUI/NTheme.h>
@@ -429,12 +430,27 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
             d->checks->reconcileAncestors(ancestor);
         // 文本、图标交给 Qt 的局部更新；勾选状态影响整行背景和标记，只补可见行区域。
         QModelIndex row = QTreeView::indexAt(QPoint(0, 0));
+        // Root rows keep their model order, even with hidden or expanded siblings.
+        // Use only known root-level bounds and keep partially visible rows.
+        const bool singleRootChange = row.isValid() && topLeft == bottomRight && topLeft.isValid()
+                                      && !rootIndex().isValid() && typeid(*this) == typeid(NTreeView)
+                                      && uniformRowHeights() && !QTreeView::isAnimated() && !d->isRevealRunning()
+                                      && !topLeft.parent().isValid() && !row.parent().isValid();
+        if (singleRootChange) {
+            if (topLeft.row() < row.row())
+                return;
+            const QModelIndex last = QTreeView::indexAt(viewport()->rect().bottomLeft());
+            if (last.isValid() && !last.parent().isValid() && topLeft.row() > last.row())
+                return;
+        }
         while (row.isValid()) {
             const QRect rect = visualRect(row);
             if (rect.top() >= viewport()->height())
                 break;
             if (row.parent() == topLeft.parent() && row.row() >= topLeft.row() && row.row() <= bottomRight.row())
                 viewport()->update(QRect(0, rect.top(), viewport()->width(), rect.height()));
+            if (singleRootChange && row == topLeft)
+                break;
             row = indexBelow(row);
         }
     }));
