@@ -1,9 +1,52 @@
 #include "QtNativeUI/NIcon.h"
 #include <QFontDatabase>
 #include <QPainter>
+#include <QPixmapCache>
+#include <QPointer>
+#include <QThread>
 #include <QtGui/qguiapplication.h>
+#include <array>
+#include <typeinfo>
 
 #include "QtNativeUI/NTheme.h"
+
+namespace {
+
+// Keep only lookup keys here. Qt owns the pixels and can evict them at any
+// time. A slot collision just replaces the previous glyph.
+struct IconPixmaps : QObject {
+    struct Entry {
+        QPixmapCache::Key   key;
+        QSize               size;
+        QColor              color;
+        uint32_t            code{};
+        bool                regular{};
+        Qt::LayoutDirection direction{};
+    };
+
+    std::array<Entry, 128> entries;
+    QFont                  font = QGuiApplication::font();
+
+    IconPixmaps() : QObject(qGuiApp) {
+        connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [this] { entries = {}; });
+    }
+
+    static Entry& entry(uint32_t code, const QSize& size, const QColor& color) {
+        static QPointer<IconPixmaps> cache;
+        if (!cache)
+            cache = new IconPixmaps;
+        // QFont inherits unresolved properties from the application.
+        const auto current = QGuiApplication::font();
+        if (cache->font != current) {
+            cache->font = current;
+            cache->entries = {};
+        }
+        const auto hash = code ^ qHash(size) ^ qHash(color.rgba());
+        return cache->entries[hash % cache->entries.size()];
+    }
+};
+
+} // namespace
 
 NFluentIconEngine::NFluentIconEngine(bool isRegular, uint32_t iconCode, int size, const QColor& customColor)
     : isRegular(isRegular), iconCode(iconCode), iconSize(size), customColor(customColor) {}
@@ -74,11 +117,35 @@ QSize NFluentIconEngine::actualSize(const QSize& size, QIcon::Mode mode, QIcon::
 QPixmap NFluentIconEngine::pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) {
     QSize effectiveSize = actualSize(size, mode, state);
 
+    // Subclasses may override paint(). Cache only small rasterizations of
+    // this exact engine on the GUI thread. The size is in physical pixels.
+    IconPixmaps::Entry* entry = nullptr;
+    QColor color;
+    if (qGuiApp && QThread::currentThread() == qGuiApp->thread() && typeid(*this) == typeid(NFluentIconEngine)
+        && !effectiveSize.isEmpty() && effectiveSize.width() <= 256 && effectiveSize.height() <= 256) {
+        color = getEffectiveColor(mode);
+        if (color.spec() == QColor::Rgb)
+            entry = &IconPixmaps::entry(iconCode, effectiveSize, color);
+        if (entry && entry->code == iconCode && entry->regular == isRegular && entry->size == effectiveSize
+            && entry->color == color && entry->direction == QGuiApplication::layoutDirection()) {
+            QPixmap cached;
+            if (QPixmapCache::find(entry->key, &cached))
+                return cached;
+        }
+    }
+
     QPixmap pix(effectiveSize);
     pix.fill(Qt::transparent);
 
     QPainter painter(&pix);
     paint(&painter, QRect(QPoint(0, 0), effectiveSize), mode, state);
+    painter.end();
+    if (entry && !pix.isNull()) {
+        if (entry->key.isValid())
+            QPixmapCache::remove(entry->key);
+        *entry = {QPixmapCache::insert(pix), effectiveSize, color, iconCode, isRegular,
+                  QGuiApplication::layoutDirection()};
+    }
 
     return pix;
 }
