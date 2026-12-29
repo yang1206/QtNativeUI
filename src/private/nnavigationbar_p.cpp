@@ -7,6 +7,7 @@
 #include "nnavigationanimation_p.h"
 
 #include <QMenu>
+#include <QStyle>
 #include <QTimer>
 #include <QKeyEvent>
 #include <functional>
@@ -27,6 +28,36 @@
 #include "nnavigationtopbar_p.h"
 
 namespace {
+QIcon nodeIcon(NNavigationNode* node) {
+    return node->getIcon() != NRegularIconType::None
+        ? nIcon->fromRegular(node->getIcon()) : nIcon->fromFilled(node->getFilledIcon());
+}
+
+// Only leaf actions created here can vouch for the icon currently installed.
+// The Fluent engine resolves the theme when painting, including for None.
+class NavigationAction final : public QAction {
+  public:
+    NavigationAction(NNavigationNode* node, NMenu* menu)
+        : QAction(nodeIcon(node), node->getNodeTitle(), menu),
+          _regular(node->getIcon()), _filled(node->getFilledIcon()), _iconKey(icon().cacheKey()) {}
+
+    void syncIcon(NNavigationNode* node, bool reuse) {
+        if (reuse && _regular == node->getIcon() && _filled == node->getFilledIcon() && _iconKey == icon().cacheKey())
+            return;
+        const QIcon next = nodeIcon(node);
+        // setIcon notifies synchronously and can reenter the menu update.
+        _regular = node->getIcon();
+        _filled = node->getFilledIcon();
+        _iconKey = next.cacheKey();
+        setIcon(next);
+    }
+
+  private:
+    NRegularIconType::Icon _regular;
+    NFilledIconType::Icon _filled;
+    qint64 _iconKey;
+};
+
 class NavigationMenu : public NMenu {
   public:
     using NMenu::NMenu;
@@ -234,7 +265,14 @@ void NNavigationBarPrivate::_updateFooterLayout() {
 void NNavigationBarPrivate::_updateCompactMenu() {
     if (!_compactMenu) return;
     std::function<void(QMenu*)> update = [&](QMenu* menu) {
-        for (auto* action : menu->actions()) {
+        const auto actions = menu->actions();
+        // QMenu also uses ActionChanged to resize a clipped popup and adjust
+        // scrolling. Keep that path for scrolled and overflow menus.
+        const bool reuse = menu->isVisible() && !menu->activeAction() && !actions.isEmpty()
+            && !menu->property("navigationOverflow").toBool() && actions.first()->isVisible()
+            && menu->actionGeometry(actions.first()).top() == menu->style()->pixelMetric(QStyle::PM_MenuVMargin, nullptr, menu);
+        bool needsResize = reuse && menu->size() != menu->sizeHint();
+        for (auto* action : actions) {
             if (action->property("navigationSectionSeparator").toBool()) continue;
             auto* node = _findNode(action->data().toString());
             if (action->property("navigationGroupSeparator").toBool()) {
@@ -250,8 +288,11 @@ void NNavigationBarPrivate::_updateCompactMenu() {
             }
             if (node) {
                 action->setText(node->getNodeTitle());
-                action->setIcon(node->getIcon() != NRegularIconType::None
-                    ? nIcon->fromRegular(node->getIcon()) : nIcon->fromFilled(node->getFilledIcon()));
+                if (auto* leaf = dynamic_cast<NavigationAction*>(action))
+                    leaf->syncIcon(node, reuse && !needsResize);
+                else
+                    action->setIcon(nodeIcon(node));
+                needsResize = false;
             }
             if (action->menu()) update(action->menu());
         }
@@ -445,9 +486,8 @@ void NNavigationBarPrivate::_appendMenuNode(NMenu* menu, NNavigationNode* node) 
     } else if (node->getNodeType() == NNavigationType::SeparatorNode) {
         menu->QMenu::addSeparator()->setData(node->getNodeKey());
     } else {
-        const QIcon icon = node->getIcon() != NRegularIconType::None
-            ? nIcon->fromRegular(node->getIcon()) : nIcon->fromFilled(node->getFilledIcon());
-        auto* action = menu->addAction(icon, node->getNodeTitle());
+        auto* action = new NavigationAction(node, menu);
+        menu->addAction(action);
         const QString key = node->getNodeKey();
         action->setData(key);
         if (node->isDecorative()) {
@@ -466,9 +506,8 @@ void NNavigationBarPrivate::_appendMenuNode(NMenu* menu, NNavigationNode* node) 
 
 void NNavigationBarPrivate::_appendMenuChildren(NMenu* menu, NNavigationNode* node) {
     if (node->hasPage()) {
-        const QIcon icon = node->getIcon() != NRegularIconType::None
-            ? nIcon->fromRegular(node->getIcon()) : nIcon->fromFilled(node->getFilledIcon());
-        auto* action = menu->addAction(icon, node->getNodeTitle());
+        auto* action = new NavigationAction(node, menu);
+        menu->addAction(action);
         const QString key = node->getNodeKey();
         action->setData(key);
         Q_Q(NNavigationBar);

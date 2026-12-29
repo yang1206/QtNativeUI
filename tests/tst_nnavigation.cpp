@@ -3089,11 +3089,25 @@ void TestNNavigation::compactMenuFollowsNodeMutations() {
     QVERIFY(menu->isVisible());
     QCOMPARE(menu->actions().size(), 1);
     auto* action = menu->actions().first();
+    // Exercise a settled menu even if the platform selects a default action.
+    menu->setActiveAction(nullptr);
+    menu->resize(menu->sizeHint());
     const auto originalIcon = action->icon().cacheKey();
+    const auto originalPixels = action->icon().pixmap(16, 16).toImage();
     QVERIFY(view.setNodeTitle(key(page), "Updated"));
+    QCOMPARE(action->icon().cacheKey(), originalIcon);
+    action->setIcon(QIcon());
+    QVERIFY(view.setNodeTitle(key(page), "Restored"));
+    QCOMPARE(action->icon().pixmap(16, 16).toImage(), originalPixels);
+    const auto restoredIcon = action->icon().cacheKey();
+    auto reenter = connect(action, &QAction::changed, &view, [&] {
+        if (action->icon().cacheKey() != restoredIcon)
+            view.setNodeTitle(key(page), "Updated");
+    });
     QVERIFY(view.setNodeIcon(key(page), NFilledIconType::Settings16Filled));
+    disconnect(reenter);
     QCOMPARE(action->text(), QString("Updated"));
-    QVERIFY(action->icon().cacheKey() != originalIcon);
+    QVERIFY(action->icon().cacheKey() != restoredIcon);
     QCOMPARE(view.getNodeIcon(key(page)), NRegularIconType::None);
     QCOMPARE(view.getNodeFilledIcon(key(page)), NFilledIconType::Settings16Filled);
     QVERIFY(view.setNodeEnabled(key(page), false));
