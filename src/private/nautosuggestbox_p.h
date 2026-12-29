@@ -67,7 +67,9 @@ class NAutoSuggestBoxPrivate : public QObject {
     void selectNextSuggestion();
     void selectPreviousSuggestion();
     void applySelectedSuggestion();
-    void refreshSuggestions();
+    QString appendSuggestion(NAutoSuggestion* suggestion);
+    void refreshSuggestions(NAutoSuggestion* appended = nullptr);
+    void updateSuggestions(const QString& text, NAutoSuggestion* appended);
 
     void _startSizeAnimation(QSize oldSize, QSize newSize);
     void _startExpandAnimation();

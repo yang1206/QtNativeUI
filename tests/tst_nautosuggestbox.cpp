@@ -51,6 +51,40 @@ class TestNAutoSuggestBox : public QObject {
         QCOMPARE(list->model()->rowCount(), 2);
     }
 
+    void replaceResultsDuringReset() {
+        QWidget host;
+        NAutoSuggestBox box(&host);
+        host.show();
+        host.activateWindow();
+        box.setFocus();
+        auto* edit = box.findChild<QLineEdit*>();
+        auto* list = host.findChild<QListView*>();
+        QVERIFY(edit && list);
+        QTRY_VERIFY(edit->hasFocus());
+        auto* model = list->model();
+        box.setText("cat");
+        QString replacement;
+        connect(model, &QAbstractItemModel::modelReset, &box, [&] {
+            box.clearSuggestions();
+            replacement = box.addSuggestion(NFilledIconType::Home24Filled, "cat replacement");
+        }, Qt::SingleShotConnection);
+        const auto original = box.addSuggestion("cat original");
+        QVERIFY(!original.isEmpty() && !replacement.isEmpty() && original != replacement);
+        QCOMPARE(model->rowCount(), 1);
+
+        // New results arriving from the final close reset must survive that animation.
+        connect(model, &QAbstractItemModel::modelReset, &box, [&] {
+            box.addSuggestion(NRegularIconType::Home24Regular, "cat extra");
+        }, Qt::SingleShotConnection);
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QTRY_COMPARE(model->rowCount(), 2);
+        QVERIFY(list->isVisible());
+        box.removeSuggestion(replacement);
+        QCOMPARE(model->rowCount(), 1);
+        QTest::keyClick(edit, Qt::Key_Down);
+        QCOMPARE(box.text(), QStringLiteral("cat extra"));
+    }
+
     void filterAndSourceChanges() {
         QWidget host;
         NAutoSuggestBox box(&host);

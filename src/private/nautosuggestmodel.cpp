@@ -19,15 +19,16 @@ int NAutoSuggestModel::rowCount(const QModelIndex& parent) const {
 QVariant NAutoSuggestModel::data(const QModelIndex& index, int role) const { return QVariant(); }
 
 void NAutoSuggestModel::filterSuggestions(const QVector<NAutoSuggestion*>& source, const QString& text,
-                                          NAutoSuggestBox::FilterMode mode, Qt::CaseSensitivity sensitivity) {
-    // Every add/remove refreshes the model synchronously. Only an append can grow
-    // the source by one, and its existing matches are already in source order.
-    const bool appended = source.size() == _sourceCount + 1 && text == _query && mode == _mode
-                          && sensitivity == _sensitivity;
+                                          NAutoSuggestBox::FilterMode mode, Qt::CaseSensitivity sensitivity,
+                                          NAutoSuggestion* appended) {
     beginResetModel();
-    if (!appended)
+    // Only the append path may reuse matches. Keyboard previews can change the
+    // text without filtering, and filter options can change between appends.
+    const bool incremental = appended && !source.isEmpty() && source.constLast() == appended
+                             && text == _query && mode == _mode && sensitivity == _sensitivity;
+    if (!incremental)
         _suggestions.clear();
-    for (qsizetype i = appended ? _sourceCount : 0; i < source.size(); ++i) {
+    for (qsizetype i = incremental ? source.size() - 1 : 0; i < source.size(); ++i) {
         const auto label = source.at(i)->getText();
         bool match = false;
         switch (mode) {
@@ -47,7 +48,6 @@ void NAutoSuggestModel::filterSuggestions(const QVector<NAutoSuggestion*>& sourc
         if (match)
             _suggestions.append(source.at(i));
     }
-    _sourceCount = source.size();
     _query       = text;
     _mode        = mode;
     _sensitivity = sensitivity;
@@ -56,7 +56,6 @@ void NAutoSuggestModel::filterSuggestions(const QVector<NAutoSuggestion*>& sourc
 
 void NAutoSuggestModel::clearSuggestions() {
     beginResetModel();
-    _sourceCount = 0;
     _query.clear();
     _suggestions.clear();
     endResetModel();

@@ -112,16 +112,28 @@ void NAutoSuggestBoxPrivate::setupUI() {
     setupLineEdit();
 }
 
-void NAutoSuggestBoxPrivate::refreshSuggestions() {
+QString NAutoSuggestBoxPrivate::appendSuggestion(NAutoSuggestion* suggestion) {
+    // A synchronous modelReset handler may clear or replace the suggestions.
+    const QString key = suggestion->getKey();
+    _suggestions.append(suggestion);
+    refreshSuggestions(suggestion);
+    return key;
+}
+
+void NAutoSuggestBoxPrivate::refreshSuggestions(NAutoSuggestion* appended) {
     if (_lineEdit && (_lineEdit->hasFocus() || _listView->hasFocus()))
-        onTextChanged(_lineEdit->text());
+        updateSuggestions(_lineEdit->text(), appended);
     else {
-        _model->clearSuggestions();
         _currentIndex = -1;
+        _model->clearSuggestions();
     }
 }
 
 void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
+    updateSuggestions(text, nullptr);
+}
+
+void NAutoSuggestBoxPrivate::updateSuggestions(const QString& text, NAutoSuggestion* appended) {
     Q_Q(NAutoSuggestBox);
     // 数据改变或新查询替换正在关闭的结果，旧动画不能再清空新结果。
     if (_sizeAnimation)
@@ -132,13 +144,17 @@ void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
     _isCloseAnimationFinished = true;
     _lastSize = {};
     _currentIndex = -1;
+    QPointer<NAutoSuggestBox> self(q);
     if (text.isEmpty()) {
         _model->clearSuggestions();
-        _startCloseAnimation();
+        if (self && _model->rowCount() == 0)
+            _startCloseAnimation();
         return;
     }
 
-    _model->filterSuggestions(_suggestions, text, _filterMode, _pCaseSensitivity);
+    _model->filterSuggestions(_suggestions, text, _filterMode, _pCaseSensitivity, appended);
+    if (!self)
+        return;
     int rowCount = _model->rowCount();
     if (rowCount > 0) {
         if (rowCount > 4) {
@@ -237,8 +253,10 @@ void NAutoSuggestBoxPrivate::_startCloseAnimation() {
     _positionAnimation = closeAnimation;
     connect(closeAnimation, &QPropertyAnimation::finished, this, [=]() {
         _isCloseAnimationFinished = true;
+        QPointer<NAutoSuggestBoxPrivate> self(this);
         _model->clearSuggestions();
-        _popup->hide();
+        if (self && _positionAnimation == closeAnimation && _popup)
+            _popup->hide();
     });
     closeAnimation->setDuration(300);
     closeAnimation->setEasingCurve(QEasingCurve::InOutSine);

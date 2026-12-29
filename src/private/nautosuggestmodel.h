@@ -22,13 +22,13 @@ class NAutoSuggestModel : public QAbstractListModel {
     QVariant data(const QModelIndex& index, int role) const override;
 
     void             filterSuggestions(const QVector<NAutoSuggestion*>& source, const QString& text,
-                                       NAutoSuggestBox::FilterMode mode, Qt::CaseSensitivity sensitivity);
+                                       NAutoSuggestBox::FilterMode mode, Qt::CaseSensitivity sensitivity,
+                                       NAutoSuggestion* appended);
     void             clearSuggestions();
     NAutoSuggestion* getSuggestion(int row) const;
 
   private:
     QVector<NAutoSuggestion*> _suggestions;
-    qsizetype                  _sourceCount{0};
     QString                    _query;
     NAutoSuggestBox::FilterMode _mode{NAutoSuggestBox::Contains};
     Qt::CaseSensitivity         _sensitivity{Qt::CaseInsensitive};

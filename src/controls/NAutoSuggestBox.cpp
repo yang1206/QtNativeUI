@@ -63,9 +63,7 @@ QString NAutoSuggestBox::addSuggestion(const QString& text, const QVariantMap& d
     NAutoSuggestion* suggestion = new NAutoSuggestion(this);
     suggestion->setText(text);
     suggestion->setData(data);
-    d->_suggestions.append(suggestion);
-    d->refreshSuggestions();
-    return suggestion->getKey();
+    return d->appendSuggestion(suggestion);
 }
 
 QString NAutoSuggestBox::addSuggestion(NRegularIconType::Icon icon, const QString& text, const QVariantMap& data) {
@@ -74,9 +72,7 @@ QString NAutoSuggestBox::addSuggestion(NRegularIconType::Icon icon, const QStrin
     suggestion->setIcon(icon);
     suggestion->setText(text);
     suggestion->setData(data);
-    d->_suggestions.append(suggestion);
-    d->refreshSuggestions();
-    return suggestion->getKey();
+    return d->appendSuggestion(suggestion);
 }
 
 QString NAutoSuggestBox::addSuggestion(NFilledIconType::Icon icon, const QString& text, const QVariantMap& data) {
@@ -85,9 +81,7 @@ QString NAutoSuggestBox::addSuggestion(NFilledIconType::Icon icon, const QString
     suggestion->setFilledIcon(icon);
     suggestion->setText(text);
     suggestion->setData(data);
-    d->_suggestions.append(suggestion);
-    d->refreshSuggestions();
-    return suggestion->getKey();
+    return d->appendSuggestion(suggestion);
 }
 
 void NAutoSuggestBox::removeSuggestion(const QString& key) {
