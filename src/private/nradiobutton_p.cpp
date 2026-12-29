@@ -7,7 +7,7 @@
 #include "QtNativeUI/NTheme.h"
 
 NRadioButtonPrivate::NRadioButtonPrivate(QObject* parent) : QObject(parent) {
-    _innerCircleAnimation = new QPropertyAnimation(this, "innerCircleScale");
+    _innerCircleAnimation = new QPropertyAnimation(this, "innerCircleScale", this);
     _innerCircleAnimation->setEasingCurve(QEasingCurve::OutQuad);
     _innerCircleAnimation->setDuration(nTheme->getToken(NDesignTokenKey::AnimationNormal).toInt());
 }

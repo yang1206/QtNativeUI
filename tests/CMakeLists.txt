@@ -44,6 +44,7 @@ function(add_qtnativeui_test name)
 endfunction()
 
 add_qtnativeui_test(tst_npushbutton)
+add_qtnativeui_test(tst_nradiobutton)
 add_qtnativeui_test(tst_ncalendardatepicker)
 add_qtnativeui_test(tst_nlineedit)
 add_qtnativeui_test(tst_ncombobox)
