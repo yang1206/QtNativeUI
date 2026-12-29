@@ -124,10 +124,10 @@ void NAutoSuggestBoxPrivate::refreshSuggestions() {
 void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
     Q_Q(NAutoSuggestBox);
     // 数据改变或新查询替换正在关闭的结果，旧动画不能再清空新结果。
-    for (auto* animation : findChildren<QPropertyAnimation*>(QString(), Qt::FindDirectChildrenOnly)) {
-        animation->stop();
-        animation->deleteLater();
-    }
+    if (_sizeAnimation)
+        _sizeAnimation->stop();
+    if (_positionAnimation)
+        _positionAnimation->stop();
     _isExpandAnimationFinished = true;
     _isCloseAnimationFinished = true;
     _lastSize = {};
@@ -138,33 +138,9 @@ void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
         return;
     }
 
-    QVector<NAutoSuggestion*> suggestionVector;
-    for (NAutoSuggestion* suggestion : _suggestions) {
-        bool match = false;
-
-        switch (_filterMode) {
-            case NAutoSuggestBox::Contains:
-                match = suggestion->getText().contains(text, _pCaseSensitivity);
-                break;
-            case NAutoSuggestBox::StartsWith:
-                match = suggestion->getText().startsWith(text, _pCaseSensitivity);
-                break;
-            case NAutoSuggestBox::EndsWith:
-                match = suggestion->getText().endsWith(text, _pCaseSensitivity);
-                break;
-            case NAutoSuggestBox::Equals:
-                match = (suggestion->getText().compare(text, _pCaseSensitivity) == 0);
-                break;
-        }
-
-        if (match) {
-            suggestionVector.append(suggestion);
-        }
-    }
-
-    if (!suggestionVector.isEmpty()) {
-        _model->setSuggestions(suggestionVector);
-        int rowCount = suggestionVector.count();
+    _model->filterSuggestions(_suggestions, text, _filterMode, _pCaseSensitivity);
+    int rowCount = _model->rowCount();
+    if (rowCount > 0) {
         if (rowCount > 4) {
             rowCount = 4;
         }
@@ -183,7 +159,6 @@ void NAutoSuggestBoxPrivate::onTextChanged(const QString& text) {
         }
         _startExpandAnimation();
     } else {
-        _model->clearSuggestions();
         _startCloseAnimation();
     }
 }
@@ -215,6 +190,7 @@ void NAutoSuggestBoxPrivate::_startSizeAnimation(QSize oldSize, QSize newSize) {
     }
     _popupLayout->removeWidget(_listView);
     QPropertyAnimation* expandAnimation = new QPropertyAnimation(_popup, "size", this);
+    _sizeAnimation = expandAnimation;
     connect(expandAnimation, &QPropertyAnimation::valueChanged, this, [=]() { _listView->resize(_popup->size()); });
     connect(expandAnimation, &QPropertyAnimation::finished, this, [=]() { _popupLayout->addWidget(_listView); });
     expandAnimation->setDuration(300);
@@ -232,6 +208,7 @@ void NAutoSuggestBoxPrivate::_startExpandAnimation() {
     _isCloseAnimationFinished           = true;
     _isExpandAnimationFinished          = false;
     QPropertyAnimation* expandAnimation = new QPropertyAnimation(_listView, "pos", this);
+    _positionAnimation = expandAnimation;
     connect(expandAnimation, &QPropertyAnimation::finished, this, [=]() {
         _isExpandAnimationFinished = true;
         _listView->clearSelection();
@@ -250,12 +227,14 @@ void NAutoSuggestBoxPrivate::_startCloseAnimation() {
     _isExpandAnimationFinished               = true;
     _isCloseAnimationFinished                = false;
     QPropertyAnimation* baseWidgetsAnimation = new QPropertyAnimation(_popup, "size", this);
+    _sizeAnimation = baseWidgetsAnimation;
     baseWidgetsAnimation->setDuration(300);
     baseWidgetsAnimation->setEasingCurve(QEasingCurve::InOutSine);
     baseWidgetsAnimation->setStartValue(_popup->size());
     baseWidgetsAnimation->setEndValue(QSize(_popup->width(), 0));
     baseWidgetsAnimation->start(QAbstractAnimation::DeleteWhenStopped);
     QPropertyAnimation* closeAnimation = new QPropertyAnimation(_listView, "pos", this);
+    _positionAnimation = closeAnimation;
     connect(closeAnimation, &QPropertyAnimation::finished, this, [=]() {
         _isCloseAnimationFinished = true;
         _model->clearSuggestions();

@@ -83,6 +83,8 @@ class NAutoSuggestBoxPrivate : public QObject {
     QVBoxLayout*          _popupLayout{nullptr};
 
     QVector<NAutoSuggestion*> _suggestions;
+    QPointer<QPropertyAnimation> _sizeAnimation;
+    QPointer<QPropertyAnimation> _positionAnimation;
 
     QSize _lastSize;
     bool  _isExpandAnimationFinished{true};

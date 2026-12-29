@@ -5,6 +5,7 @@
 #include <QStyledItemDelegate>
 #include <QVector>
 
+#include "QtNativeUI/NAutoSuggestBox.h"
 #include "QtNativeUI/NEnums.h"
 #include "QtNativeUI/stdafx.h"
 
@@ -20,12 +21,17 @@ class NAutoSuggestModel : public QAbstractListModel {
     int      rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
 
-    void             setSuggestions(const QVector<NAutoSuggestion*>& suggestions);
+    void             filterSuggestions(const QVector<NAutoSuggestion*>& source, const QString& text,
+                                       NAutoSuggestBox::FilterMode mode, Qt::CaseSensitivity sensitivity);
     void             clearSuggestions();
     NAutoSuggestion* getSuggestion(int row) const;
 
   private:
     QVector<NAutoSuggestion*> _suggestions;
+    qsizetype                  _sourceCount{0};
+    QString                    _query;
+    NAutoSuggestBox::FilterMode _mode{NAutoSuggestBox::Contains};
+    Qt::CaseSensitivity         _sensitivity{Qt::CaseInsensitive};
 };
 
 class NAutoSuggestDelegate : public QStyledItemDelegate {
