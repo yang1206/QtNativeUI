@@ -130,8 +130,12 @@ NComboBox::NComboBox(const QStringList& items, QWidget* parent) : QComboBox(pare
 
 NComboBox::~NComboBox() {
     Q_D(NComboBox);
-    if (d->_popup)
+    if (d->_popup) {
         d->_popup->removeEventFilter(this);
+        // Closing the native popup can re-enter Qt painting and focus handling.
+        // Do it before d_ptr and the state used by the popup style are destroyed.
+        d->_popup->hide();
+    }
 }
 
 void NComboBox::init() {
@@ -298,7 +302,7 @@ bool NComboBox::eventFilter(QObject* watched, QEvent* event) {
         update();
         if (!d->_popupNotificationPending) {
             d->_popupNotificationPending = true;
-            QTimer::singleShot(0, this, [this, d] {
+            QTimer::singleShot(0, d, [this, d] {
                 d->_popupNotificationPending = false;
                 const bool visible           = isPopupVisible();
                 if (d->_reportedPopupVisible == visible)

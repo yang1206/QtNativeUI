@@ -44,7 +44,17 @@ jobs:
           lipo "$RUNNER_TEMP/QtNativeUI/lib/libQtNativeUI.dylib" -verify_arch x86_64 arm64
 
       - name: Run tests
-        run: ctest --test-dir build --build-config Release --no-tests=error --output-on-failure
+        id: tests
+        run: ctest --test-dir build --build-config Release --no-tests=error --output-on-failure --output-log "$RUNNER_TEMP/ctest.log"
+
+      - name: Get a backtrace for crashing Qt tests
+        if: failure() && steps.tests.outcome == 'failure'
+        timeout-minutes: 4
+        run: |
+          awk '/Test +#[0-9]+: tst_.*\*\*\*Exception: SegFault/ {print $4}' "$RUNNER_TEMP/ctest.log" |
+          while read -r test; do
+            lldb --batch -o run -k bt -- "build/bin/Release/$test" -nocrashhandler -v2
+          done
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
