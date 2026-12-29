@@ -123,6 +123,7 @@ class tst_NTreeView : public QObject {
     void expandingAnotherBranchFinalizesPendingCollapse();
     void multiSelectionPaintVisitsOnlyVisibleRows();
     void checkStateControlsMultiSelectionAppearance();
+    void visibleCheckDoesNotScanEveryRow();
     void mouseAndKeyboardChecksShareParentState();
     void largeCheckOperationYieldsAndCancelsOnReset();
     void resetFromCheckDataChangedIsSafe();
@@ -517,6 +518,32 @@ void tst_NTreeView::checkStateControlsMultiSelectionAppearance() {
     QVERIFY(!hasMarkAt(view, model.index(1, 0)));
     model.item(1)->setCheckState(Qt::Unchecked);
     QVERIFY(!hasMarkAt(view, model.index(1, 0)));
+}
+
+void tst_NTreeView::visibleCheckDoesNotScanEveryRow() {
+    class ParentCounter : public QStandardItemModel {
+      public:
+        mutable int queries = 0;
+        QModelIndex parent(const QModelIndex& index) const override {
+            ++queries;
+            return QStandardItemModel::parent(index);
+        }
+    } model;
+    for (int i = 0; i < 200; ++i)
+        model.appendRow(checkItem(QString::number(i)));
+    NTreeView view;
+    view.setModel(&model);
+    view.resize(320, 1600);
+    view.show();
+    QCoreApplication::processEvents();
+
+    const int last = view.indexAt(view.viewport()->rect().bottomLeft()).row();
+    QVERIFY(last > 10);
+    auto* item = model.item(last / 2);
+    model.queries = 0;
+    item->setCheckState(Qt::Checked);
+    QVERIFY(model.queries < last);
+    QCOMPARE(item->checkState(), Qt::Checked);
 }
 
 void tst_NTreeView::mouseAndKeyboardChecksShareParentState() {

@@ -17,6 +17,7 @@
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QtMath>
+#include <typeinfo>
 
 #include <QtNativeUI/NScrollBar.h>
 #include <QtNativeUI/NTheme.h>
@@ -429,6 +430,18 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
             d->checks->reconcileAncestors(ancestor);
         // 文本、图标交给 Qt 的局部更新；勾选状态影响整行背景和标记，只补可见行区域。
         QModelIndex row = QTreeView::indexAt(QPoint(0, 0));
+        // 视口首尾均为顶层行时，位于两者之间的非隐藏顶层项可直接定位。
+        if (row.column() == 0 && topLeft == bottomRight && topLeft.column() == 0
+            && typeid(*this) == typeid(NTreeView) && !rootIndex().isValid() && uniformRowHeights()
+            && !QTreeView::isAnimated() && !d->isRevealRunning() && !topLeft.parent().isValid()
+            && !row.parent().isValid() && row.row() <= topLeft.row()) {
+            const QModelIndex last = QTreeView::indexAt(viewport()->rect().bottomLeft());
+            if (last.row() >= topLeft.row() && !last.parent().isValid() && !isRowHidden(topLeft.row(), {})) {
+                const QRect rect = visualRect(topLeft);
+                viewport()->update(QRect(0, rect.top(), viewport()->width(), rect.height()));
+                return;
+            }
+        }
         while (row.isValid()) {
             const QRect rect = visualRect(row);
             if (rect.top() >= viewport()->height())
