@@ -167,19 +167,30 @@ void NListViewSelectMarkController::syncMultiSelection(const QItemSelection& sel
             ++it;
         }
     }
-    for (const QModelIndex& index : deselected.indexes()) {
-        const QPersistentModelIndex key(index);
-        if (QVariantAnimation* animation = m_revealAnimations.take(key)) {
-            animation->stop();
-            animation->deleteLater();
+    if (!m_revealAnimations.isEmpty()) {
+        for (const QModelIndex& index : deselected.indexes()) {
+            const QPersistentModelIndex key(index);
+            if (QVariantAnimation* animation = m_revealAnimations.take(key)) {
+                animation->stop();
+                animation->deleteLater();
+            }
         }
     }
-    for (const QModelIndex& index : selected.indexes()) {
-        if (index.isValid() && index.column() == 0 && selection->isSelected(index))
-            startRevealAnimation(index);
+    if (m_view->getSelectionIndicatorAnimated()) {
+        for (const QModelIndex& index : selected.indexes()) {
+            if (index.isValid() && index.column() == 0 && selection->isSelected(index))
+                startRevealAnimation(index);
+        }
     }
-    if (selection->selectedIndexes().isEmpty())
-        clearMultiRevealAnimations();
+    if (!m_revealAnimations.isEmpty()) {
+        // A selected, enabled and selectable animation key already proves the
+        // selection is nonempty. Fall back to Qt if the item's flags changed.
+        const QModelIndex sample = m_revealAnimations.constBegin().key();
+        const auto required = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
+        if ((!selection->isSelected(sample) || (sample.flags() & required) != required)
+            && selection->selectedIndexes().isEmpty())
+            clearMultiRevealAnimations();
+    }
     requestViewportUpdate();
 }
 
