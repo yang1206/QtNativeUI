@@ -35,6 +35,16 @@ NPicker::NPicker(QWidget* parent) : QWidget{parent}, d_ptr(new NPickerPrivate())
     d->_scrollAnimation = new QPropertyAnimation(d, "pScrollOffset");
     connect(d->_scrollAnimation, &QPropertyAnimation::valueChanged, this, [=]() { update(); });
     connect(d->_scrollAnimation, &QPropertyAnimation::finished, this, [=]() {
+        // Items can be cleared during a scroll. A zero-length cycle cannot normalize the offset.
+        if (d->_pItems.isEmpty() || d->_pItemHeight <= 0) {
+            d->_pScrollOffset      = 0;
+            d->_targetScrollOffset = 0;
+            d->_deltaAccumulator   = 0;
+            d->_pCurrentIndex      = 0;
+            update();
+            return;
+        }
+
         while (d->_pScrollOffset < -d->_pItems.size() * d->_pItemHeight) {
             d->_pScrollOffset += d->_pItems.size() * d->_pItemHeight;
         }
