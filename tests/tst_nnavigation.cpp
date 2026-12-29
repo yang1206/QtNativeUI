@@ -10,6 +10,7 @@
 #include <QPropertyAnimation>
 #include <QVariantAnimation>
 #include <QScopeGuard>
+#include <QScopedPointer>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QSignalSpy>
@@ -163,6 +164,7 @@ class TestNNavigation : public QObject {
     void componentRoutingUsesPageOwnership();
     void routerRejectsSharedPageObjects();
     void unregisteredPageCannotRemoveNewRegistration();
+    void removingPagesPreservesInterleavedHistory();
     void routeChangedIncludesBack();
     void parameterChangePreservesRunningTransition();
     void routingResultsAreConsistent_data();
@@ -1018,6 +1020,46 @@ void TestNNavigation::unregisteredPageCannotRemoveNewRegistration() {
     delete previous;
     QVERIFY(router.containsPage("page"));
     QCOMPARE(router.navigateTo("page"), NNavigationRouterType::Success);
+}
+
+void TestNNavigation::removingPagesPreservesInterleavedHistory() {
+    QWidget a, b, d, replacement;
+    QScopedPointer<QWidget> c(new QWidget);
+    QStringList events;
+    NNavigationRouter router;
+    QVERIFY(router.registerPage("a", &a));
+    QVERIFY(router.registerPage("b", &b));
+    QVERIFY(router.registerPage("c", c.data()));
+    QVERIFY(router.registerPage("d", &d));
+    const QStringList keys{"a", "b", "c", "b", "a", "b", "c", "d"};
+    for (int i = 0; i < keys.size(); ++i)
+        QCOMPARE(router.navigateTo(keys.at(i), {{"id", i}}), NNavigationRouterType::Success);
+
+    connect(&router, &NNavigationRouter::routeChanged, &router, [&](const QString& key) {
+        events << (key.isEmpty() ? QStringLiteral("cleared") : key);
+    });
+    connect(&router, &NNavigationRouter::navigationStateChanged, &router, [&](bool canGoBack) {
+        events << (canGoBack ? QStringLiteral("back") : QStringLiteral("empty"));
+    });
+    router.unregisterPages({"b", "d", "missing", "b"});
+    QCOMPARE(events, QStringList({"cleared", "back"}));
+    QCOMPARE(router.historyCount(), 4);
+    QVERIFY(router.registerPage("b", &replacement));
+    QCOMPARE(router.navigateBack(), NNavigationRouterType::Success);
+    QCOMPARE(router.currentRouteKey(), QString("c"));
+    QCOMPARE(router.currentRouteParams().value("id").toInt(), 6);
+
+    events.clear();
+    c.reset();
+    QCOMPARE(events, QStringList({"cleared", "back"}));
+    QCOMPARE(router.historyCount(), 2);
+    for (int id : {4, 0}) {
+        QCOMPARE(router.navigateBack(), NNavigationRouterType::Success);
+        QCOMPARE(router.currentRouteKey(), QString("a"));
+        QCOMPARE(router.currentRouteParams(), QVariantMap({{"id", id}}));
+    }
+    QCOMPARE(events.last(), QString("empty"));
+    QCOMPARE(router.navigateBack(), NNavigationRouterType::NoHistory);
 }
 
 void TestNNavigation::routeChangedIncludesBack() {

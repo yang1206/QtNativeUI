@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QScopeGuard>
+#include <algorithm>
 #include "QtNativeUI/NPageComponent.h"
 
 namespace {
@@ -72,9 +73,8 @@ void NNavigationRouter::detachPages(const QStringList& keys) {
         removed = true;
     }
     if (!removed) return;
-    for (int i = m_history.size() - 1; i >= 0; --i) {
-        if (!containsPage(m_history.at(i).pageKey)) m_history.removeAt(i);
-    }
+    const auto expired = [this](const RouteInfo& route) { return !containsPage(route.pageKey); };
+    m_history.erase(std::remove_if(m_history.begin(), m_history.end(), expired), m_history.end());
     if (!m_currentRoute.pageKey.isEmpty() && !containsPage(m_currentRoute.pageKey)) {
         m_currentRoute = {};
         emit routeCommitted({}, {}, false);
