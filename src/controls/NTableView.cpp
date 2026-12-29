@@ -867,7 +867,17 @@ void NTableView::refreshModelPresentation() {
         horizontalHeader()->viewport()->update();
     if (verticalHeader())
         verticalHeader()->viewport()->update();
-    QTimer::singleShot(0, this, [this]() { syncOverlayScrollBars(); });
+    const quint64 sequence = ++d_ptr->modelSyncSequence;
+    QTimer::singleShot(0, this, [this, sequence]() {
+        Q_D(NTableView);
+        // Keep the first and last sync in their original queue positions. Any
+        // model changes during dispatch belong to the next batch.
+        if (sequence < d->modelSyncBatchEnd)
+            return;
+        if (sequence > d->modelSyncBatchEnd)
+            d->modelSyncBatchEnd = d->modelSyncSequence;
+        syncOverlayScrollBars();
+    });
 }
 
 void NTableView::setHoveredRow(int row) {
