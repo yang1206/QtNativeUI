@@ -1,6 +1,7 @@
 #include "ntreecheckcontroller_p.h"
 
 #include <QElapsedTimer>
+#include <QSet>
 #include <utility>
 
 NTreeCheckController::NTreeCheckController(std::function<void()> repaint, QObject* parent)
@@ -41,13 +42,17 @@ void NTreeCheckController::cancel() {
 
 QVector<QPersistentModelIndex> NTreeCheckController::interrupt() {
     QVector<QPersistentModelIndex> repairs;
-    const auto remember = [&repairs](const QPersistentModelIndex& root) {
+    // 集合只用于去重，修复仍按首次出现的顺序执行。
+    QSet<QPersistentModelIndex> seen;
+    const auto remember = [&repairs, &seen](const QPersistentModelIndex& root) {
         if (!root.isValid())
             return;
         const QPersistentModelIndex parent(root.parent());
         const auto candidate = parent.isValid() ? parent : root;
-        if (!repairs.contains(candidate))
+        if (!seen.contains(candidate)) {
+            seen.insert(candidate);
             repairs.append(candidate);
+        }
     };
     if (m_busy)
         remember(m_active.root);
