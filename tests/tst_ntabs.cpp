@@ -33,6 +33,11 @@ class InspectableTabWidget : public NTabWidget {
 class InspectableTabBar : public NTabBar {
   public:
     using NTabBar::NTabBar;
+    int layoutChanges = 0;
+    void tabLayoutChange() override {
+        ++layoutChanges;
+        NTabBar::tabLayoutChange();
+    }
     QSize   publicTabSizeHint(int index) const { return tabSizeHint(index); }
     QString publicPaintedTabText(int index) const {
         QStyleOptionTab option;
@@ -90,6 +95,7 @@ class TestNTabs : public QObject {
   private slots:
     void nativeCloseSignalIsForwardedOnce();
     void closabilityFollowsTheTab();
+    void disabledCloseButtonsDeferLayout();
     void closePolicyKeepsLayoutStable();
     void movingTabsKeepsPagesInSync();
     void explicitPagePaletteIsPreserved();
@@ -170,6 +176,34 @@ void TestNTabs::closabilityFollowsTheTab() {
     QCOMPARE(closeSpy.count(), 0);
     tabs.tabBar()->requestTabClose(1);
     QCOMPARE(closeSpy.count(), 1);
+}
+
+void TestNTabs::disabledCloseButtonsDeferLayout() {
+    InspectableTabBar bar;
+    bar.setTabsClosable(false);
+    bar.addTab(QStringLiteral("locked"));
+    bar.addTab(QStringLiteral("normal"));
+    bar.resize(600, bar.sizeHint().height());
+    bar.show();
+    settle();
+
+    QSignalSpy closeSpy(&bar, &QTabBar::tabCloseRequested);
+    bar.layoutChanges = 0;
+    bar.setTabClosable(0, false);
+    settle();
+    QVERIFY(!bar.getTabClosable(0));
+    QCOMPARE(bar.layoutChanges, 0);
+    bar.requestTabClose(1);
+    QCOMPARE(closeSpy.count(), 0);
+
+    bar.moveTab(0, 1);
+    bar.setTabsClosable(true);
+    settle();
+    QVERIFY(!bar.getTabClosable(1));
+    bar.requestTabClose(1);
+    bar.requestTabClose(0);
+    QCOMPARE(closeSpy.count(), 1);
+    QCOMPARE(closeSpy.first().first().toInt(), 0);
 }
 
 void TestNTabs::closePolicyKeepsLayoutStable() {
