@@ -332,7 +332,7 @@ void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
 }
 
 NSliderPrivate::NSliderPrivate(QObject* parent) : QObject(parent) {
-    _thumbAnimation = new QPropertyAnimation(this, "thumbScale");
+    _thumbAnimation = new QPropertyAnimation(this, "thumbScale", this);
     _thumbAnimation->setEasingCurve(QEasingCurve::OutQuad);
     _thumbAnimation->setDuration(150);
 }
