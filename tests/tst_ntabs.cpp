@@ -4,6 +4,7 @@
 #include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -190,10 +191,11 @@ void TestNTabs::closePolicyKeepsLayoutStable() {
     QVERIFY(selectedClose->isVisible());
     QVERIFY(otherClose->isHidden());
     const QRect before = bar->tabRect(1);
-    QTest::mouseMove(bar, before.center());
-    settle();
+    const auto pos = before.center();
+    QMouseEvent move(QEvent::MouseMove, pos, bar->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(bar, &move);
+    QTRY_VERIFY(otherClose->isVisible());
     QCOMPARE(bar->tabRect(1), before);
-    QVERIFY(otherClose->isVisible());
     tabs.setCloseButtonDisplayMode(NTabBar::CloseButtonDisplayMode::Never);
     settle();
     QVERIFY(selectedClose->isHidden());

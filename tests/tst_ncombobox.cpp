@@ -68,6 +68,8 @@ void tst_NComboBox::bottomEdgeAndReopenUseQtGeometry() {
     QVERIFY(bounds.contains(shortPopup));
     QVERIFY(shortPopup.bottom() <= combo.mapToGlobal(QPoint()).y());
     combo.hidePopup();
+    // Cocoa can flash the selected item before closing the popup asynchronously.
+    QTRY_VERIFY(!popup->isVisible());
     combo.setMaxVisibleItems(6);
     combo.showPopup();
     QTRY_VERIFY(combo.view()->isVisible());
@@ -93,6 +95,7 @@ void tst_NComboBox::scrollBarRequiresOverflow() {
     QVERIFY(!scrollBar->isVisible());
 
     combo.hidePopup();
+    QTRY_VERIFY(!combo.isPopupVisible());
     combo.addItem(QStringLiteral("Six"));
     combo.showPopup();
     QTRY_VERIFY(scrollBar->isVisible());

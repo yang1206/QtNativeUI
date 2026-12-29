@@ -3,6 +3,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
+#include <QScopeGuard>
+#include <QStyleHints>
 #include <QTest>
 #include <QtNativeUI/NToolTip.h>
 
@@ -144,6 +146,11 @@ void TestNToolTip::longTextWraps() {
 void TestNToolTip::keyboardFocusShowsAndDismisses() {
     if (QGuiApplication::platformName() == QStringLiteral("offscreen"))
         QSKIP("Requires native window activation and keyboard focus traversal.");
+    // Tab traversal can be limited to text controls by the macOS keyboard settings.
+    auto* hints = QGuiApplication::styleHints();
+    const auto previous = hints->tabFocusBehavior();
+    const auto restore = qScopeGuard([=] { hints->setTabFocusBehavior(previous); });
+    hints->setTabFocusBehavior(Qt::TabFocusAllControls);
     QWidget window;
     QPushButton first(&window);
     QPushButton second(&window);

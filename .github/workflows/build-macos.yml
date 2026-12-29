@@ -6,12 +6,20 @@ on:
   pull_request:
     branches: [ main, dev ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-latest
+    # Avoid the saturated ARM64 runner pool while still building both architectures.
+    runs-on: macos-26-intel
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -22,25 +30,26 @@ jobs:
           cache: true
 
       - name: Install Ninja
-        run: brew install ninja
+        run: command -v ninja || brew install ninja
 
       - name: Configure
-        run: cmake --preset macos
-        env:
-          CMAKE_PREFIX_PATH: ${{ env.Qt6_DIR }}
+        run: cmake --preset macos -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
 
       - name: Build
         run: cmake --build build --config Release
 
+      - name: Install and verify universal library
+        run: |
+          cmake --install build --config Release --prefix "$RUNNER_TEMP/QtNativeUI"
+          lipo "$RUNNER_TEMP/QtNativeUI/lib/libQtNativeUI.dylib" -verify_arch x86_64 arm64
+
       - name: Run tests
-        run: ctest --build-config Release --output-on-failure
-        working-directory: build
-        continue-on-error: true
+        run: ctest --test-dir build --build-config Release --no-tests=error --output-on-failure
 
       - name: Upload artifacts
-        if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: QtNativeUI-macos
-          path: build/Release/
+          path: ${{ runner.temp }}/QtNativeUI/
+          if-no-files-found: error
           retention-days: 30
