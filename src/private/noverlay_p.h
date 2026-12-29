@@ -23,7 +23,7 @@ class NOverlayPrivate : public QObject {
     ~NOverlayPrivate();
 
     void   init();
-    void   doAnimation(int endValue);
+    void   doAnimation(int endValue, bool closeAfterAnimation = false);
     void   syncParentGeometry();
     void   updateContentPosition();
     QColor currentOverlayColor() const;
@@ -32,7 +32,7 @@ class NOverlayPrivate : public QObject {
     QPointer<QWidget> _contentWidget;
     QPointer<QWidget> _loadingWidget;
     bool              _isAnimating{false};
-    bool              _closeAfterAnimation{false};
+    bool              _handlingClose{false};
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
