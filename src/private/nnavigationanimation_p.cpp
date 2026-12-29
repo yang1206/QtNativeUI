@@ -85,6 +85,12 @@ void NNavigationAnimationManager::executeTransition(NNavigationType::PageTransit
                                                     int targetIndex, bool back, int duration) {
     QPointer<QWidget> target = m_stackedWidget->widget(targetIndex);
     if (!target) return;
+    if (target == m_stackedWidget->currentWidget() && !m_hiddenPage && !m_blurEffect
+        && m_targetStackPix.isNull() && m_currentStackPix.isNull() && m_animation->state() == QAbstractAnimation::Stopped) {
+        // A same-page request from currentChanged still supersedes the outer transition.
+        ++m_requestId;
+        return;
+    }
     QPointer<NNavigationAnimationManager> guard(this);
     // 连续切换从当前可见帧接续，避免突然显示尚未进入完毕的页面。
     QPixmap interruptedFrame;

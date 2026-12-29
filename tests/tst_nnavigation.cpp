@@ -159,6 +159,7 @@ class TestNNavigation : public QObject {
     void animationPolicyControlsPopupMenus();
     void targetOnlyTransitionsSkipSourceCapture_data();
     void targetOnlyTransitionsSkipSourceCapture();
+    void samePageRequestSkipsOnlyIdleRepaints();
     void detachedPageCannotNavigateOtherInstances();
     void componentRoutingUsesPageOwnership();
     void routerRejectsSharedPageObjects();
@@ -930,6 +931,39 @@ void TestNNavigation::animationPolicyControlsPopupMenus() {
     QVERIFY(!menu->dropDownAnimation());
     QCOMPARE(menu->windowOpacity(), 1.0);
     menu->close();
+}
+
+void TestNNavigation::samePageRequestSkipsOnlyIdleRepaints() {
+    NStackedWidget stack;
+    auto* first = new ColorPage(Qt::red, QRect(10, 10, 50, 50));
+    stack.addWidget(first);
+    stack.addWidget(new QWidget);
+    stack.show();
+    QTRY_VERIFY(first->paints > 0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+    const int paints = first->paints;
+    stack.doPageSwitch(NNavigationType::RippleTransition, 0, false, 300);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+    QCOMPARE(first->paints, paints);
+
+    auto* animation = transitionAnimation(stack);
+    QVERIFY(animation);
+    const auto connection = connect(&stack, &QStackedWidget::currentChanged, &stack, [&](int index) {
+        stack.doPageSwitch(NNavigationType::NoTransition, index, false, 0);
+    });
+    stack.doPageSwitch(NNavigationType::ScaleTransition, 1, false, 300);
+    QCOMPARE(stack.currentIndex(), 1);
+    QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+    QVERIFY(stack.currentWidget()->isVisible());
+    disconnect(connection);
+
+    stack.doPageSwitch(NNavigationType::BlurTransition, 0, true, 300);
+    animation->pause();
+    QVERIFY(!first->isVisible());
+    stack.doPageSwitch(NNavigationType::NoTransition, 0, true, 0);
+    QCOMPARE(animation->state(), QAbstractAnimation::Stopped);
+    QVERIFY(first->isVisible());
+    QVERIFY(!stack.graphicsEffect());
 }
 
 void TestNNavigation::targetOnlyTransitionsSkipSourceCapture_data() {
