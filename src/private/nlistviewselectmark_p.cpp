@@ -14,6 +14,36 @@
 #include <QtNativeUI/NTheme.h>
 #include "nlistviewitemlayout_p.h"
 
+namespace {
+
+QModelIndexList selectedIndexesForViewport(const NListView* view, const QItemSelectionModel* selection) {
+    // Only a continuous vertical layout has a single visible row interval. Dragged
+    // items can also have a ghost rect outside their normal layout position.
+    if (view->flow() != QListView::TopToBottom || view->isWrapping() || view->getReorderEnabled()
+        || view->gridSize().isValid() || view->spacing() < 0)
+        return selection->selectedIndexes();
+
+    const QRect rect = view->viewport()->rect();
+    const auto first = view->indexAt(QPoint(rect.center().x(), rect.top()));
+    const auto last  = view->indexAt(QPoint(rect.center().x(), rect.bottom()));
+    const QItemSelectionRange visible(first, last);
+    if (!visible.isValid())
+        return selection->selectedIndexes();
+
+    // Clip before expanding ranges. Qt still filters disabled and unselectable
+    // indexes, and the actual viewport bounds include partially visible rows.
+    QItemSelection clipped;
+    for (const auto& range : selection->selection()) {
+        if (range.parent() != visible.parent() || range.left() != first.column() || range.right() != first.column())
+            return selection->selectedIndexes();
+        if (range.intersects(visible))
+            clipped.append(range.intersected(visible));
+    }
+    return clipped.indexes();
+}
+
+} // namespace
+
 NListViewSelectMarkController::NListViewSelectMarkController(NListView* view, QObject* parent)
     : QObject(parent), m_view(view) {
     connect(&m_motion, &NSelectionIndicatorMotion::tick, this, [this]() { requestViewportUpdate(); });
@@ -299,10 +329,10 @@ void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport) cons
         return;
     }
     const QItemSelectionModel* selection = m_view->selectionModel();
-    if (!selection)
+    if (!selection || !selection->hasSelection())
         return;
     QSet<QPersistentModelIndex> painted;
-    for (const QModelIndex& index : selection->selectedIndexes()) {
+    for (const QModelIndex& index : selectedIndexesForViewport(m_view, selection)) {
         if (!index.isValid())
             continue;
         const QPersistentModelIndex key(index);

@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QScrollBar>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QTest>
@@ -25,6 +26,7 @@ class tst_NListView : public QObject {
     void editableEditorUsesNLineEdit();
     void selectionIndicatorSurvivesModelReset();
     void selectionIndicatorAfterRowRemoved();
+    void multiSelectionPaintOnlyVisitsVisibleRows();
     void sectionHeaderIncreasesRowHeight();
     void iconModeSizeHintUsesGrid();
     void stickySectionHeaderAfterScroll();
@@ -125,6 +127,51 @@ void tst_NListView::selectionIndicatorAfterRowRemoved() {
     QCoreApplication::processEvents();
     QVERIFY(view.currentIndex().isValid());
     QCOMPARE(view.currentIndex().data().toString(), QStringLiteral("b"));
+}
+
+void tst_NListView::multiSelectionPaintOnlyVisitsVisibleRows() {
+    class Model final : public QAbstractListModel {
+      public:
+        int rowCount(const QModelIndex& parent) const override { return parent.isValid() ? 0 : 3000; }
+        QVariant data(const QModelIndex& index, int role) const override {
+            if (role == Qt::DisplayRole)
+                return QString::number(index.row());
+            if (role == NListViewType::SubtitleRole && index.row() % 3 == 0)
+                return QStringLiteral("subtitle");
+            return {};
+        }
+        Qt::ItemFlags flags(const QModelIndex& index) const override {
+            ++flagReads;
+            return index.row() == 1003 ? Qt::NoItemFlags : QAbstractListModel::flags(index);
+        }
+        mutable int flagReads = 0;
+    } model;
+
+    NListView view;
+    view.resize(320, 280);
+    view.setModel(&model);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    view.setRowHidden(1001, true);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    view.selectAll();
+    view.selectionModel()->select(model.index(1004), QItemSelectionModel::Deselect);
+    view.scrollTo(model.index(1000), QAbstractItemView::PositionAtTop);
+    view.verticalScrollBar()->setValue(view.verticalScrollBar()->value() + 13);
+    const QRect first = view.visualRect(model.index(1000));
+    QVERIFY(first.top() < 0 && first.bottom() > 0);
+    QVERIFY(view.viewport()->rect().intersects(view.visualRect(model.index(1004))));
+
+    model.flagReads = 0;
+    const QImage scrolled = view.viewport()->grab().toImage();
+    QVERIFY2(model.flagReads < 256, qPrintable(QString::number(model.flagReads)));
+
+    // A stationary reorderable list must paint the same partial, disabled and deselected rows.
+    view.setReorderEnabled(true);
+    QCOMPARE(view.viewport()->grab().toImage(), scrolled);
+    view.setSelectionIndicatorVisible(false);
+    QVERIFY(view.viewport()->grab().toImage() != scrolled);
 }
 
 void tst_NListView::sectionHeaderIncreasesRowHeight() {
