@@ -132,6 +132,7 @@ class tst_NTreeView : public QObject {
     void customStyleIsDestroyedWithView();
     void multiColumnContentsAndEditorStayInsideCell();
     void repeatedCheckUsesLastRequestedState();
+    void sharedSelectionUsesFirstSelectableItem();
 };
 
 void tst_NTreeView::clearAndRefillAfterRightClick_data() {
@@ -730,6 +731,37 @@ void tst_NTreeView::repeatedCheckUsesLastRequestedState() {
     QTRY_COMPARE(folder->checkState(), Qt::Unchecked);
     QCOMPARE(folder->child(0)->checkState(), Qt::Unchecked);
     QCOMPARE(folder->child(999)->checkState(), Qt::Unchecked);
+}
+
+void tst_NTreeView::sharedSelectionUsesFirstSelectableItem() {
+    class Model : public QStandardItemModel {
+      public:
+        mutable int queries{0};
+        Qt::ItemFlags flags(const QModelIndex& index) const override {
+            ++queries;
+            return QStandardItemModel::flags(index);
+        }
+    } model;
+    populate(model, 4000);
+    QItemSelectionModel selection(&model);
+    NTreeView view;
+    view.setModel(&model);
+    view.setSelectionModel(&selection);
+    showTree(view);
+    selection.setCurrentIndex(model.index(0, 0), QItemSelectionModel::NoUpdate);
+    const QItemSelection range(model.index(1, 0), model.index(3999, 0));
+    selection.select(range, QItemSelectionModel::ClearAndSelect);
+    model.queries = 0;
+    QVERIFY(hasMarkAt(view, model.index(1, 0)));
+    QVERIFY2(model.queries < 400, "Drawing one selection mark should not visit all 3999 selected items");
+
+    selection.clearSelection();
+    model.item(1)->setEnabled(false);
+    model.item(2)->setSelectable(false);
+    selection.select(range, QItemSelectionModel::ClearAndSelect);
+    const QModelIndex first = selection.selectedIndexes().first();
+    QCOMPARE(first, model.index(3, 0));
+    QVERIFY(hasMarkAt(view, first));
 }
 
 QTEST_MAIN(tst_NTreeView)

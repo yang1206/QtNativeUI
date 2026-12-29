@@ -23,6 +23,19 @@ constexpr qreal kTreeMarkWidth  = 3.0;
 constexpr qreal kTreeMarkHeight = 16.0;
 constexpr qreal kTreeMarkInset  = 4.0;
 constexpr int   kExpandRevealMs = 150;
+
+QModelIndex firstSelectedIndex(const QItemSelectionModel* selection) {
+    // A shared selection can span many rows even in a single-selection view.
+    // A range starts at its top left unless Qt filters that item out.
+    const auto ranges = selection->selection();
+    if (ranges.size() == 1 && ranges.first().isValid()) {
+        const QModelIndex first = ranges.first().topLeft();
+        const auto flags = first.flags();
+        if ((flags & Qt::ItemIsSelectable) && (flags & Qt::ItemIsEnabled))
+            return first;
+    }
+    return selection->selectedIndexes().value(0);
+}
 } // namespace
 
 NTreeViewPrivate::NTreeViewPrivate(QObject* parent) : QObject(parent) {}
@@ -163,8 +176,7 @@ void NTreeViewPrivate::updateSelectionMark() {
     if (current.isValid() && q->selectionBehavior() == QAbstractItemView::SelectRows)
         current = current.sibling(current.row(), 0);
     if (!current.isValid() || !selection->isSelected(current)) {
-        const QModelIndexList rows = selection->selectedIndexes();
-        current = rows.isEmpty() ? QModelIndex() : rows.first();
+        current = firstSelectedIndex(selection);
         if (current.isValid() && q->selectionBehavior() == QAbstractItemView::SelectRows)
             current = current.sibling(current.row(), 0);
     }
