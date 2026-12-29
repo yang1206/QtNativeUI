@@ -237,6 +237,7 @@ class TestNNavigation : public QObject {
     void moveExpandedGroupAcrossCompactMode();
     void decorativeNodesDoNotNavigate();
     void accessibleTreeSelectionFollowsLogicalOrder();
+    void accessibleFooterSelectionFollowsLogicalOrder();
     void decorativeNodeStateAndStructure();
     void decorativeNodesInCompactMenu();
     void decorativeNodePainting_data();
@@ -2573,6 +2574,49 @@ void TestNNavigation::accessibleTreeSelectionFollowsLogicalOrder() {
     verify({"Second", "Last"});
     bar.collapseNavigationNode(group);
     verify({"Last"});
+    verify({});
+#else
+    QSKIP("Requires QAccessibleSelectionInterface");
+#endif
+}
+
+void TestNNavigation::accessibleFooterSelectionFollowsLogicalOrder() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    NNavigationBar bar;
+    bar.setAnimationEnabled(false);
+    QString first, second, third, last;
+    bar.addFooterNode("First", first, 0, icon);
+    bar.addFooterNode("Second", second, 0, icon);
+    bar.addFooterNode("Third", third, 0, icon);
+    bar.addFooterNode("Last", last, 0, icon);
+    auto* footer = bar.findChild<QListView*>("navigationFooterView");
+    QVERIFY(footer);
+    auto* root = QAccessible::queryAccessibleInterface(footer);
+    QVERIFY(root);
+    auto* selection = root->selectionInterface();
+    QVERIFY(selection);
+    auto* model = footer->model();
+    auto* selected = footer->selectionModel();
+    auto verify = [&](const QStringList& names) {
+        QCOMPARE(selection->selectedItemCount(), names.size());
+        const auto items = selection->selectedItems();
+        QCOMPARE(items.size(), names.size());
+        for (int i = 0; i < names.size(); ++i) {
+            QCOMPARE(items.at(i)->text(QAccessible::Name), names.at(i));
+            QVERIFY(items.at(i)->state().selected);
+        }
+    };
+    verify({});
+    selected->select(model->index(3, 0), QItemSelectionModel::ClearAndSelect);
+    selected->select(QItemSelection(model->index(0, 0), model->index(2, 0)), QItemSelectionModel::Select);
+    verify({"First", "Second", "Third", "Last"});
+    bar.setNodeVisible(second, false);
+    verify({"First", "Third", "Last"});
+    QCOMPARE(bar.moveNavigationNode(last, 0), NNavigationType::Success);
+    verify({"Last", "First", "Third"});
+    bar.removeNavigationNode(first);
+    verify({"Last", "Third"});
+    selected->clearSelection();
     verify({});
 #else
     QSKIP("Requires QAccessibleSelectionInterface");

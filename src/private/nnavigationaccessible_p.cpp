@@ -157,12 +157,8 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
         return m_view->hasFocus() ? indexes().indexOf(m_view->currentIndex()) : -1;
     }
 #if QTNATIVEUI_HAS_ACCESSIBLE_SELECTION_INTERFACE
-    int selectedItemCount() const override {
-        return m_tree ? collectSelection(nullptr) : LogicalItemAccessibleAdapter::selectedItemCount();
-    }
+    int selectedItemCount() const override { return collectSelection(nullptr); }
     QList<QAccessibleInterface*> selectedItems() const override {
-        if (!m_tree)
-            return LogicalItemAccessibleAdapter::selectedItems();
         QList<QAccessibleInterface*> items;
         collectSelection(&items);
         return items;
@@ -215,6 +211,9 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
         int count = 0;
         for (int i = 0; i < rows.size(); ++i) {
             if (!selection->isSelected(rows.at(i)))
+                continue;
+            // Footer nodes come from the model's UserRole, not the index itself.
+            if (!m_tree && !nodeAt(i))
                 continue;
             ++count;
             if (items) {
