@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QStyleOptionViewItem>
 #include <QVariantAnimation>
+#include <typeinfo>
 
 #include <QtNativeUI/NListView.h>
 #include <QtNativeUI/NTheme.h>
@@ -119,7 +120,27 @@ int NListViewDragReorderController::dropIndicatorRow(const QPoint& viewportPos) 
     if (!m_view || !m_view->model())
         return 0;
     const int count = m_view->model()->rowCount();
-    for (int row = 0; row < count; ++row) {
+    int first = 0;
+    if (typeid(*m_view) == typeid(NListView) && m_view->viewMode() == QListView::ListMode
+        && m_view->flow() == QListView::TopToBottom && !m_view->isWrapping()
+        && m_view->movement() == QListView::Static && m_view->layoutMode() == QListView::SinglePass
+        && !m_view->gridSize().isValid() && m_view->spacing() == 0
+        && m_view->modelColumn() == 0 && !m_view->rootIndex().isValid()) {
+        // In a single vertical list all preceding rows end above this hit.
+        // A row still animating downwards can cross the pointer, even after
+        // changing direction. Include it and keep the original centre test.
+        const QRect viewport = m_view->viewport()->rect();
+        const QPoint probe(viewport.center().x(), qMin(viewportPos.y(), viewport.bottom()));
+        const QModelIndex hit = m_view->indexAt(probe);
+        if (hit.isValid() && m_view->layoutVisualRect(hit).contains(probe)) {
+            first = hit.row();
+            for (auto it = m_offsets.cbegin(); it != m_offsets.cend(); ++it) {
+                if (it.value() > 0)
+                    first = qMin(first, it.key());
+            }
+        }
+    }
+    for (int row = first; row < count; ++row) {
         if (row == m_sourceRow)
             continue;
         const QRect rect = displacedLayoutRect(row);
