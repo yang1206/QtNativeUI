@@ -7,6 +7,11 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <typeinfo>
+
+namespace {
+constexpr int badgeOverflow = 100;
+}
 
 Q_PROPERTY_CREATE_Q_CPP(NPivot, int, ItemSpacing)
 Q_PROPERTY_CREATE_Q_CPP(NPivot, int, IconSpacing)
@@ -298,9 +303,14 @@ void NPivot::setItemBadge(int index, int count) {
     if (index < 0 || index >= d->_items.size()) {
         return;
     }
-    d->_items[index].badge = count;
-    d->_items[index].showBadge = count > 0;
-    update();
+    auto& item = d->_items[index];
+    const int previous = item.badge;
+    item.badge = count;
+    item.showBadge = count > 0;
+
+    // 内置徽章只显示空白、1 至 99 和 99+。子类可能绘制完整计数。
+    if (typeid(*this) != typeid(NPivot) || qBound(0, previous, badgeOverflow) != qBound(0, count, badgeOverflow))
+        update();
 }
 
 int NPivot::itemBadge(int index) const {
@@ -312,18 +322,12 @@ int NPivot::itemBadge(int index) const {
 }
 
 void NPivot::clearItemBadge(int index) {
-    Q_D(NPivot);
-    if (index < 0 || index >= d->_items.size()) {
-        return;
-    }
-    d->_items[index].badge = 0;
-    d->_items[index].showBadge = false;
-    update();
+    setItemBadge(index, 0);
 }
 
 void NPivot::setItemEnabled(int index, bool enabled) {
     Q_D(NPivot);
-    if (index < 0 || index >= d->_items.size()) {
+    if (index < 0 || index >= d->_items.size() || d->_items[index].enabled == enabled) {
         return;
     }
     d->_items[index].enabled = enabled;
@@ -761,7 +765,7 @@ void NPivot::drawBadge(QPainter* painter, const QRect& itemRect, int badge) {
     
     if (badge <= 0) return;
 
-    QString badgeText = badge > 99 ? "99+" : QString::number(badge);
+    QString badgeText = badge >= badgeOverflow ? "99+" : QString::number(badge);
     QFont badgeFont = font();
     badgeFont.setPointSize(qMax(8, badgeFont.pointSize() - 2));
     badgeFont.setBold(true);
