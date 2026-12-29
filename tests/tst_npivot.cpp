@@ -1,0 +1,81 @@
+#include <QImage>
+#include <QMouseEvent>
+#include <QPropertyAnimation>
+#include <QTest>
+#include <QtNativeUI/NPivot.h>
+
+namespace {
+class RightWidget : public QWidget {
+  public:
+    QSize sizeHint() const override {
+        ++measurements;
+        return {42, 20};
+    }
+    mutable int measurements = 0;
+};
+} // namespace
+
+class TestNPivot : public QObject {
+    Q_OBJECT
+
+  private slots:
+    void layoutAndHitTesting_data() {
+        QTest::addColumn<int>("alignment");
+        QTest::addColumn<int>("offset");
+        QTest::newRow("left") << int(NPivotType::Left) << 0;
+        QTest::newRow("center") << int(NPivotType::Center) << 25;
+        QTest::newRow("right") << int(NPivotType::Right) << 51;
+    }
+
+    void layoutAndHitTesting() {
+        QFETCH(int, alignment);
+        QFETCH(int, offset);
+        NPivot      pivot;
+        RightWidget right;
+        pivot.addRightWidget(&right, 7);
+        pivot.setAlignment(static_cast<NPivotType::Alignment>(alignment));
+        pivot.setItemFont(QFont(QStringLiteral("Sans Serif"), 10));
+        pivot.setItemSpacing(13);
+        pivot.setIconSpacing(5);
+        QPixmap icon(16, 16);
+        icon.fill(Qt::magenta);
+        for (int i = 0; i < 32; ++i) {
+            pivot.addItem(i % 2 ? QIcon(icon) : QIcon(), QString::number(i));
+            if (i % 3 == 0)
+                pivot.setItemBadge(i, i + 1);
+        }
+        const int total = pivot.sizeHint().width();
+        pivot.resize(total + 51 + right.sizeHint().width() + 7, 40);
+        pivot.show();
+        QCoreApplication::processEvents();
+
+        const int last = pivot.count() - 1;
+        const int lastWidth =
+            16 + pivot.getIconSpacing() + QFontMetrics(pivot.itemFont()).horizontalAdvance(pivot.itemText(last));
+        const int x = offset + total - lastWidth;
+        QImage image(pivot.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        right.measurements = 0;
+        pivot.render(&image);
+        // Measuring the right area once per item would repeat the whole alignment calculation.
+        QVERIFY(right.measurements <= 1);
+        QCOMPARE(image.pixelColor(x + 8, 18), QColor(Qt::magenta));
+
+        const QPoint pos(x + lastWidth - 1, 20);
+        QMouseEvent  move(QEvent::MouseMove, pos, pivot.mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        right.measurements = 0;
+        QCoreApplication::sendEvent(&pivot, &move);
+        QVERIFY(right.measurements <= 2);
+        QTest::mouseClick(&pivot, Qt::LeftButton, Qt::NoModifier, QPoint(x - 1, 20));
+        QCOMPARE(pivot.currentIndex(), 0);
+        QTest::mouseClick(&pivot, Qt::LeftButton, Qt::NoModifier, pos);
+        QCOMPARE(pivot.currentIndex(), last);
+        for (auto* animation : pivot.findChildren<QPropertyAnimation*>())
+            animation->setCurrentTime(animation->duration());
+        QCOMPARE(pivot.indicatorX(), qreal(x));
+        QCOMPARE(pivot.indicatorWidth(), qreal(lastWidth));
+    }
+};
+
+QTEST_MAIN(TestNPivot)
+#include "tst_npivot.moc"

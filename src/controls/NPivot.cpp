@@ -535,9 +535,11 @@ void NPivot::paintEvent(QPaintEvent* event) {
     QFontMetrics fm(normalFont);
     int          textY = (height() - d->_pIndicatorHeight - fm.height()) / 2 + fm.ascent();
 
+    int x = getAlignmentOffset();
     for (int i = 0; i < d->_items.size(); ++i) {
-        QRect itemRect = this->itemRect(i);
-        int   currentX = itemRect.x();
+        const QRect itemRect(x, 0, itemWidth(i), height());
+        int         currentX = x;
+        x += itemRect.width() + d->_pItemSpacing;
 
         // 绘制图标
         if (!d->_items[i].icon.isNull()) {
@@ -645,10 +647,13 @@ int NPivot::itemAtPos(const QPoint& pos) const {
         return -1;
     }
 
+    int x = getAlignmentOffset();
     for (int i = 0; i < d->_items.size(); ++i) {
-        if (itemRect(i).contains(pos)) {
+        const QRect rect(x, 0, itemWidth(i), height());
+        if (rect.contains(pos)) {
             return i;
         }
+        x += rect.width() + d->_pItemSpacing;
     }
     return -1;
 }
