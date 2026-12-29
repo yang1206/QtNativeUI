@@ -2,7 +2,6 @@
 #include <QAccessible>
 #include <QProxyStyle>
 #include <QAbstractItemModelTester>
-#include <QElapsedTimer>
 #include <QLabel>
 #include <QListView>
 #include <QPointer>
@@ -472,9 +471,8 @@ void TestNNavigation::animationPolicyInterruptions() {
                 || animation->parent()->inherits("NNavigationBarPrivate"))) running = animation;
     }
     if (surface == 4) {
-        QTest::qWait(60);
-        const int width = view.findChild<NNavigationBar*>()->width();
-        QVERIFY(width > view.compactPaneWidth() && width < view.expandedPaneWidth());
+        auto* bar = view.findChild<NNavigationBar*>();
+        QTRY_VERIFY(bar->width() > view.compactPaneWidth() && bar->width() < view.expandedPaneWidth());
     } else {
         QVERIFY(running);
         running->setCurrentTime(running->duration() / 3);
@@ -1887,11 +1885,10 @@ void TestNNavigation::configurablePaneWidths() {
     QCOMPARE(view.currentWidget(), home);
     QCOMPARE(view.historyCount(), 0);
     view.setDisplayMode(NNavigationType::Compact);
-    QTest::qWait(320);
-    QCOMPARE(stack->x(), 92);
+    QTRY_COMPARE(bar->width(), 92);
+    QTRY_COMPARE(stack->x(), 92);
     view.setPaneOpen(true);
-    QTest::qWait(320);
-    QCOMPARE(bar->width(), 210);
+    QTRY_COMPARE(bar->width(), 210);
     QCOMPARE(stack->x(), 92);
     view.setCompactPaneWidth(80);
     QCOMPARE(stack->x(), 80);
@@ -3355,12 +3352,17 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
     QTest::qWait(650);
     if (expanding) view.expandNavigationNode(group);
     else view.collapseNavigationNode(group);
-    QElapsedTimer elapsed;
-    elapsed.start();
-    bool reversed = false;
+    // Sample the group animation at fixed positions, independent of the runner's frame rate.
+    auto* motion = tree->findChild<QVariantAnimation*>(QString(), Qt::FindDirectChildrenOnly);
+    QVERIFY(motion);
+    QCOMPARE(motion->state(), QAbstractAnimation::Running);
     int movingFrames = 0;
     int previousBlue = -1;
-    while (elapsed.elapsed() < 400) {
+    const int reverseFrame = 6;
+    const int frames = 20;
+    for (int i = 0; i <= frames + (reverse ? reverseFrame : 0); ++i) {
+        const int step = reverse && i > reverseFrame ? i - reverseFrame : i;
+        motion->setCurrentTime(motion->duration() * step / frames);
         const QImage frame = tree->viewport()->grab().toImage();
         int lastChild = -1, firstFollowing = frame.height();
         const int witnessLeft = qMax(0, frame.width() - qCeil(40 * frame.devicePixelRatio()));
@@ -3373,20 +3375,19 @@ void TestNNavigation::groupAnimationFramesDoNotOverlap() {
         QVERIFY(firstFollowing < frame.height());
         QVERIFY2(lastChild < firstFollowing,
                  qPrintable(QString("Child reaches y=%1 below following row y=%2 at %3 ms (DPR %4)")
-                                .arg(lastChild).arg(firstFollowing).arg(elapsed.elapsed()).arg(tree->devicePixelRatioF())));
+                                .arg(lastChild).arg(firstFollowing).arg(motion->currentTime()).arg(tree->devicePixelRatioF())));
         if (previousBlue >= 0 && firstFollowing != previousBlue) ++movingFrames;
         previousBlue = firstFollowing;
-        if (reverse && !reversed && elapsed.elapsed() >= 70) {
+        if (reverse && i == reverseFrame) {
             const int top = qRound((tree->visualRect(delegate->group).bottom() + 1) * frame.devicePixelRatio());
             const QRect movingRows(0, top, frame.width(), frame.height() - top);
             if (expanding) view.collapseNavigationNode(group);
             else view.expandNavigationNode(group);
             QCOMPARE(tree->viewport()->grab().toImage().copy(movingRows), frame.copy(movingRows));
-            reversed = true;
+            QCOMPARE(motion->state(), QAbstractAnimation::Running);
         }
-        QTest::qWait(12);
     }
-    // Verify that motion remains enabled without asserting a machine-dependent frame rate.
+    QCOMPARE(motion->state(), QAbstractAnimation::Stopped);
     QVERIFY(movingFrames > 0);
     QCOMPARE(tree->isExpanded(delegate->group), expanding != reverse);
 }

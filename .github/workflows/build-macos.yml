@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   build:
-    # Avoid the saturated ARM64 runner pool while still building both architectures.
-    runs-on: macos-26-intel
+    # Avoid ARM64 queue failures and the GUI hangs on macos-26-intel (runner-images#14773).
+    runs-on: macos-15-intel
 
     steps:
       - uses: actions/checkout@v7
