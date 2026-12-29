@@ -2,7 +2,9 @@
 #define NLISTITEMDELEGATE_P_H
 
 #include <QColor>
+#include <QPointer>
 #include <QStyledItemDelegate>
+#include <QVector>
 
 class NListView;
 class NListViewPrivate;
@@ -31,6 +33,18 @@ class NListItemDelegate : public QStyledItemDelegate {
     int   sectionHeaderHeight() const;
     void  paintSectionHeader(QPainter* painter, const QRect& itemRect, const QString& title,
                              const QColor& textColor) const;
+    void  watchSectionModel(QAbstractItemModel* model) const;
+
+    struct StickySection {
+        int     column{-1};
+        int     rowCount{0};
+        int     start{0};
+        int     next{0};
+        QString title;
+    };
+    mutable StickySection                    m_section;
+    mutable QPointer<QAbstractItemModel>     m_sectionModel;
+    mutable QVector<QMetaObject::Connection> m_sectionConnections;
     NListView*        m_view{nullptr};
     NListViewPrivate* m_data{nullptr};
 };
