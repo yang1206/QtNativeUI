@@ -11,6 +11,14 @@
 #include <QtNativeUI/NPushButton.h>
 #include <QtNativeUI/NSpinBox.h>
 
+namespace {
+void deleteOnDismiss(NFlyout* flyout) {
+    flyout->setAttribute(Qt::WA_DeleteOnClose);
+    // Each demo creates a fresh flyout. Esc and fade-out call hide() without a QWidget close event.
+    QObject::connect(flyout, &NFlyout::closed, flyout, &QObject::deleteLater);
+}
+} // namespace
+
 FlyoutPage::FlyoutPage(QWidget* parent)
     : BasePage("Flyout 浮出控件", "轻量级弹出面板，可以在任意控件旁边显示内容。", parent) {
 
@@ -52,7 +60,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
 
             NFlyout* flyout = new NFlyout(this);
             flyout->setContent(content);
-            flyout->setAttribute(Qt::WA_DeleteOnClose);
+            deleteOnDismiss(flyout);
 
             flyout->setPlacement(pos.position);
 
@@ -138,7 +146,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
 
         NFlyout* flyout = NFlyout::createWithContent(formContent, formFlyoutButton, this);
 
-        flyout->setAttribute(Qt::WA_DeleteOnClose);
+        deleteOnDismiss(flyout);
         flyout->setPlacement(Qt::RightEdge);
 
         connect(submitButton, &NPushButton::clicked, [=]() {
@@ -189,7 +197,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
         NFlyout* flyout = new NFlyout(this);
         flyout->setContent(listContent);
         flyout->setContentsMargins(5, 5, 5, 5);
-        flyout->setAttribute(Qt::WA_DeleteOnClose);
+        deleteOnDismiss(flyout);
         flyout->setPlacement(Qt::BottomEdge);
 
         connect(okButton, &NPushButton::clicked, [=]() {
@@ -221,7 +229,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
         NFlyout* flyout = new NFlyout(this);
         flyout->setContent(calendarContent);
         flyout->setContentsMargins(0, 0, 0, 0);
-        flyout->setAttribute(Qt::WA_DeleteOnClose);
+        deleteOnDismiss(flyout);
         flyout->setPlacement(Qt::BottomEdge);
 
         flyout->showAt(calendarFlyoutButton);
@@ -263,7 +271,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
 
         NFlyout* flyout = new NFlyout(this);
         flyout->setContent(content);
-        flyout->setAttribute(Qt::WA_DeleteOnClose);
+        deleteOnDismiss(flyout);
 
         flyout->setLightBackgroundColor(QColor(240, 240, 255));
         flyout->setDarkBackgroundColor(QColor(30, 30, 45));
@@ -310,7 +318,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
 
         NFlyout* flyout = new NFlyout(this);
         flyout->setContent(content);
-        flyout->setAttribute(Qt::WA_DeleteOnClose);
+        deleteOnDismiss(flyout);
         flyout->setLightDismissMode(NFlyout::On);
 
         flyout->showAt(onButton);
@@ -339,7 +347,7 @@ FlyoutPage::FlyoutPage(QWidget* parent)
 
         NFlyout* flyout = new NFlyout(this);
         flyout->setContent(content);
-        flyout->setAttribute(Qt::WA_DeleteOnClose);
+        deleteOnDismiss(flyout);
 
         flyout->setLightDismissMode(NFlyout::Off);
 
