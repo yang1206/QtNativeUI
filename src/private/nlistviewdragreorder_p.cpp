@@ -170,7 +170,21 @@ void NListViewDragReorderController::updateDisplacement() {
     const int           srcH    = m_view->layoutVisualRect(model->index(src, 0)).height();
     if (srcH <= 0)
         return;
-    for (int row = 0; row < count; ++row) {
+
+    // Outside the new gap, only previously displaced rows need to return.
+    // Include animations that have started but have not yet published an offset.
+    int first = qMin(src, dst);
+    int end   = qMax(src, dst);
+    const auto includeRows = [&](const auto& rows) {
+        for (auto it = rows.cbegin(); it != rows.cend(); ++it) {
+            first = qMin(first, it.key());
+            end   = qMax(end, it.key() + 1);
+        }
+    };
+    includeRows(m_offsets);
+    includeRows(m_anims);
+    end = qMin(end, count);
+    for (int row = first; row < end; ++row) {
         qreal target = 0.0;
         if (src < dst && row > src && row < dst)
             target = -srcH;

@@ -6,6 +6,7 @@
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QTest>
+#include <QVariantAnimation>
 
 #include <QAbstractItemDelegate>
 
@@ -18,6 +19,7 @@ class tst_NListView : public QObject {
 
   private slots:
     void placeholderWhenEmpty();
+    void reversingDragRestoresDisplacedRows();
     void selectionIndicatorToggle();
     void subtitleIncreasesRowHeight();
     void placeholderAccessibleDescription();
@@ -39,6 +41,51 @@ void tst_NListView::placeholderWhenEmpty() {
     QVERIFY(view.isShowingPlaceholder());
     model->appendRow(new QStandardItem(QStringLiteral("a")));
     QVERIFY(!view.isShowingPlaceholder());
+}
+
+void tst_NListView::reversingDragRestoresDisplacedRows() {
+    QImage direct;
+    for (int progress : {-1, 0, 50, 100}) {
+        QStandardItemModel model;
+        for (int row = 0; row < 12; ++row)
+            model.appendRow(new QStandardItem(QString::number(row)));
+        NListView view;
+        view.resize(360, 480);
+        view.setModel(&model);
+        view.setReorderEnabled(true);
+        view.setSelectionIndicatorAnimated(false);
+        view.show();
+        QApplication::processEvents();
+        auto* viewport = view.viewport();
+        const auto moveTo = [&](int row) {
+            const auto centre = view.visualRect(model.index(row, 0)).center();
+            const QPoint pos = viewport->mapTo(&view, centre) - QPoint(0, 3);
+            QMouseEvent event(QEvent::MouseMove, pos, viewport->mapToGlobal(pos),
+                              Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(viewport, &event);
+            return pos;
+        };
+        const auto advance = [&](int percent) {
+            for (auto* animation : view.findChildren<QVariantAnimation*>()) {
+                if (animation->state() == QAbstractAnimation::Running)
+                    animation->setCurrentTime(animation->duration() * percent / 100);
+            }
+        };
+        QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, view.visualRect(model.index(4, 0)).center());
+        if (progress >= 0) {
+            moveTo(8);
+            advance(progress);
+        }
+        const auto destination = moveTo(1);
+        advance(100);
+        const QImage settled = viewport->grab().toImage();
+        QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, destination);
+        QCOMPARE(model.item(1)->text(), QStringLiteral("4"));
+        if (progress < 0)
+            direct = settled;
+        else
+            QCOMPARE(settled, direct);
+    }
 }
 
 void tst_NListView::selectionIndicatorToggle() {
