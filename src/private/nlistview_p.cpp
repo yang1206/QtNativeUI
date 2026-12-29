@@ -41,6 +41,7 @@ QColor NListViewPrivate::backgroundColor() const {
 void NListViewPrivate::initStyle() {
     Q_Q(NListView);
     style = new NListViewStyle();
+    style->setParent(q);
     q->setStyle(style);
     updateStyle();
 }

@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QPointer>
+#include <QProxyStyle>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QTest>
@@ -28,6 +30,7 @@ class tst_NListView : public QObject {
     void sectionHeaderIncreasesRowHeight();
     void iconModeSizeHintUsesGrid();
     void stickySectionHeaderAfterScroll();
+    void viewReleasesItsProxyStyle();
 };
 
 void tst_NListView::placeholderWhenEmpty() {
@@ -181,6 +184,21 @@ void tst_NListView::stickySectionHeaderAfterScroll() {
     view.viewport()->repaint();
     QVERIFY(view.visualRect(model->index(0, 0)).bottom() < 0);
     QVERIFY(view.visualRect(model->index(5, 0)).top() <= 0);
+}
+
+void tst_NListView::viewReleasesItsProxyStyle() {
+    QPointer<QStyle> applicationStyle = QApplication::style();
+    QPointer<QProxyStyle> proxy;
+    {
+        NListView view;
+        // style() may return Qt's stylesheet wrapper instead of the view's proxy.
+        proxy = view.findChild<QProxyStyle*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(proxy);
+        QVERIFY(proxy != applicationStyle.data());
+    }
+    QVERIFY(proxy.isNull());
+    QVERIFY(applicationStyle);
+    QCOMPARE(QApplication::style(), applicationStyle.data());
 }
 
 QTEST_MAIN(tst_NListView)
