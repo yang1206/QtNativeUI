@@ -80,6 +80,7 @@ class tst_NLineEdit : public QObject {
     void testMaxLength();
     void testPlaceholderText();
     void testEchoMode();
+    void suggestionRemovalOrder_data();
     void suggestionRemovalOrder();
     void testValidator();
     void testInputMask();
@@ -399,14 +400,21 @@ void tst_NLineEdit::testPlaceholderText() {
     QCOMPARE(lineEdit.placeholderText(), QString("Placeholder"));
 }
 
+void tst_NLineEdit::suggestionRemovalOrder_data() {
+    QTest::addColumn<bool>("nested");
+    QTest::newRow("direct") << false;
+    QTest::newRow("nested") << true;
+}
+
 void tst_NLineEdit::suggestionRemovalOrder() {
+    QFETCH(bool, nested);
     NAutoSuggestBox box;
     const auto a = box.addSuggestion("same");
     const auto b = box.addSuggestion("same");
     const auto c = box.addSuggestion("same");
     const auto d = box.addSuggestion("same");
     const auto item = [&](const QString& key) -> QObject* {
-        for (auto* child : box.children())
+        for (auto* child : box.findChildren<QObject*>())
             if (child->property("pKey").toString() == key)
                 return child;
         return nullptr;
@@ -419,6 +427,7 @@ void tst_NLineEdit::suggestionRemovalOrder() {
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(!item(b) && !item(c));
     // The next expected row contains d, but an earlier item now has that key too.
+    first->setParent(nested ? new QObject(&box) : &box);
     {
         const QSignalBlocker blocked(first.data());
         QVERIFY(first->setProperty("pKey", d));

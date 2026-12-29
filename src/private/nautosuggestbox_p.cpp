@@ -34,8 +34,12 @@ void NAutoSuggestion::setKey(const QString& key) {
         return;
     // A property write may introduce duplicate IDs. Preserve first-match
     // order even if the caller has blocked the change notification.
-    if (auto* box = qobject_cast<NAutoSuggestBox*>(parent()))
-        NAutoSuggestBoxPrivate::disableRemovalHint(box);
+    for (auto* owner = parent(); owner; owner = owner->parent()) {
+        if (auto* box = qobject_cast<NAutoSuggestBox*>(owner)) {
+            NAutoSuggestBoxPrivate::disableRemovalHint(box);
+            break;
+        }
+    }
     _pKey = key;
     emit pKeyChanged();
 }
