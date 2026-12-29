@@ -98,6 +98,7 @@ class tst_NTableView : public QObject {
     void f2IgnoredWhenEditDisabled();
     void themeChangeKeepsLayout();
     void paintAndReplaceModel();
+    void selectedCellsSkipOffscreenRowChecks();
 
   private:
     NTableView*        m_table = nullptr;
@@ -379,6 +380,37 @@ void tst_NTableView::paintAndReplaceModel() {
     m_table->setModel(m_model);
     m_table->setPlaceholderText(QString());
     QVERIFY(!m_table->isShowingPlaceholder());
+}
+
+void tst_NTableView::selectedCellsSkipOffscreenRowChecks() {
+    class Model : public QAbstractTableModel {
+      public:
+        mutable int queries = 0;
+        int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : 5; }
+        int columnCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : 4096; }
+        QVariant data(const QModelIndex&, int) const override { return {}; }
+        Qt::ItemFlags flags(const QModelIndex& index) const override {
+            ++queries;
+            return QAbstractTableModel::flags(index);
+        }
+    } model;
+    NTableView table;
+    table.resize(480, 240);
+    table.setModel(&model);
+    table.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    table.horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    table.selectAll();
+    table.scrollTo(model.index(1, 2048), QAbstractItemView::PositionAtCenter);
+    QCoreApplication::processEvents();
+    QVERIFY(table.columnAt(0) > 0);
+    model.queries = 0;
+    const auto selected = table.viewport()->grab().toImage();
+    QVERIFY(!selected.isNull());
+    QVERIFY2(model.queries < 1000, "Selected cells should not each scan all 4096 columns");
+    table.clearSelection();
+    QVERIFY(table.viewport()->grab().toImage() != selected);
 }
 
 QTEST_MAIN(tst_NTableView)
