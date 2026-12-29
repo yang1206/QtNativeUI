@@ -105,6 +105,8 @@ void NAutoSuggestBoxPrivate::setupUI() {
     _delegate = new NAutoSuggestDelegate(q);
     _listView->setModel(_model);
     _listView->setItemDelegate(_delegate);
+    // The delegate paints text and icons itself. All rows share the same 40 px size hint.
+    _listView->setUniformItemSizes(true);
     _listView->installEventFilter(this);
     _popup->hide();
 

@@ -7,17 +7,20 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QKeyEvent>
+#include <QListView>
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
 #include <QSignalSpy>
 #include <QStyleFactory>
+#include <QStyleOptionViewItem>
 #include <QTest>
 #include <QTimer>
 #include <QValidator>
 
 #include <algorithm>
 
+#include <QtNativeUI/NAutoSuggestBox.h>
 #include <QtNativeUI/NLineEdit.h>
 #include <QtNativeUI/NDoubleSpinBox.h>
 #include <QtNativeUI/NMenu.h>
@@ -98,6 +101,7 @@ class tst_NLineEdit : public QObject {
     void testAddAction();
     void testContextMenu();
     void multilineSelectAllMenu();
+    void suggestionRowSizes();
     void inputPerformance();
 
     // NLineEdit特有功能测试
@@ -712,6 +716,30 @@ void tst_NLineEdit::multilineSelectAllMenu() {
     };
     check(rich);
     check(plain);
+}
+
+void tst_NLineEdit::suggestionRowSizes() {
+    QWidget host;
+    NAutoSuggestBox box(&host);
+    box.resize(320, 35);
+    box.addSuggestion("Item");
+    box.addSuggestion(NRegularIconType::Search12Regular, QStringLiteral("Item ") + QString(200, 'x'));
+    box.addSuggestion(NFilledIconType::Search12Filled, QStringLiteral("Item 搜索"));
+    box.setText("Item");
+
+    auto* list = host.findChild<QListView*>();
+    QVERIFY(list);
+    QVERIFY(list->uniformItemSizes());
+    QCOMPARE(list->model()->rowCount(), 3);
+    QStyleOptionViewItem option;
+    option.initFrom(list);
+    const QSize expected = list->itemDelegate()->sizeHint(option, list->model()->index(0, 0));
+    QCOMPARE(expected.height(), 40);
+    for (int row = 0; row < list->model()->rowCount(); ++row) {
+        const auto index = list->model()->index(row, 0);
+        QCOMPARE(list->itemDelegate()->sizeHint(option, index), expected);
+        QCOMPARE(list->visualRect(index).height(), 40);
+    }
 }
 
 void tst_NLineEdit::inputPerformance() {
