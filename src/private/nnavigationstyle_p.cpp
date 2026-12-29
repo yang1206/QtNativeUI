@@ -40,6 +40,14 @@ NNavigationStyle::NNavigationStyle(QStyle* style) : QProxyStyle(style) {
 
 NNavigationStyle::~NNavigationStyle() {}
 
+int NNavigationStyle::styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget,
+                               QStyleHintReturn* result) const {
+    // The router owns selection. Arrow keys still move focus in the NoSelection tree.
+    if (hint == SH_ItemView_MovementWithoutUpdatingSelection && widget == _pNavigationView)
+        return 1;
+    return QProxyStyle::styleHint(hint, option, widget, result);
+}
+
 void NNavigationStyle::drawPrimitive(PrimitiveElement    element,
                                      const QStyleOption* option,
                                      QPainter*           painter,

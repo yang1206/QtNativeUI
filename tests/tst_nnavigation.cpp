@@ -2529,6 +2529,9 @@ void TestNNavigation::decorativeNodesDoNotNavigate() {
     tree->setCurrentIndex(model->index(0, 0));
     QTest::keyClick(tree, Qt::Key_Down);
     QCOMPARE(tree->currentIndex(), model->index(3, 0));
+    QCOMPARE(view.currentWidget(), home);
+    QCOMPARE(selected.size(), 0);
+    QVERIFY(tree->selectionModel()->isSelected(model->index(0, 0)));
     QTest::keyClick(tree, Qt::Key_Return);
     QCOMPARE(view.currentWidget(), page);
     QCOMPARE(invoked.size(), 1);

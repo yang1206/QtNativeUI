@@ -316,7 +316,9 @@ int NComboBoxStyle::styleHint(StyleHint           hint,
                               const QStyleOption* option,
                               const QWidget*      widget,
                               QStyleHintReturn*   result) const {
-    if (hint == SH_ComboBox_Popup && qobject_cast<const NComboBox*>(widget))
+    // Our list popup must close synchronously. The macOS menu flash defers
+    // hidePopup() and toggles the old selection after callers can reopen it.
+    if ((hint == SH_ComboBox_Popup || hint == SH_Menu_FlashTriggeredItem) && qobject_cast<const NComboBox*>(widget))
         return 0;
     return QProxyStyle::styleHint(hint, option, widget, result);
 }
