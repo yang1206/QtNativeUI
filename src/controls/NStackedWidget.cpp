@@ -3,6 +3,7 @@
 
 #include <QPainter>
 #include <QPen>
+#include <typeinfo>
 
 NStackedWidget::NStackedWidget(QWidget* parent) : QStackedWidget(parent) {
     m_borderRadius = 10;
@@ -31,15 +32,16 @@ NStackedWidget::~NStackedWidget() {
 }
 
 void NStackedWidget::setBackGroundColor(QColor color) {
-    // 只跳过完全一致的 RGB 值。其他颜色空间转换到 RGB 时可能损失精度。
-    if (m_background.spec() == QColor::Rgb && color.spec() == QColor::Rgb && m_background.rgba64() == color.rgba64())
+    // 派生控件可能依赖同值设置刷新自绘内容。其他颜色空间转换到 RGB 时可能损失精度。
+    if (m_background.spec() == QColor::Rgb && color.spec() == QColor::Rgb && m_background.rgba64() == color.rgba64()
+        && typeid(*this) == typeid(NStackedWidget))
         return;
     m_background = color;
     update();
 }
 
 void NStackedWidget::setBorderRadius(int radius) {
-    if (m_borderRadius == radius)
+    if (m_borderRadius == radius && typeid(*this) == typeid(NStackedWidget))
         return;
     m_borderRadius = radius;
     update();
