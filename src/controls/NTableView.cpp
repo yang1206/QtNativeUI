@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QRegion>
 #include <QStyledItemDelegate>
 #include <QTimer>
 
@@ -878,17 +879,36 @@ void NTableView::setHoveredRow(int row) {
     d->hoveredRow      = row;
     if (!viewport())
         return;
-    QRect      dirty;
+    QRegion    dirty;
     const auto includeRow = [this, &dirty](int candidate) {
         if (!model() || candidate < 0 || candidate >= model()->rowCount())
             return;
         const QRect rowRect(0, rowViewportPosition(candidate), viewport()->width(), rowHeight(candidate));
-        dirty = dirty.isNull() ? rowRect : dirty.united(rowRect);
+        dirty += rowRect.adjusted(0, -1, 0, 1);
     };
     includeRow(previous);
     includeRow(d->hoveredRow);
-    if (!dirty.isNull())
-        viewport()->update(dirty.adjusted(0, -1, 0, 1));
+    // 跨行单元格的悬停背景可能延伸到两行之间。列隐藏或表头重排时保留原来的重绘范围。
+    const auto needsContinuousUpdate = [&]() {
+        const auto* header = horizontalHeader();
+        if (header->sectionsHidden() || header->sectionsMoved() || verticalHeader()->sectionsMoved())
+            return true;
+        const int right = viewport()->width() - 1;
+        const int first = columnAt(header->isRightToLeft() ? right : 0);
+        const int last  = columnAt(header->isRightToLeft() ? 0 : right);
+        if (first < 0)
+            return true;
+        const int end = last < 0 ? header->count() : last + 1;
+        for (int column = first; column < end; ++column) {
+            if (rowSpan(previous, column) > 1 || rowSpan(row, column) > 1)
+                return true;
+        }
+        return false;
+    };
+    if (dirty.rectCount() > 1 && needsContinuousUpdate())
+        dirty = dirty.boundingRect();
+    if (!dirty.isEmpty())
+        viewport()->update(dirty);
 }
 
 void NTableView::updateAutomaticAccessibleDescription() {

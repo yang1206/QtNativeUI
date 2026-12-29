@@ -5,6 +5,8 @@
 #include <QAbstractTableModel>
 #include <QApplication>
 #include <QHeaderView>
+#include <QMouseEvent>
+#include <QPaintEvent>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QTest>
@@ -92,6 +94,7 @@ class tst_NTableView : public QObject {
     void sortingWithStandardModel();
     void sortingWithCustomModel();
     void rowSelection();
+    void hoverJumpRepaintsOnlyAffectedRows();
     void placeholder();
     void editingWithLineEdit();
     void f2StartsEditWhenEnabled();
@@ -297,6 +300,43 @@ void tst_NTableView::rowSelection() {
     m_table->setCurrentIndex(index);
     QVERIFY(m_table->selectionModel()->isRowSelected(1, QModelIndex()));
     QCOMPARE(m_table->currentIndex().row(), 1);
+}
+
+void tst_NTableView::hoverJumpRepaintsOnlyAffectedRows() {
+    class HoverTable : public NTableView {
+      public:
+        QRegion painted;
+        void paintEvent(QPaintEvent* event) override {
+            painted += event->region();
+            NTableView::paintEvent(event);
+        }
+    };
+
+    QStandardItemModel model(20, 3);
+    HoverTable table;
+    table.resize(480, 460);
+    table.setModel(&model);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    const auto center = [&](int row) { return table.visualRect(model.index(row, 1)).center(); };
+    const auto hover = [&](int row) {
+        const QPoint pos = center(row);
+        QMouseEvent move(QEvent::MouseMove, pos, table.viewport()->mapToGlobal(pos),
+                         Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(table.viewport(), &move);
+        QApplication::processEvents();
+    };
+    hover(1);
+    table.painted = QRegion();
+    hover(8);
+    QTRY_VERIFY(table.painted.contains(center(1)) && table.painted.contains(center(8)));
+    QVERIFY(!table.painted.contains(center(4)));
+
+    table.setSpan(1, 0, 5, 1);
+    hover(1);
+    table.painted = QRegion();
+    hover(8);
+    QTRY_VERIFY(table.painted.contains(QPoint(table.columnViewportPosition(0) + 10, center(4).y())));
 }
 
 void tst_NTableView::placeholder() {
