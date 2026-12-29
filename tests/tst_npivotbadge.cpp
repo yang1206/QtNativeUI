@@ -49,11 +49,6 @@ class tst_NPivotBadge : public QObject {
         view.clearItemBadge(0);
         QCOMPARE(view.itemBadge(0), 0);
         QVERIFY(!changed());
-        view.setItemEnabled(0, false);
-        QVERIFY(!view.isItemEnabled(0));
-        QVERIFY(changed());
-        view.setItemEnabled(0, false);
-        QVERIFY(!changed());
     }
 
     void subclassCanPaintFullCounts() {
@@ -69,6 +64,27 @@ class tst_NPivotBadge : public QObject {
         view.setItemBadge(0, 101);
         QCoreApplication::sendPostedEvents(&view, QEvent::UpdateRequest);
         QVERIFY(updates.requests > 0);
+    }
+
+    void subclassRepaintsOnRepeatedEnabledState() {
+        struct CustomPivot : NPivot {
+            int marker = 0;
+            int paintedMarker = -1;
+            void paintEvent(QPaintEvent* event) override {
+                NPivot::paintEvent(event);
+                paintedMarker = marker;
+            }
+        };
+        CustomPivot view;
+        view.addItem(QStringLiteral("Inbox"));
+        view.show();
+        QTRY_COMPARE(view.paintedMarker, 0);
+        QCoreApplication::sendPostedEvents(&view, QEvent::UpdateRequest);
+
+        view.marker = 1;
+        view.setItemEnabled(0, true);
+        QCoreApplication::sendPostedEvents(&view, QEvent::UpdateRequest);
+        QCOMPARE(view.paintedMarker, 1);
     }
 };
 

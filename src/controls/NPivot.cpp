@@ -327,7 +327,7 @@ void NPivot::clearItemBadge(int index) {
 
 void NPivot::setItemEnabled(int index, bool enabled) {
     Q_D(NPivot);
-    if (index < 0 || index >= d->_items.size() || d->_items[index].enabled == enabled) {
+    if (index < 0 || index >= d->_items.size()) {
         return;
     }
     d->_items[index].enabled = enabled;
