@@ -129,6 +129,7 @@ class tst_NTreeView : public QObject {
     void revealGeometryAndAnimationSwitch();
     void unrelatedInsertionKeepsReveal();
     void largeRevealVisitsOnlyViewportRows();
+    void collapsedCheckChangeSkipsViewportWalk();
     void customStyleIsDestroyedWithView();
     void multiColumnContentsAndEditorStayInsideCell();
     void repeatedCheckUsesLastRequestedState();
@@ -669,6 +670,40 @@ void tst_NTreeView::largeRevealVisitsOnlyViewportRows() {
     view.rectQueries = 0;
     view.expand(folder->index());
     QVERIFY2(view.rectQueries < 500, "展开动效不应查询视口之外全部 10000 行的几何位置");
+}
+
+void tst_NTreeView::collapsedCheckChangeSkipsViewportWalk() {
+    class Model : public QStandardItemModel {
+      public:
+        mutable int unrelatedRows = 0;
+        QModelIndex parent(const QModelIndex& index) const override {
+            const QModelIndex result = QStandardItemModel::parent(index);
+            if (index.isValid() && !result.isValid() && index.row() > 0)
+                ++unrelatedRows;
+            return result;
+        }
+    } model;
+    auto* folder = checkItem(QStringLiteral("folder"));
+    auto* child = checkItem(QStringLiteral("child"));
+    folder->appendRow(child);
+    model.appendRow(folder);
+    populate(model, 40);
+    NTreeView view;
+    view.setModel(&model);
+    showTree(view, QAbstractItemView::MultiSelection);
+    QVERIFY(!view.isExpanded(folder->index()));
+    model.unrelatedRows = 0;
+    child->setCheckState(Qt::Checked);
+    QCOMPARE(model.unrelatedRows, 0);
+    QTRY_COMPARE(folder->checkState(), Qt::Checked);
+
+    view.setRootIndex(folder->index());
+    QCoreApplication::processEvents();
+    QVERIFY(view.visualRect(child->index()).intersects(view.viewport()->rect()));
+    const auto checked = snapshot(view);
+    child->setCheckState(Qt::Unchecked);
+    QTRY_COMPARE(folder->checkState(), Qt::Unchecked);
+    QVERIFY(snapshot(view) != checked);
 }
 
 void tst_NTreeView::customStyleIsDestroyedWithView() {
