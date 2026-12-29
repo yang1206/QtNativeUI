@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QSet>
 #include <QVariantAnimation>
+#include <typeinfo>
 
 #include <QEasingCurve>
 
@@ -16,10 +17,11 @@
 
 namespace {
 
-QModelIndexList selectedIndexesForViewport(const NListView* view, const QItemSelectionModel* selection) {
-    // Only a continuous vertical layout has a single visible row interval. Dragged
-    // items can also have a ghost rect outside their normal layout position.
-    if (view->flow() != QListView::TopToBottom || view->isWrapping() || view->getReorderEnabled()
+QModelIndexList selectedIndexesForViewport(const NListView* view, const QItemSelectionModel* selection, bool dragging) {
+    // Subclasses can override indexAt/visualRect without Q_OBJECT, and a drag
+    // ghost can outlive the reorder setting. Neither guarantees row order.
+    if (typeid(*view) != typeid(NListView) || dragging || view->getReorderEnabled()
+        || view->flow() != QListView::TopToBottom || view->isWrapping()
         || view->gridSize().isValid() || view->spacing() < 0)
         return selection->selectedIndexes();
 
@@ -313,7 +315,7 @@ void NListViewSelectMarkController::onLayoutChanged() {
         requestViewportUpdate();
 }
 
-void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport) const {
+void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport, bool dragging) const {
     if (!m_view || !viewport || !m_view->getSelectionIndicatorVisible())
         return;
     if (m_view->viewMode() == QListView::IconMode)
@@ -332,7 +334,7 @@ void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport) cons
     if (!selection || !selection->hasSelection())
         return;
     QSet<QPersistentModelIndex> painted;
-    for (const QModelIndex& index : selectedIndexesForViewport(m_view, selection)) {
+    for (const QModelIndex& index : selectedIndexesForViewport(m_view, selection, dragging)) {
         if (!index.isValid())
             continue;
         const QPersistentModelIndex key(index);

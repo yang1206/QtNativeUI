@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QMouseEvent>
 #include <QScrollBar>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -27,6 +28,8 @@ class tst_NListView : public QObject {
     void selectionIndicatorSurvivesModelReset();
     void selectionIndicatorAfterRowRemoved();
     void multiSelectionPaintOnlyVisitsVisibleRows();
+    void multiSelectionRespectsCustomRowOrder();
+    void multiSelectionPreservesActiveDragMark();
     void sectionHeaderIncreasesRowHeight();
     void iconModeSizeHintUsesGrid();
     void stickySectionHeaderAfterScroll();
@@ -172,6 +175,75 @@ void tst_NListView::multiSelectionPaintOnlyVisitsVisibleRows() {
     QCOMPARE(view.viewport()->grab().toImage(), scrolled);
     view.setSelectionIndicatorVisible(false);
     QVERIFY(view.viewport()->grab().toImage() != scrolled);
+}
+
+void tst_NListView::multiSelectionRespectsCustomRowOrder() {
+    QStandardItemModel model(30, 1);
+    for (int row = 0; row < model.rowCount(); ++row)
+        model.setData(model.index(row, 0), QString::number(row));
+    class SwappedRows final : public NListView {
+        static QModelIndex swapFirstTwo(const QModelIndex& index) {
+            return index.isValid() && index.row() < 2 ? index.siblingAtRow(1 - index.row()) : index;
+        }
+
+      public:
+        QModelIndex indexAt(const QPoint& point) const override {
+            if (model()) {
+                for (int row : {0, 1}) {
+                    const auto index = model()->index(row, 0);
+                    if (visualRect(index).contains(point))
+                        return index;
+                }
+            }
+            return NListView::indexAt(point);
+        }
+        QRect visualRect(const QModelIndex& index) const override {
+            return NListView::visualRect(swapFirstTwo(index));
+        }
+    } view;
+    view.setModel(&model);
+    view.resize(320, 240);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    view.selectionModel()->select(model.index(0, 0), QItemSelectionModel::Select);
+    view.verticalScrollBar()->setValue(8);
+    QCOMPARE(view.indexAt(QPoint(view.viewport()->rect().center().x(), 0)).row(), 1);
+    QVERIFY(view.viewport()->rect().contains(view.visualRect(model.index(0, 0)).center()));
+    const QImage marked = view.viewport()->grab().toImage();
+    view.setSelectionIndicatorVisible(false);
+    QVERIFY(view.viewport()->grab().toImage() != marked);
+}
+
+void tst_NListView::multiSelectionPreservesActiveDragMark() {
+    QStandardItemModel model(30, 1);
+    NListView view;
+    view.setModel(&model);
+    view.resize(320, 240);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    view.setReorderEnabled(true);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    const auto source = model.index(0, 0);
+    QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.visualRect(source).center());
+    const QPoint target = view.viewport()->rect().center();
+    QMouseEvent move(QEvent::MouseMove, target, view.viewport()->mapToGlobal(target),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &move);
+    view.scrollTo(model.index(12, 0), QAbstractItemView::PositionAtTop);
+    const bool sourceOffscreen = view.visualRect(source).bottom() < 0;
+    const QImage drag = view.viewport()->grab().toImage();
+    view.setReorderEnabled(false);
+    const QImage disabled = view.viewport()->grab().toImage();
+    view.setSelectionIndicatorVisible(false);
+    const QImage unmarked = view.viewport()->grab().toImage();
+    view.setReorderEnabled(true);
+    QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::NoModifier, target);
+    QVERIFY(sourceOffscreen);
+    QVERIFY(drag != unmarked);
+    QCOMPARE(disabled, drag);
 }
 
 void tst_NListView::sectionHeaderIncreasesRowHeight() {

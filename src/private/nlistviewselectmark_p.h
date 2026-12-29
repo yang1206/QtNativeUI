@@ -30,7 +30,7 @@ class NListViewSelectMarkController : public QObject {
     void onRowsAboutToBeRemoved();
     void onRowsMoved();
     void onLayoutChanged();
-    void paintViewportOverlay(QWidget* viewport) const;
+    void paintViewportOverlay(QWidget* viewport, bool dragging) const;
 
   private:
     void requestViewportUpdate();
