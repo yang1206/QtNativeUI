@@ -1,5 +1,7 @@
 #include "nprogressring_p.h"
 
+#include <QEvent>
+
 #include "QtNativeUI/NProgressRing.h"
 #include "QtNativeUI/NTheme.h"
 
@@ -73,38 +75,37 @@ void NProgressRingPrivate::startProgressAnimation(qreal endValue) {
     _progressAnimation->start();
 }
 
-void NProgressRingPrivate::startIndeterminateAnimations() {
-    if (!_pAnimationEnabled || !q_ptr || _indeterminateAnimation->state() == QAbstractAnimation::Running)
-        return;
-    _startAngle = 0.0;
-    _spanAngle  = 0.0;
-
-    _indeterminateAnimation->start();
-
-    _isAnimationRunning = true;
+bool NProgressRingPrivate::eventFilter(QObject* watched, QEvent* event) {
+    // A spontaneous hide (e.g. minimizing a window) can leave isVisible() true.
+    if (event->type() == QEvent::Show || event->type() == QEvent::Hide) {
+        _shown = event->type() == QEvent::Show;
+        syncIndeterminateAnimation();
+    }
+    return QObject::eventFilter(watched, event);
 }
 
-void NProgressRingPrivate::stopIndeterminateAnimation() {
-    _indeterminateAnimation->stop();
-    _startAngle         = 0.0;
-    _spanAngle          = 0.0;
-    _isAnimationRunning = false;
+void NProgressRingPrivate::syncIndeterminateAnimation() {
+    const auto state = _indeterminateAnimation->state();
+    if (_maximum > _minimum || _isError) {
+        _indeterminateAnimation->stop();
+    } else if (!_shown || !_pAnimationEnabled || _isPaused) {
+        if (state == QAbstractAnimation::Running)
+            _indeterminateAnimation->pause();
+    } else if (state == QAbstractAnimation::Paused) {
+        _indeterminateAnimation->resume();
+    } else if (state == QAbstractAnimation::Stopped) {
+        _indeterminateAnimation->start();
+    }
 }
 
 void NProgressRingPrivate::updateAnimations() {
     if (!q_ptr)
         return;
 
-    if (_minimum == _maximum) {
-        stopIndeterminateAnimation();
-        startIndeterminateAnimations();
-    } else {
-        stopIndeterminateAnimation();
-
-        if (_maximum > _minimum) {
-            qreal endValue = static_cast<qreal>(_value - _minimum) / static_cast<qreal>(_maximum - _minimum);
-            startProgressAnimation(endValue);
-        }
+    syncIndeterminateAnimation();
+    if (_maximum > _minimum) {
+        qreal endValue = static_cast<qreal>(_value - _minimum) / static_cast<qreal>(_maximum - _minimum);
+        startProgressAnimation(endValue);
     }
 }
 
@@ -125,22 +126,11 @@ void NProgressRingPrivate::setPaused(bool paused) {
         return;
 
     _isPaused = paused;
-
-    if (paused) {
-        if (_progressAnimation->state() == QPropertyAnimation::Running)
-            _progressAnimation->pause();
-
-        if (_indeterminateAnimation->state() == QAbstractAnimation::Running)
-            _indeterminateAnimation->pause();
-    } else {
-        if (!_isError) {
-            if (_progressAnimation->state() == QPropertyAnimation::Paused)
-                _progressAnimation->resume();
-
-            if (q_ptr && _minimum == _maximum && _indeterminateAnimation->state() == QAbstractAnimation::Paused)
-                _indeterminateAnimation->resume();
-        }
-    }
+    syncIndeterminateAnimation();
+    if (paused && _progressAnimation->state() == QPropertyAnimation::Running)
+        _progressAnimation->pause();
+    else if (!paused && !_isError && _progressAnimation->state() == QPropertyAnimation::Paused)
+        _progressAnimation->resume();
 
     if (q_ptr)
         q_ptr->update();
@@ -154,7 +144,7 @@ void NProgressRingPrivate::setError(bool error) {
 
     if (error) {
         _progressAnimation->stop();
-        _indeterminateAnimation->stop();
+        syncIndeterminateAnimation();
     } else {
         if (!_isPaused && q_ptr) {
             updateAnimations();
