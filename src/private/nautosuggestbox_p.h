@@ -67,7 +67,9 @@ class NAutoSuggestBoxPrivate : public QObject {
     void selectNextSuggestion();
     void selectPreviousSuggestion();
     void applySelectedSuggestion();
-    void refreshSuggestions();
+    QString appendSuggestion(NAutoSuggestion* suggestion);
+    void refreshSuggestions(NAutoSuggestion* appended = nullptr);
+    void updateSuggestions(const QString& text, NAutoSuggestion* appended);
 
     void _startSizeAnimation(QSize oldSize, QSize newSize);
     void _startExpandAnimation();
@@ -83,6 +85,8 @@ class NAutoSuggestBoxPrivate : public QObject {
     QVBoxLayout*          _popupLayout{nullptr};
 
     QVector<NAutoSuggestion*> _suggestions;
+    QPointer<QPropertyAnimation> _sizeAnimation;
+    QPointer<QPropertyAnimation> _positionAnimation;
 
     QSize _lastSize;
     bool  _isExpandAnimationFinished{true};
