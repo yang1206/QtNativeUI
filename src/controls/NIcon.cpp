@@ -1,3 +1,8 @@
+#include <QPixmapCache>
+#include <QPointer>
+#include <QThread>
+#include <array>
+
 #include "QtNativeUI/NIcon.h"
 #include <QFontDatabase>
 #include <QPainter>
@@ -202,6 +207,52 @@ QIcon NIcon::createThemeAwareIcon(bool isRegular, uint32_t unicode, int size, co
     return QIcon(new NFluentIconEngine(isRegular, unicode, size, customColor));
 }
 
+namespace {
+
+// Only retain lookup keys. Qt can evict the rendered pixels at any time.
+struct SizedIconPixmaps : QObject {
+    struct Entry {
+        QPixmapCache::Key   key;
+        QString             family;
+        uint32_t            code{};
+        int                 fontSize{};
+        QSize               pixels;
+        qreal               dpr{};
+        QColor              color;
+        Qt::LayoutDirection direction{};
+    };
+
+    std::array<Entry, 8> entries;
+    size_t               next{};
+    QFont                font = QGuiApplication::font();
+
+    SizedIconPixmaps() : QObject(qGuiApp) {
+        connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [this] { clear(); });
+    }
+
+    void clear() {
+        for (const auto& entry : entries) {
+            if (entry.key.isValid())
+                QPixmapCache::remove(entry.key);
+        }
+        entries = {};
+    }
+
+    static SizedIconPixmaps* instance() {
+        static QPointer<SizedIconPixmaps> cache;
+        if (!cache)
+            cache = new SizedIconPixmaps;
+        const auto current = QGuiApplication::font();
+        if (cache->font != current) {
+            cache->font = current;
+            cache->clear();
+        }
+        return cache;
+    }
+};
+
+} // namespace
+
 QIcon NIcon::createIcon(const QString& fontFamily,
                         uint32_t       unicode,
                         int            size,
@@ -214,12 +265,27 @@ QIcon NIcon::createIcon(const QString& fontFamily,
         return createThemeAwareIcon(isRegular, unicode, size);
     }
 
-    QFont iconFont(fontFamily);
-
     qreal dpr          = qApp->devicePixelRatio();
     int   actualWidth  = (width > 0 ? width : size) * dpr;
     int   actualHeight = (height > 0 ? height : size) * dpr;
+    const QSize pixels(actualWidth, actualHeight);
+    const QColor iconColor = color.isValid() ? color : getThemeBasedColor();
+    SizedIconPixmaps* cache = nullptr;
+    if (QThread::currentThread() == qGuiApp->thread() && !QCoreApplication::closingDown() && size > 0
+        && !pixels.isEmpty() && actualWidth <= 256 && actualHeight <= 256 && iconColor.spec() == QColor::Rgb) {
+        cache = SizedIconPixmaps::instance();
+        for (const auto& entry : cache->entries) {
+            if (entry.code == unicode && entry.fontSize == size && entry.pixels == pixels && entry.dpr == dpr
+                && entry.color == iconColor && entry.family == fontFamily
+                && entry.direction == QGuiApplication::layoutDirection()) {
+                QPixmap cached;
+                if (QPixmapCache::find(entry.key, &cached))
+                    return QIcon(cached);
+            }
+        }
+    }
 
+    QFont iconFont(fontFamily);
     QPixmap pix(actualWidth, actualHeight);
     pix.setDevicePixelRatio(dpr);
     pix.fill(Qt::transparent);
@@ -227,7 +293,6 @@ QIcon NIcon::createIcon(const QString& fontFamily,
     QPainter painter(&pix);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    QColor iconColor = color.isValid() ? color : getThemeBasedColor();
     painter.setPen(iconColor);
     iconFont.setPixelSize(size);
     painter.setFont(iconFont);
@@ -235,6 +300,14 @@ QIcon NIcon::createIcon(const QString& fontFamily,
     QString iconText = getIconText(unicode);
     painter.drawText(0, 0, actualWidth / dpr, actualHeight / dpr, Qt::AlignCenter, iconText);
 
+    if (cache && !pix.isNull()) {
+        painter.end();
+        auto& entry = cache->entries[cache->next++ % cache->entries.size()];
+        if (entry.key.isValid())
+            QPixmapCache::remove(entry.key);
+        entry = {QPixmapCache::insert(pix), fontFamily, unicode, size, pixels, dpr, iconColor,
+                 QGuiApplication::layoutDirection()};
+    }
     return QIcon(pix);
 }
 
