@@ -28,6 +28,7 @@ OverlayPage::OverlayPage(QWidget* parent)
     showWithContentButton->setFixedSize(150, 40);
     connect(showWithContentButton, &NPushButton::clicked, [this]() {
         NOverlay* overlay = new NOverlay(this);
+        overlay->setAttribute(Qt::WA_DeleteOnClose);
 
         QWidget* contentWidget = new QWidget(overlay);
         QVBoxLayout* contentLayout = new QVBoxLayout(contentWidget);
@@ -120,6 +121,7 @@ OverlayPage::OverlayPage(QWidget* parent)
     clickToCloseButton->setFixedSize(120, 40);
     connect(clickToCloseButton, &NPushButton::clicked, [this]() {
         NOverlay* overlay = new NOverlay(this);
+        overlay->setAttribute(Qt::WA_DeleteOnClose);
         overlay->setClickToClose(true);
         overlay->showOverlay(this);
 

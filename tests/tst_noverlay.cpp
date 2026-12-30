@@ -1,12 +1,36 @@
 #include <memory>
 
 #include <QApplication>
+#include <QCloseEvent>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <QtNativeUI/NContentDialog.h>
 #include <QtNativeUI/NOverlay.h>
 
 namespace {
+
+class CloseTrackingOverlay : public NOverlay {
+  public:
+    using NOverlay::NOverlay;
+    using NOverlay::mousePressEvent;
+    int closeCount = 0;
+    bool rejectClose = false;
+    bool reenterClose = false;
+
+  protected:
+    void closeEvent(QCloseEvent* event) override {
+        ++closeCount;
+        if (reenterClose)
+            close();
+        if (rejectClose)
+            event->ignore();
+        else
+            NOverlay::closeEvent(event);
+    }
+};
 
 void showHost(QWidget& host) {
     host.resize(640, 480);
@@ -32,6 +56,11 @@ class tst_NOverlay : public QObject {
     void switchesParent();
     void resynchronizesAfterHiddenResize();
     void loadingFollowsParentDuringAnimation();
+    void clickFinishesClose();
+    void clickHandlerCanDestroyOverlay();
+    void interruptedCloseDoesNotDeleteOnHide();
+    void ignoredCloseRestoresOverlay_data();
+    void ignoredCloseRestoresOverlay();
     void contentDialogOverlayFollowsWindow();
 };
 
@@ -132,6 +161,87 @@ void tst_NOverlay::loadingFollowsParentDuringAnimation() {
     QCOMPARE(overlay.geometry(), host.rect());
     verifyCenteredContent(overlay);
     QTRY_VERIFY(!overlay.isVisible());
+}
+
+void tst_NOverlay::clickFinishesClose() {
+    QWidget host;
+    showHost(host);
+    CloseTrackingOverlay overlay(&host);
+    overlay.reenterClose = true;
+    overlay.setAnimationDuration(40);
+    overlay.showOverlay();
+    QTRY_VERIFY(!overlay.isAnimating());
+    QSignalSpy clicked(&overlay, &NOverlay::clicked);
+    QTest::mouseClick(&overlay, Qt::LeftButton);
+    QCOMPARE(clicked.count(), 1);
+    QVERIFY(overlay.isAnimating());
+    QVERIFY(overlay.isVisible());
+    QTRY_VERIFY(overlay.isHidden());
+    QVERIFY(!overlay.isAnimating());
+    QCOMPARE(overlay.closeCount, 1);
+
+    overlay.showOverlay();
+    QTRY_VERIFY(!overlay.isAnimating());
+    QVERIFY(overlay.isVisible());
+    QCOMPARE(overlay.closeCount, 1);
+}
+
+void tst_NOverlay::clickHandlerCanDestroyOverlay() {
+    QWidget host;
+    QPointer<CloseTrackingOverlay> overlay = new CloseTrackingOverlay(&host);
+    connect(overlay, &NOverlay::clicked, &host, [&] { delete overlay.data(); });
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(), QPointF(), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    overlay->mousePressEvent(&press);
+    QVERIFY(overlay.isNull());
+}
+
+void tst_NOverlay::interruptedCloseDoesNotDeleteOnHide() {
+    QWidget host;
+    showHost(host);
+    QPointer<CloseTrackingOverlay> overlay = new CloseTrackingOverlay(&host);
+    overlay->setAttribute(Qt::WA_DeleteOnClose);
+    overlay->setAnimationDuration(40);
+    overlay->showOverlay();
+    QTRY_VERIFY(!overlay->isAnimating());
+    overlay->close();
+    overlay->showOverlay();
+    QTRY_VERIFY(overlay && !overlay->isAnimating());
+    QVERIFY(overlay->isVisible());
+    overlay->hideOverlay();
+    QTRY_VERIFY(overlay && overlay->isHidden());
+    QCOMPARE(overlay->closeCount, 0);
+
+    overlay->showOverlay();
+    overlay->close();
+    QTRY_VERIFY(overlay.isNull());
+}
+
+void tst_NOverlay::ignoredCloseRestoresOverlay_data() {
+    QTest::addColumn<bool>("hideParent");
+    QTest::newRow("visible-parent") << false;
+    QTest::newRow("hidden-parent") << true;
+}
+
+void tst_NOverlay::ignoredCloseRestoresOverlay() {
+    QFETCH(bool, hideParent);
+    QWidget host;
+    showHost(host);
+    CloseTrackingOverlay overlay(&host);
+    overlay.setAnimationDuration(40);
+    overlay.showOverlay();
+    QTRY_VERIFY(!overlay.isAnimating());
+    const QImage before = host.grab().toImage();
+    overlay.rejectClose = true;
+    overlay.close();
+    if (hideParent)
+        host.hide();
+    QTRY_VERIFY(!overlay.isAnimating());
+    QCOMPARE(overlay.closeCount, 1);
+    host.show();
+    QVERIFY(overlay.isVisible());
+    QCOMPARE(host.childAt(30, 30), &overlay);
+    QCOMPARE(host.grab().toImage(), before);
 }
 
 void tst_NOverlay::contentDialogOverlayFollowsWindow() {

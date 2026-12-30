@@ -64,7 +64,7 @@ bool NOverlayPrivate::eventFilter(QObject* watched, QEvent* event) {
     return QObject::eventFilter(watched, event);
 }
 
-void NOverlayPrivate::doAnimation(int endValue) {
+void NOverlayPrivate::doAnimation(int endValue, bool closeAfterAnimation) {
     _isAnimating = true;
     QPropertyAnimation* animation = new QPropertyAnimation(this, "pCurrentOpacity");
     connect(animation, &QPropertyAnimation::valueChanged, this, [this]() {
@@ -72,13 +72,24 @@ void NOverlayPrivate::doAnimation(int endValue) {
             q_ptr->update();
         }
     });
-    connect(animation, &QPropertyAnimation::finished, this, [this, endValue]() {
+    connect(animation, &QPropertyAnimation::finished, this, [this, endValue, closeAfterAnimation]() {
         _isAnimating = false;
         if (endValue == 0 && q_ptr) {
-            q_ptr->setVisible(false);
-            if (_closeAfterAnimation) {
-                _closeAfterAnimation = false;
-                q_ptr->close();
+            if (!closeAfterAnimation) {
+                q_ptr->setVisible(false);
+                return;
+            }
+            // NOverlay::close() would start another fade. Let QWidget deliver the close event.
+            QPointer<NOverlay> overlay(q_ptr);
+            _handlingClose = true;
+            const bool closed = overlay->QWidget::close();
+            if (!overlay)
+                return;
+            _handlingClose = false;
+            if (!closed && !_isAnimating && !overlay->isHidden()) {
+                // Restore opacity even if a hidden parent temporarily obscures the overlay.
+                _pCurrentOpacity = _pOpacity;
+                overlay->update();
             }
         }
     });

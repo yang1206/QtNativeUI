@@ -86,11 +86,14 @@ void NOverlay::mousePressEvent(QMouseEvent* event) {
     Q_D(NOverlay);
 
     if (event->button() == Qt::LeftButton) {
+        QPointer<NOverlay> guard(this);
         Q_EMIT clicked();
 
-        if (d->_pClickToClose) {
+        if (guard && d->_pClickToClose) {
             close();
         }
+        if (!guard)
+            return;
     }
 
     QWidget::mousePressEvent(event);
@@ -124,9 +127,10 @@ void NOverlay::showLoading(QWidget* parent, const QString& text) {
 
 void NOverlay::close() {
     Q_D(NOverlay);
+    if (d->_handlingClose)
+        return;
     if (d->_pAnimationDuration > 0) {
-        d->_closeAfterAnimation = true;
-        d->doAnimation(0);
+        d->doAnimation(0, true);
     } else {
         QWidget::close();
     }
