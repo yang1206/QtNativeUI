@@ -8,8 +8,11 @@
 #include <QImage>
 #include <QMouseEvent>
 #include <QPaintEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QSignalSpy>
 #include <QStandardItemModel>
+#include <QStyleOptionViewItem>
 #include <QTest>
 
 #include <QtNativeUI/NLineEdit.h>
@@ -105,6 +108,7 @@ class tst_NTableView : public QObject {
     void f2StartsEditWhenEnabled();
     void f2IgnoredWhenEditDisabled();
     void themeChangeKeepsLayout();
+    void interiorCellMatchesRoundedClip();
     void paintAndReplaceModel();
     void selectedCellsSkipOffscreenRowChecks();
 
@@ -506,6 +510,36 @@ void tst_NTableView::themeChangeKeepsLayout() {
     QApplication::processEvents();
     QVERIFY(m_table->horizontalHeader()->isVisible());
     nTheme->setThemeMode(original);
+}
+
+void tst_NTableView::interiorCellMatchesRoundedClip() {
+    NTableView table;
+    table.setModel(m_model);
+    table.resize(360, 220);
+    table.setBorderRadius(16);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    QStyleOptionViewItem option;
+    option.initFrom(&table);
+    option.rect = QRect(84, 44, 123, 35);
+    option.state |= QStyle::State_Selected;
+    QPainterPath clip;
+    const QPoint origin = table.viewport()->mapFrom(&table, QPoint());
+    clip.addRoundedRect(QRectF(origin, table.size()), 16, 16);
+    const auto render = [&](qreal scale, bool forceClip) {
+        QImage image(760, 480, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.scale(scale, scale);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (forceClip)
+            painter.setClipPath(clip, Qt::IntersectClip);
+        table.itemDelegate()->paint(&painter, option, m_model->index(1, 1));
+        painter.end();
+        return image;
+    };
+    for (qreal scale : {1.0, 1.25, 1.75, 2.0})
+        QCOMPARE(render(scale, false), render(scale, true));
 }
 
 void tst_NTableView::paintAndReplaceModel() {
