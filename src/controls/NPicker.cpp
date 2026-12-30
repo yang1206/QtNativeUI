@@ -5,6 +5,7 @@
 #include <QtNativeUI/NIcon.h>
 #include <QtNativeUI/NPicker.h>
 #include <QtNativeUI/NTheme.h>
+#include <cmath>
 #include "../private/npicker_p.h"
 
 Q_PROPERTY_CREATE_Q_CPP(NPicker, int, BorderRadius)
@@ -263,7 +264,7 @@ void NPicker::paintEvent([[maybe_unused]] QPaintEvent* event) {
     int centerYEnd       = isEven ? d->_pItemHeight * d->_pVisibleItemCount / 2 + d->_pItemHeight / 2 : height() / 2;
     int startIndexOffset = d->_pVisibleItemCount / 2;
 
-    for (int i = 0; i < d->_pItems.size(); i++) {
+    const auto paintItem = [&](qint64 i) {
         qreal y = (i + startIndexOffset) * d->_pItemHeight - d->_pScrollOffset;
 
         if (d->_pLoopEnabled) {
@@ -298,9 +299,26 @@ void NPicker::paintEvent([[maybe_unused]] QPaintEvent* event) {
             }
 
             painter.drawText(
-                QRect(0, 0, width(), d->_pItemHeight), Qt::AlignCenter | Qt::TextSingleLine, d->_pItems[i]);
+                QRect(0, 0, width(), d->_pItemHeight), Qt::AlignCenter | Qt::TextSingleLine, d->_pItems.at(i));
             painter.restore();
         }
+    };
+
+    const qint64 count = d->_pItems.size();
+    if (count && d->_pItemHeight > 0) {
+        // Include both edges and a partial row for fractional scroll offsets.
+        qint64 span = height() / d->_pItemHeight + 3;
+        qint64 first = qint64(std::floor(d->_pScrollOffset / d->_pItemHeight)) - startIndexOffset - 1;
+        if (d->_pLoopEnabled) {
+            span  = qMin(span, count);
+            first = (first % count + count) % count;
+            // A wrapped window still paints in ascending item order, each row once.
+            for (qint64 i = 0; i < first + span - count; ++i)
+                paintItem(i);
+        }
+        const qint64 end = qMin(first + span, count);
+        for (qint64 i = qMax<qint64>(0, first); i < end; ++i)
+            paintItem(i);
     }
 
     if (d->_pContainer && d->_pVisibleItemCount >= 5 && underMouse()) {

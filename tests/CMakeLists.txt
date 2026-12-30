@@ -43,6 +43,7 @@ function(add_qtnativeui_test name)
     )
 endfunction()
 
+add_qtnativeui_test(tst_npicker)
 add_qtnativeui_test(tst_npushbutton)
 add_qtnativeui_test(tst_ncalendardatepicker)
 add_qtnativeui_test(tst_nlineedit)
