@@ -243,6 +243,7 @@ class TestNNavigation : public QObject {
     void moveNodeValidatesTargets();
     void moveSubtreePreservesStateAndOwnership();
     void moveFooterPreservesSelectionAndVisibility();
+    void footerLayoutSyncsRowsBeyondHeightLimit();
     void moveNodeRefreshesCompactMenu();
     void moveExpandedGroupAcrossCompactMode();
     void decorativeNodesDoNotNavigate();
@@ -3148,6 +3149,32 @@ void TestNNavigation::moveFooterPreservesSelectionAndVisibility() {
     QVERIFY(view.getNodeParentKey(selected).isEmpty());
     QCOMPARE(view.moveNavigationNode(selected, QString()), NNavigationType::TargetNodeTypeError);
     QCOMPARE(view.moveNavigationNode(selected, 3), NNavigationType::TargetNodeIndexError);
+}
+
+void TestNNavigation::footerLayoutSyncsRowsBeyondHeightLimit() {
+    NNavigationBar bar;
+    auto* footer = bar.findChild<QListView*>("navigationFooterView");
+    QVERIFY(footer);
+    QStringList keys;
+    for (int i = 0; i < 6; ++i) {
+        QString key;
+        QCOMPARE(bar.addFooterNode(QString::number(i), key, 0, icon), NNavigationType::Success);
+        keys.append(key);
+    }
+    QCOMPARE(footer->height(), 120);
+    QVERIFY(bar.setNodeVisible(keys.last(), false));
+    QVERIFY(footer->isRowHidden(5));
+    footer->setRowHidden(4, true);
+    footer->setRowHidden(5, false);
+    QVERIFY(bar.setNodeVisible(keys.first(), false));
+    QVERIFY(footer->isRowHidden(0));
+    QVERIFY(!footer->isRowHidden(4));
+    QVERIFY(footer->isRowHidden(5));
+    QCOMPARE(footer->height(), 120);
+    QVERIFY(bar.setNodeVisible(keys.at(1), false));
+    QVERIFY(bar.setNodeVisible(keys.at(2), false));
+    QCOMPARE(footer->height(), 80);
+    QCOMPARE(footer->model()->index(5, 0).data().toString(), QStringLiteral("5"));
 }
 
 void TestNNavigation::moveNodeRefreshesCompactMenu() {

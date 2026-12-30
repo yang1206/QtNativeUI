@@ -243,9 +243,7 @@ void NNavigationBarPrivate::_syncNodeVisibility(NNavigationNode* node) {
 void NNavigationBarPrivate::_updateFooterLayout() {
     int visible = 0;
     for (int row = 0; row < _footerModel->getFooterNodeCount(); ++row) {
-        const auto index = _footerModel->index(row, 0);
-        auto* node = index.data(Qt::UserRole).value<NNavigationNode*>();
-        const bool hidden = node->getIsHidden();
+        const bool hidden = _footerModel->isFooterNodeHidden(row);
         if (_footerView->isRowHidden(row) != hidden) _footerView->setRowHidden(row, hidden);
         if (!hidden) ++visible;
     }
