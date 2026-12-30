@@ -7,12 +7,56 @@
 #include <QPainter>
 #include <QSet>
 #include <QVariantAnimation>
+#include <typeinfo>
 
 #include <QEasingCurve>
 
 #include <QtNativeUI/NListView.h>
 #include <QtNativeUI/NTheme.h>
 #include "nlistviewitemlayout_p.h"
+
+namespace {
+
+QModelIndexList selectedIndexesForViewport(const NListView* view, const QItemSelectionModel* selection, bool dragging) {
+    // Subclasses can override indexAt/visualRect without Q_OBJECT, and a drag
+    // ghost can outlive the reorder setting. Neither guarantees row order.
+    if (typeid(*view) != typeid(NListView) || dragging || view->getReorderEnabled()
+        || view->flow() != QListView::TopToBottom || view->isWrapping()
+        || view->gridSize().isValid() || view->spacing() < 0)
+        return selection->selectedIndexes();
+
+    const QRect rect = view->viewport()->rect();
+    // Probe at most one gap (two spacing margins), capped at 32 pixels.
+    // Even one visible pixel of a narrow, off-centre row puts the next
+    // row beyond this limit, so a miss still falls back to the full selection.
+    const int limit = qMin(16, view->spacing()) * 2;
+    const auto edgeRow = [&](int y, int step) {
+        for (int offset = 0; offset <= limit && offset < rect.height(); ++offset) {
+            const auto index = view->indexAt(QPoint(rect.center().x(), y + step * offset));
+            if (index.isValid())
+                return index;
+        }
+        return QModelIndex();
+    };
+    const auto first = edgeRow(rect.top(), 1);
+    const auto last  = edgeRow(rect.bottom(), -1);
+    const QItemSelectionRange visible(first, last);
+    if (!visible.isValid())
+        return selection->selectedIndexes();
+
+    // Clip before expanding ranges. Qt still filters disabled and unselectable
+    // indexes, and the actual viewport bounds include partially visible rows.
+    QItemSelection clipped;
+    for (const auto& range : selection->selection()) {
+        if (range.parent() != visible.parent() || range.left() != first.column() || range.right() != first.column())
+            return selection->selectedIndexes();
+        if (range.intersects(visible))
+            clipped.append(range.intersected(visible));
+    }
+    return clipped.indexes();
+}
+
+} // namespace
 
 NListViewSelectMarkController::NListViewSelectMarkController(NListView* view, QObject* parent)
     : QObject(parent), m_view(view) {
@@ -283,7 +327,7 @@ void NListViewSelectMarkController::onLayoutChanged() {
         requestViewportUpdate();
 }
 
-void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport) const {
+void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport, bool dragging) const {
     if (!m_view || !viewport || !m_view->getSelectionIndicatorVisible())
         return;
     if (m_view->viewMode() == QListView::IconMode)
@@ -299,10 +343,10 @@ void NListViewSelectMarkController::paintViewportOverlay(QWidget* viewport) cons
         return;
     }
     const QItemSelectionModel* selection = m_view->selectionModel();
-    if (!selection)
+    if (!selection || !selection->hasSelection())
         return;
     QSet<QPersistentModelIndex> painted;
-    for (const QModelIndex& index : selection->selectedIndexes()) {
+    for (const QModelIndex& index : selectedIndexesForViewport(m_view, selection, dragging)) {
         if (!index.isValid())
             continue;
         const QPersistentModelIndex key(index);

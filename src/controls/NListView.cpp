@@ -455,7 +455,7 @@ void NListView::paintEvent(QPaintEvent* event) {
     if (dragging)
         d->dragReorder->paintOverlay(viewport());
     if (d->selectMarkController)
-        d->selectMarkController->paintViewportOverlay(viewport());
+        d->selectMarkController->paintViewportOverlay(viewport(), dragging);
     if (!dragging && d->itemDelegate)
         d->itemDelegate->paintStickySection(viewport());
     if (d->dragReorder)

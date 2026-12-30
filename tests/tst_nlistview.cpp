@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QMouseEvent>
+#include <QScrollBar>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QTest>
@@ -25,6 +27,9 @@ class tst_NListView : public QObject {
     void editableEditorUsesNLineEdit();
     void selectionIndicatorSurvivesModelReset();
     void selectionIndicatorAfterRowRemoved();
+    void multiSelectionPaintOnlyVisitsVisibleRows();
+    void multiSelectionRespectsCustomRowOrder();
+    void multiSelectionPreservesActiveDragMark();
     void sectionHeaderIncreasesRowHeight();
     void iconModeSizeHintUsesGrid();
     void stickySectionHeaderAfterScroll();
@@ -125,6 +130,142 @@ void tst_NListView::selectionIndicatorAfterRowRemoved() {
     QCoreApplication::processEvents();
     QVERIFY(view.currentIndex().isValid());
     QCOMPARE(view.currentIndex().data().toString(), QStringLiteral("b"));
+}
+
+void tst_NListView::multiSelectionPaintOnlyVisitsVisibleRows() {
+    class Model final : public QAbstractListModel {
+      public:
+        int rowCount(const QModelIndex& parent) const override { return parent.isValid() ? 0 : 3000; }
+        QVariant data(const QModelIndex& index, int role) const override {
+            if (role == Qt::DisplayRole)
+                return QString::number(index.row());
+            if (role == NListViewType::SubtitleRole && index.row() % 3 == 0)
+                return QStringLiteral("subtitle");
+            return {};
+        }
+        Qt::ItemFlags flags(const QModelIndex& index) const override {
+            ++flagReads;
+            return index.row() == 1003 ? Qt::NoItemFlags : QAbstractListModel::flags(index);
+        }
+        mutable int flagReads = 0;
+    } model;
+
+    NListView view;
+    view.resize(320, 280);
+    view.setModel(&model);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    view.setRowHidden(1001, true);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    view.selectAll();
+    view.selectionModel()->select(model.index(1004), QItemSelectionModel::Deselect);
+    view.scrollTo(model.index(1000), QAbstractItemView::PositionAtTop);
+    view.verticalScrollBar()->setValue(view.verticalScrollBar()->value() + 13);
+    const QRect first = view.visualRect(model.index(1000));
+    QVERIFY(first.top() < 0 && first.bottom() > 0);
+    QVERIFY(view.viewport()->rect().intersects(view.visualRect(model.index(1004))));
+
+    model.flagReads = 0;
+    const QImage scrolled = view.viewport()->grab().toImage();
+    QVERIFY2(model.flagReads < 256, qPrintable(QString::number(model.flagReads)));
+
+    // A stationary reorderable list must paint the same partial, disabled and deselected rows.
+    view.setReorderEnabled(true);
+    QCOMPARE(view.viewport()->grab().toImage(), scrolled);
+    view.setSelectionIndicatorVisible(false);
+    QVERIFY(view.viewport()->grab().toImage() != scrolled);
+
+    // Place both viewport edges inside spacing gaps, retaining the hidden,
+    // disabled and deselected rows from the previous check.
+    view.setSelectionIndicatorVisible(true);
+    view.setReorderEnabled(false);
+    view.setSpacing(4);
+    view.scrollTo(model.index(1000), QAbstractItemView::PositionAtTop);
+    auto* scroll = view.verticalScrollBar();
+    scroll->setValue(scroll->value() + view.visualRect(model.index(1000)).top() - 4);
+    const int height = view.visualRect(model.index(1006)).bottom() + 1 + 4;
+    view.resize(view.width(), view.height() + height - view.viewport()->height());
+    QCoreApplication::processEvents();
+    const QRect viewport = view.viewport()->rect();
+    QVERIFY(!view.indexAt(QPoint(viewport.center().x(), viewport.top())).isValid());
+    QVERIFY(!view.indexAt(QPoint(viewport.center().x(), viewport.bottom())).isValid());
+    QVERIFY(viewport.contains(view.visualRect(model.index(1000)).center()));
+    QVERIFY(viewport.contains(view.visualRect(model.index(1006)).center()));
+    model.flagReads = 0;
+    const QImage spaced = view.viewport()->grab().toImage();
+    QVERIFY2(model.flagReads < 256, qPrintable(QString::number(model.flagReads)));
+    view.setReorderEnabled(true);
+    QCOMPARE(view.viewport()->grab().toImage(), spaced);
+}
+
+void tst_NListView::multiSelectionRespectsCustomRowOrder() {
+    QStandardItemModel model(30, 1);
+    for (int row = 0; row < model.rowCount(); ++row)
+        model.setData(model.index(row, 0), QString::number(row));
+    class SwappedRows final : public NListView {
+        static QModelIndex swapFirstTwo(const QModelIndex& index) {
+            return index.isValid() && index.row() < 2 ? index.siblingAtRow(1 - index.row()) : index;
+        }
+
+      public:
+        QModelIndex indexAt(const QPoint& point) const override {
+            if (model()) {
+                for (int row : {0, 1}) {
+                    const auto index = model()->index(row, 0);
+                    if (visualRect(index).contains(point))
+                        return index;
+                }
+            }
+            return NListView::indexAt(point);
+        }
+        QRect visualRect(const QModelIndex& index) const override {
+            return NListView::visualRect(swapFirstTwo(index));
+        }
+    } view;
+    view.setModel(&model);
+    view.resize(320, 240);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    view.selectionModel()->select(model.index(0, 0), QItemSelectionModel::Select);
+    view.verticalScrollBar()->setValue(8);
+    QCOMPARE(view.indexAt(QPoint(view.viewport()->rect().center().x(), 0)).row(), 1);
+    QVERIFY(view.viewport()->rect().contains(view.visualRect(model.index(0, 0)).center()));
+    const QImage marked = view.viewport()->grab().toImage();
+    view.setSelectionIndicatorVisible(false);
+    QVERIFY(view.viewport()->grab().toImage() != marked);
+}
+
+void tst_NListView::multiSelectionPreservesActiveDragMark() {
+    QStandardItemModel model(30, 1);
+    NListView view;
+    view.setModel(&model);
+    view.resize(320, 240);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    view.setReorderEnabled(true);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    const auto source = model.index(0, 0);
+    QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.visualRect(source).center());
+    const QPoint target = view.viewport()->rect().center();
+    QMouseEvent move(QEvent::MouseMove, target, view.viewport()->mapToGlobal(target),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(view.viewport(), &move);
+    view.scrollTo(model.index(12, 0), QAbstractItemView::PositionAtTop);
+    const bool sourceOffscreen = view.visualRect(source).bottom() < 0;
+    const QImage drag = view.viewport()->grab().toImage();
+    view.setReorderEnabled(false);
+    const QImage disabled = view.viewport()->grab().toImage();
+    view.setSelectionIndicatorVisible(false);
+    const QImage unmarked = view.viewport()->grab().toImage();
+    view.setReorderEnabled(true);
+    QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::NoModifier, target);
+    QVERIFY(sourceOffscreen);
+    QVERIFY(drag != unmarked);
+    QCOMPARE(disabled, drag);
 }
 
 void tst_NListView::sectionHeaderIncreasesRowHeight() {
