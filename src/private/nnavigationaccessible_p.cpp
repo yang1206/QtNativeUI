@@ -124,6 +124,32 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
         auto* node = nodeAt(i);
         return node && type == QAccessible::Name ? node->getNodeTitle() : QString();
     }
+    QAccessibleInterface* childAt(int x, int y) const override {
+        if (!widget())
+            return nullptr;
+        if (!m_tree || m_tree->isAnimated())
+            return LogicalItemAccessibleAdapter::childAt(x, y);
+#if QT_CONFIG(graphicsview)
+        if (m_tree->window()->graphicsProxyWidget())
+            return LogicalItemAccessibleAdapter::childAt(x, y);
+#endif
+        auto* viewport = m_tree->viewport();
+        const QPoint point = viewport->mapFromGlobal(QPoint(x, y));
+        // Allow for integer rounding at fractional display scales.
+        if (!viewport->rect().adjusted(-1, -1, 1, 1).contains(point))
+            return nullptr;
+
+        // Use the same logical row geometry as logicalChildRect, even when
+        // group snapshots are moving. Indentation and filtered rows can make
+        // the view hit differ from the accessible bounds.
+        const auto index = m_tree->indexAt(point);
+        if (index.isValid()) {
+            auto* item = child(indexes().indexOf(index));
+            if (item && !item->state().invisible && item->rect().contains(x, y))
+                return item;
+        }
+        return LogicalItemAccessibleAdapter::childAt(x, y);
+    }
     QRect logicalChildRect(int i) const override {
         const auto  index = indexAt(i);
         const QRect row   = m_view->visualRect(index).intersected(m_view->viewport()->rect());

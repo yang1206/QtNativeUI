@@ -136,6 +136,7 @@ class TestNNavigation : public QObject {
     void navigationFocusVisuals();
     void accessibleNavigation_data();
     void accessibleNavigation();
+    void accessibleTreeHitTesting();
     void accessibleTopRolesAndActions();
     void animationPolicyControlsAllTransitions();
     void animationPolicyInterruptions_data();
@@ -356,6 +357,49 @@ void TestNNavigation::accessibleNavigation() {
     QVERIFY(view.setNodeEnabled(target, false));
     QVERIFY(item->state().disabled);
     QVERIFY(item->actionInterface()->actionNames().isEmpty());
+}
+
+void TestNNavigation::accessibleTreeHitTesting() {
+    NNavigationView view;
+    configure(view);
+    view.setAnimationEnabled(false);
+    QString hidden, group, nested;
+    view.addActionNode("Hidden", hidden, icon);
+    view.setNodeVisible(hidden, false);
+    view.addExpanderNode("Group", group, icon);
+    view.addActionNode("Nested", nested, group, icon);
+    view.setNodeEnabled(nested, false);
+    for (int i = 0; i < 40; ++i) {
+        QString key;
+        view.addActionNode(QString::number(i), key, icon);
+    }
+    view.show();
+    view.expandNavigationNode(group);
+    QTest::qWait(20);
+    auto* tree = view.findChild<QTreeView*>();
+    QVERIFY(tree);
+    auto* root = QAccessible::queryAccessibleInterface(tree);
+    QVERIFY(root);
+    QCOMPARE(root->childCount(), 42);
+    auto hit = [root](QPoint p) { return root->childAt(p.x(), p.y()); };
+    auto* item = root->child(1);
+    QVERIFY(item);
+    QCOMPARE(item->text(QAccessible::Name), QStringLiteral("Nested"));
+    QVERIFY(item->state().disabled);
+    QVERIFY(!item->rect().isEmpty());
+    QCOMPARE(hit(item->rect().center()), item);
+    QVERIFY(!hit(tree->viewport()->mapToGlobal(QPoint(-1, 0))));
+
+    view.collapseNavigationNode(group);
+    tree->scrollToBottom();
+    QTRY_COMPARE(root->childCount(), 41);
+    auto* last = root->child(40);
+    QVERIFY(last);
+    QTRY_VERIFY(!last->rect().isEmpty());
+    QCOMPARE(hit(last->rect().center()), last);
+    const auto point = last->rect().center();
+    view.hide();
+    QVERIFY(!hit(point));
 }
 
 void TestNNavigation::accessibleTopRolesAndActions() {
