@@ -17,6 +17,7 @@
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QtMath>
+#include <typeinfo>
 
 #include <QtNativeUI/NScrollBar.h>
 #include <QtNativeUI/NTheme.h>
@@ -422,18 +423,25 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
             || (!roles.isEmpty() && !roles.contains(Qt::CheckStateRole)))
             return;
         d->checks->externalChange(topLeft, bottomRight);
-        QModelIndex ancestor = topLeft.parent();
+        const QModelIndex parent = topLeft.parent();
+        QModelIndex ancestor = parent;
         while (ancestor.isValid() && !(ancestor.flags() & Qt::ItemIsUserCheckable))
             ancestor = ancestor.parent();
         if (ancestor.isValid())
             d->checks->reconcileAncestors(ancestor);
+        // Children of a collapsed branch cannot intersect the viewport. The
+        // view root is different: its children are shown without expansion.
+        if (parent.isValid() && parent != rootIndex() && parent.column() == 0
+            && typeid(*this) == typeid(NTreeView) && !d->isRevealRunning()
+            && !QTreeView::isAnimated() && !isExpanded(parent))
+            return;
         // 文本、图标交给 Qt 的局部更新；勾选状态影响整行背景和标记，只补可见行区域。
         QModelIndex row = QTreeView::indexAt(QPoint(0, 0));
         while (row.isValid()) {
             const QRect rect = visualRect(row);
             if (rect.top() >= viewport()->height())
                 break;
-            if (row.parent() == topLeft.parent() && row.row() >= topLeft.row() && row.row() <= bottomRight.row())
+            if (row.parent() == parent && row.row() >= topLeft.row() && row.row() <= bottomRight.row())
                 viewport()->update(QRect(0, rect.top(), viewport()->width(), rect.height()));
             row = indexBelow(row);
         }
