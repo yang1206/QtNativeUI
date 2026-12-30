@@ -15,7 +15,6 @@ Q_PROPERTY_CREATE_Q_CPP(NProgressRing, QColor, LightDisabledTrackColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressRing, QColor, DarkDisabledTrackColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressRing, QColor, LightDisabledProgressColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressRing, QColor, DarkDisabledProgressColor)
-Q_PROPERTY_CREATE_Q_CPP(NProgressRing, bool, AnimationEnabled)
 Q_PROPERTY_CREATE_Q_CPP(NProgressRing, int, AnimationDuration)
 Q_PROPERTY_CREATE_Q_CPP(NProgressRing, QColor, LightPausedColor)
 Q_PROPERTY_CREATE_Q_CPP(NProgressRing, QColor, DarkPausedColor)
@@ -65,6 +64,7 @@ void NProgressRing::init() {
     d->_textVisible = false;
 
     setFixedSize(100, 100);
+    installEventFilter(d);
 
     connect(nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode themeMode) {
         Q_D(NProgressRing);
@@ -106,10 +106,20 @@ bool NProgressRing::isTextVisible() const {
     return d->_textVisible;
 }
 
+bool NProgressRing::getAnimationEnabled() const { return d_ptr->_pAnimationEnabled; }
+
+void NProgressRing::setAnimationEnabled(bool enabled) {
+    Q_D(NProgressRing);
+    d->_pAnimationEnabled = enabled;
+    d->syncIndeterminateAnimation();
+    emit pAnimationEnabledChanged();
+}
+
 void NProgressRing::setMinimum(int minimum) {
     Q_D(NProgressRing);
     if (d->_minimum != minimum) {
         d->_minimum = minimum;
+        d->syncIndeterminateAnimation();
         if (d->_value < minimum)
             setValue(minimum);
         update();
@@ -120,6 +130,7 @@ void NProgressRing::setMaximum(int maximum) {
     Q_D(NProgressRing);
     if (d->_maximum != maximum) {
         d->_maximum = maximum;
+        d->syncIndeterminateAnimation();
         if (d->_value > maximum)
             setValue(maximum);
         update();
@@ -131,6 +142,7 @@ void NProgressRing::setRange(int minimum, int maximum) {
     if (d->_minimum != minimum || d->_maximum != maximum) {
         d->_minimum = minimum;
         d->_maximum = maximum;
+        d->syncIndeterminateAnimation();
         if (d->_value < minimum)
             setValue(minimum);
         else if (d->_value > maximum)
@@ -307,10 +319,6 @@ void NProgressRing::drawProgress(QPainter* painter) {
 
 void NProgressRing::drawIndeterminateProgress(QPainter* painter) {
     Q_D(NProgressRing);
-
-    if (d->_pAnimationEnabled && !d->_isAnimationRunning && !d->isPaused() && !d->isError()) {
-        d->startIndeterminateAnimations();
-    }
 
     int    cw = d->_pStrokeWidth;
     int    w  = qMin(width(), height()) - cw;

@@ -51,14 +51,12 @@ class NProgressRingPrivate : public QObject {
     void  setProgressPosition(qreal position);
 
     void startProgressAnimation(qreal endValue);
-    void startIndeterminateAnimations();
-    void stopIndeterminateAnimation();
+    void syncIndeterminateAnimation();
     void updateAnimations();
 
     QPropertyAnimation* _progressAnimation{nullptr};
 
     qreal _progressPosition{0.0};
-    bool  _isAnimationRunning{false};
 
     bool isPaused() const { return _isPaused; }
     void setPaused(bool paused);
@@ -72,6 +70,8 @@ class NProgressRingPrivate : public QObject {
     qreal spanAngle() const { return _spanAngle; }
 
   private:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    bool _shown{false};
     bool _isPaused{false};
     bool _isError{false};
 
