@@ -174,13 +174,9 @@ void SettingsPage::onLanguageChanged(int index) {
     if (nConfig->setLanguage(locale)) {
         QWidget* topLevel = window();
         if (topLevel) {
+            // QWidget already forwards LanguageChange to its children synchronously.
             QEvent event(QEvent::LanguageChange);
             QApplication::sendEvent(topLevel, &event);
-            
-            QList<QWidget*> allWidgets = topLevel->findChildren<QWidget*>();
-            for (QWidget* widget : allWidgets) {
-                QApplication::sendEvent(widget, &event);
-            }
         }
     }
 }
