@@ -175,6 +175,28 @@ void tst_NListView::multiSelectionPaintOnlyVisitsVisibleRows() {
     QCOMPARE(view.viewport()->grab().toImage(), scrolled);
     view.setSelectionIndicatorVisible(false);
     QVERIFY(view.viewport()->grab().toImage() != scrolled);
+
+    // Place both viewport edges inside spacing gaps, retaining the hidden,
+    // disabled and deselected rows from the previous check.
+    view.setSelectionIndicatorVisible(true);
+    view.setReorderEnabled(false);
+    view.setSpacing(4);
+    view.scrollTo(model.index(1000), QAbstractItemView::PositionAtTop);
+    auto* scroll = view.verticalScrollBar();
+    scroll->setValue(scroll->value() + view.visualRect(model.index(1000)).top() - 4);
+    const int height = view.visualRect(model.index(1006)).bottom() + 1 + 4;
+    view.resize(view.width(), view.height() + height - view.viewport()->height());
+    QCoreApplication::processEvents();
+    const QRect viewport = view.viewport()->rect();
+    QVERIFY(!view.indexAt(QPoint(viewport.center().x(), viewport.top())).isValid());
+    QVERIFY(!view.indexAt(QPoint(viewport.center().x(), viewport.bottom())).isValid());
+    QVERIFY(viewport.contains(view.visualRect(model.index(1000)).center()));
+    QVERIFY(viewport.contains(view.visualRect(model.index(1006)).center()));
+    model.flagReads = 0;
+    const QImage spaced = view.viewport()->grab().toImage();
+    QVERIFY2(model.flagReads < 256, qPrintable(QString::number(model.flagReads)));
+    view.setReorderEnabled(true);
+    QCOMPARE(view.viewport()->grab().toImage(), spaced);
 }
 
 void tst_NListView::multiSelectionRespectsCustomRowOrder() {

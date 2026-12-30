@@ -26,8 +26,20 @@ QModelIndexList selectedIndexesForViewport(const NListView* view, const QItemSel
         return selection->selectedIndexes();
 
     const QRect rect = view->viewport()->rect();
-    const auto first = view->indexAt(QPoint(rect.center().x(), rect.top()));
-    const auto last  = view->indexAt(QPoint(rect.center().x(), rect.bottom()));
+    // Probe at most one gap (two spacing margins), capped at 32 pixels.
+    // Even one visible pixel of a narrow, off-centre row puts the next
+    // row beyond this limit, so a miss still falls back to the full selection.
+    const int limit = qMin(16, view->spacing()) * 2;
+    const auto edgeRow = [&](int y, int step) {
+        for (int offset = 0; offset <= limit && offset < rect.height(); ++offset) {
+            const auto index = view->indexAt(QPoint(rect.center().x(), y + step * offset));
+            if (index.isValid())
+                return index;
+        }
+        return QModelIndex();
+    };
+    const auto first = edgeRow(rect.top(), 1);
+    const auto last  = edgeRow(rect.bottom(), -1);
     const QItemSelectionRange visible(first, last);
     if (!visible.isValid())
         return selection->selectedIndexes();
