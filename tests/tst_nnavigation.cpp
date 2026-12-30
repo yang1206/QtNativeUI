@@ -214,6 +214,7 @@ class TestNNavigation : public QObject {
     void destructionWhileAnimating();
     void parentRowsTrackSiblingChanges();
     void subtreeRemovalAndPersistentIndexes();
+    void footerKeyLookupDuringModelSignals();
     void footerMutationAndActions();
     void pageDestructionAndDuplicateRegistration();
     void minimalAndCompactPane();
@@ -3960,6 +3961,41 @@ void TestNNavigation::subtreeRemovalAndPersistentIndexes() {
     view.removeNavigationNode(key(survivor));
     QCOMPARE(view.count(), 0);
     QVERIFY(view.currentRouteKey().isEmpty());
+}
+
+void TestNNavigation::footerKeyLookupDuringModelSignals() {
+    NNavigationBar bar;
+    auto* footer = bar.findChild<QListView*>("navigationFooterView");
+    QVERIFY(footer);
+    auto* model = footer->model();
+    QString current;
+    QStringList observed;
+    connect(model, &QAbstractItemModel::rowsAboutToBeInserted, &bar, [&] { observed << bar.getNodeTitle(current); });
+    connect(model, &QAbstractItemModel::rowsInserted, &bar, [&] { observed << bar.getNodeTitle(current); });
+    connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, &bar, [&] { observed << bar.getNodeTitle(current); });
+    connect(model, &QAbstractItemModel::rowsRemoved, &bar, [&] { observed << bar.getNodeTitle(current); });
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        QStringList keys;
+        for (int i = 0; i < 32; ++i) {
+            const QString title = QString::number(i);
+            observed.clear();
+            if (i % 2)
+                bar.addFooterNode(title, current, 0, NFilledIconType::Home24Filled);
+            else
+                bar.addFooterNode(title, current, 0, icon);
+            QCOMPARE(observed, QStringList({QString(), title}));
+            keys << current;
+        }
+        QCOMPARE(bar.moveNavigationNode(keys.last(), 0), NNavigationType::Success);
+        QVERIFY(bar.setNodeVisible(keys.last(), false));
+        for (int i = 0; i < keys.size(); ++i) {
+            current = keys.at(i);
+            observed.clear();
+            bar.removeNavigationNode(current);
+            QCOMPARE(observed, QStringList({QString::number(i), QString()}));
+            QVERIFY(!bar.setNodeTitle(current, "gone"));
+        }
+    }
 }
 
 void TestNNavigation::footerMutationAndActions() {

@@ -37,17 +37,7 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
     node->setIsHasFooterPage(isHasFooterPage);
     node->setIcon(icon);
     footerKey = node->getNodeKey();
-
-    const int row = _footerNodeList.size();
-    beginInsertRows({}, row, row);
-    _footerNodeList.append(node);
-    endInsertRows();
-
-    node->setModelIndex(this->index(_footerNodeList.count() - 1));
-    connect(node, &NNavigationNode::presentationChanged, this, [this, node] {
-        emit dataChanged(node->getModelIndex(), node->getModelIndex());
-        emit nodeChanged(node->getNodeKey());
-    });
+    appendFooterNode(node);
     return NNavigationType::Success;
 }
 
@@ -61,10 +51,21 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
     node->setIsHasFooterPage(isHasFooterPage);
     node->setFilledIcon(icon);
     footerKey = node->getNodeKey();
+    appendFooterNode(node);
+    return NNavigationType::Success;
+}
 
+void NNavigationFooterModel::appendFooterNode(NNavigationNode* node) {
     const int row = _footerNodeList.size();
     beginInsertRows({}, row, row);
     _footerNodeList.append(node);
+    // Small footers need no allocation. Keys are immutable, so moving a row needs no index update.
+    if (!_nodesByKey.isEmpty()) {
+        _nodesByKey.insert(node->getNodeKey(), node);
+    } else if (_footerNodeList.size() > 8) {
+        for (auto* item : _footerNodeList)
+            _nodesByKey.insert(item->getNodeKey(), item);
+    }
     endInsertRows();
 
     node->setModelIndex(this->index(_footerNodeList.count() - 1));
@@ -72,12 +73,13 @@ NNavigationType::NodeOperateReturnType NNavigationFooterModel::addFooterNode(QSt
         emit dataChanged(node->getModelIndex(), node->getModelIndex());
         emit nodeChanged(node->getNodeKey());
     });
-    return NNavigationType::Success;
 }
 
 int NNavigationFooterModel::getFooterNodeCount() const { return _footerNodeList.count(); }
 
 NNavigationNode* NNavigationFooterModel::getNavigationNode(QString footerKey) {
+    if (!_nodesByKey.isEmpty())
+        return _nodesByKey.value(footerKey);
     for (auto node : _footerNodeList) {
         if (node->getNodeKey() == footerKey) {
             return node;
@@ -93,6 +95,7 @@ void NNavigationFooterModel::removeNavigationNode(QString footerKey) {
         beginRemoveRows({}, row, row);
         if (_pSelectedNode == node) _pSelectedNode = nullptr;
         _footerNodeList.removeAt(row);
+        _nodesByKey.remove(footerKey);
         delete node;
         endRemoveRows();
         return;

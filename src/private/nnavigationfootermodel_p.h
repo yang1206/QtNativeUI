@@ -2,6 +2,7 @@
 #define NNavigationFooterModel_H
 
 #include <QAbstractListModel>
+#include <QHash>
 #include "QtNativeUI/NEnums.h"
 #include "QtNativeUI/stdafx.h"
 #include "nnavigationnode_p.h"
@@ -43,7 +44,9 @@ class NNavigationFooterModel : public QAbstractListModel {
     QVariant data(const QModelIndex& index, int role) const override;
 
   private:
+    void appendFooterNode(NNavigationNode* node);
     QList<NNavigationNode*> _footerNodeList;
+    QHash<QString, NNavigationNode*> _nodesByKey;
 };
 
 #endif // NNavigationFooterModel_H
