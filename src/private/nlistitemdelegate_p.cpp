@@ -65,13 +65,38 @@ void NListItemDelegate::paintSectionHeader(QPainter* painter, const QRect& itemR
     painter->drawText(headerRect, Qt::AlignLeft | Qt::AlignVCenter, title);
 }
 
+void NListItemDelegate::watchSectionModel(QAbstractItemModel* model) const {
+    if (m_sectionModel == model)
+        return;
+    for (const auto& connection : m_sectionConnections)
+        disconnect(connection);
+    m_sectionModel = model;
+    m_section = {};
+    const auto invalidate = [this]() { m_section = {}; };
+    m_sectionConnections = {
+        connect(model, &QAbstractItemModel::dataChanged, this, invalidate),
+        connect(model, &QAbstractItemModel::modelReset, this, invalidate),
+        connect(model, &QAbstractItemModel::layoutChanged, this, invalidate),
+        connect(model, &QAbstractItemModel::rowsInserted, this, invalidate),
+        connect(model, &QAbstractItemModel::rowsRemoved, this, invalidate),
+        connect(model, &QAbstractItemModel::rowsMoved, this, invalidate),
+        connect(model, &QAbstractItemModel::columnsInserted, this, invalidate),
+        connect(model, &QAbstractItemModel::columnsRemoved, this, invalidate),
+        connect(model, &QAbstractItemModel::columnsMoved, this, invalidate),
+    };
+}
+
 void NListItemDelegate::paintStickySection(QWidget* viewport) const {
     if (!m_view || !m_data || !viewport)
         return;
     if (!m_view->getSectionsEnabled() || m_view->viewMode() == QListView::IconMode)
         return;
     QAbstractItemModel* model = m_view->model();
-    if (!model || model->rowCount() <= 0)
+    const bool blocked = model && model->signalsBlocked();
+    if (blocked)
+        m_section = {};
+    const int rowCount = model ? model->rowCount() : 0;
+    if (rowCount <= 0)
         return;
     const int headerH = sectionHeaderHeight();
     if (headerH <= 0)
@@ -85,9 +110,16 @@ void NListItemDelegate::paintStickySection(QWidget* viewport) const {
     const QString section = topIndex.data(NListViewType::SectionRole).toString();
     if (section.isEmpty())
         return;
+    // Only reuse the last flat run. Equal titles can recur after other sections or blank rows.
+    watchSectionModel(model);
     const int column = topIndex.column();
-    int startRow = topIndex.row();
-    while (startRow > 0) {
+    const bool cacheable = !blocked && !topIndex.parent().isValid();
+    const bool cached = cacheable && column == m_section.column && rowCount == m_section.rowCount
+                        && topIndex.row() >= m_section.start && topIndex.row() < m_section.next
+                        && section == m_section.title;
+    int startRow = cached ? m_section.start : topIndex.row();
+    int nextRow = cached ? m_section.next : rowCount;
+    while (!cached && startRow > 0) {
         const QModelIndex previous = model->index(startRow - 1, column);
         if (previous.data(NListViewType::SectionRole).toString() != section)
             break;
@@ -96,15 +128,21 @@ void NListItemDelegate::paintStickySection(QWidget* viewport) const {
     const QModelIndex startIndex = model->index(startRow, column);
     if (m_view->visualRect(startIndex).top() >= 0)
         return;
+    if (!cached) {
+        for (int row = startRow + 1; row < rowCount; ++row) {
+            if (rowStartsSection(model->index(row, column))) {
+                nextRow = row;
+                break;
+            }
+        }
+        if (cacheable)
+            m_section = {column, rowCount, startRow, nextRow, section};
+    }
     int stickyY = 0;
-    for (int row = startRow + 1; row < model->rowCount(); ++row) {
-        const QModelIndex index = model->index(row, column);
-        if (!rowStartsSection(index))
-            continue;
-        const int nextTop = m_view->visualRect(index).top();
+    if (nextRow < rowCount) {
+        const int nextTop = m_view->visualRect(model->index(nextRow, column)).top();
         if (nextTop < headerH)
             stickyY = nextTop - headerH;
-        break;
     }
     const QRect bar(0, stickyY, viewport->width(), headerH);
     QPainter painter(viewport);
