@@ -30,6 +30,7 @@ void NTreeCheckController::cancel() {
     ++m_generation;
     m_timer.stop();
     m_pending.clear();
+    m_pendingTopLevel.clear();
     m_stack.clear();
     m_active = Operation();
     m_model.clear();
@@ -92,6 +93,11 @@ bool NTreeCheckController::affects(const QModelIndex& parent, int first, int las
         return true;
     if (m_busy && m_stack.isEmpty() && affected(m_ancestor))
         return true;
+    // A change below one top-level item cannot affect a different top-level
+    // root. Mixed depths and structural changes at the root still need the walk.
+    if (!m_pending.isEmpty() && m_pendingTopLevel.size() == m_pending.size()
+        && parent.isValid() && !parent.parent().isValid())
+        return m_pendingTopLevel.contains(parent);
     for (const auto& operation : m_pending) {
         if (affected(operation.root))
             return true;
@@ -118,7 +124,9 @@ void NTreeCheckController::reconcileAncestors(const QModelIndex& index) {
 
 void NTreeCheckController::enqueue(Operation operation) {
     // 同一节点尚未执行的连续点击只保留最后一个意图。
-    for (int i = m_pending.size() - 1; i >= 0; --i) {
+    const bool possibleDuplicate = m_pendingTopLevel.size() != m_pending.size()
+                                   || m_pendingTopLevel.contains(operation.root);
+    for (int i = possibleDuplicate ? m_pending.size() - 1 : -1; i >= 0; --i) {
         if (m_pending.at(i).root == operation.root) {
             if (operation.reconcileOnly && !m_pending.at(i).reconcileOnly)
                 return;
@@ -129,6 +137,8 @@ void NTreeCheckController::enqueue(Operation operation) {
         }
     }
     const bool deferred = operation.reconcileOnly;
+    if (!operation.root.parent().isValid())
+        m_pendingTopLevel.insert(operation.root);
     m_pending.enqueue(std::move(operation));
     if (deferred) {
         if (!m_timer.isActive())
@@ -163,6 +173,7 @@ void NTreeCheckController::process() {
             if (m_pending.isEmpty())
                 break;
             m_active = m_pending.dequeue();
+            m_pendingTopLevel.remove(m_active.root);
             if (!m_active.root.isValid())
                 continue;
             m_model = const_cast<QAbstractItemModel*>(m_active.root.model());
