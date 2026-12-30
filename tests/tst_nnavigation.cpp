@@ -1,5 +1,6 @@
 #include <functional>
 #include <QAccessible>
+#include <QAction>
 #include <QProxyStyle>
 #include <QAbstractItemModelTester>
 #include <QElapsedTimer>
@@ -217,6 +218,8 @@ class TestNNavigation : public QObject {
     void subtreeRemovalAndPersistentIndexes();
     void footerKeyLookupDuringModelSignals();
     void footerMutationAndActions();
+    void cappedKeyPointsPreserveCounts();
+    void keyPointsNotifyBeforeNodeRemoval();
     void pageDestructionAndDuplicateRegistration();
     void minimalAndCompactPane();
     void interruptedTransitions_data();
@@ -4080,6 +4083,68 @@ void TestNNavigation::footerMutationAndActions() {
     QCOMPARE(clicks.first().at(0).value<NNavigationType::NavigationNodeType>(), NNavigationType::FooterNode);
     view.setNodeKeyPoints(action, -1);
     QCOMPARE(view.getNodeKeyPoints(action), 0);
+}
+
+void TestNNavigation::cappedKeyPointsPreserveCounts() {
+    struct Counter : QObject {
+        int paints = 0;
+        bool eventFilter(QObject*, QEvent* event) override {
+            if (event->type() == QEvent::Paint) ++paints;
+            return false;
+        }
+    } counter;
+    NNavigationBar bar;
+    bar.setAnimationEnabled(false);
+    QString action, footer;
+    bar.addActionNode("Inbox", action, icon);
+    bar.addFooterNode("Saved", footer, 0, icon);
+    bar.resize(300, 500);
+    bar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&bar));
+    auto* tree = bar.findChild<QTreeView*>();
+    auto* list = bar.findChild<QListView*>("navigationFooterView");
+    QVERIFY(tree && list);
+    auto check = [&](QAbstractItemView* view, const QString& key) {
+        view->viewport()->installEventFilter(&counter);
+        const auto change = [&](int value) {
+            counter.paints = 0;
+            bar.setNodeKeyPoints(key, value);
+            QCoreApplication::sendPostedEvents(&bar, QEvent::UpdateRequest);
+            QCOMPARE(bar.getNodeKeyPoints(key), value);
+        };
+        change(99);
+        QVERIFY(counter.paints > 0);
+        change(100);
+        QCOMPARE(counter.paints, 0);
+        change(98);
+        QVERIFY(counter.paints > 0);
+
+        auto* custom = new QStyledItemDelegate(view);
+        view->setItemDelegateForRow(0, custom);
+        change(103);
+        change(104);
+        QVERIFY(counter.paints > 0);
+        view->viewport()->removeEventFilter(&counter);
+    };
+    check(tree, action);
+    check(list, footer);
+}
+
+void TestNNavigation::keyPointsNotifyBeforeNodeRemoval() {
+    NNavigationBar bar;
+    QString key;
+    bar.addActionNode("Inbox", key, icon);
+    bar.setNodeKeyPoints(key, 99);
+    auto* tree = bar.findChild<QTreeView*>();
+    QVERIFY(tree);
+    QPointer<QObject> node(static_cast<QObject*>(tree->model()->index(0, 0).internalPointer()));
+    QVERIFY(node);
+    QAction remove;
+    connect(&remove, &QAction::triggered, &bar, [&] { bar.removeNavigationNode(key); });
+    QVERIFY(connect(node, SIGNAL(pKeyPointsChanged()), &remove, SLOT(trigger())));
+    bar.setNodeKeyPoints(key, 100);
+    QVERIFY(node.isNull());
+    QCOMPARE(tree->model()->rowCount(), 0);
 }
 
 void TestNNavigation::pageDestructionAndDuplicateRegistration() {

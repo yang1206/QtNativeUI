@@ -8,13 +8,16 @@
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QSignalBlocker>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
+#include <typeinfo>
 #include "../../include/QtNativeUI/NNavigationRouter.h"
 #include "../private/nnavigationbar_p.h"
 #include "../private/nnavigationfooterdelegate_p.h"
 #include "../private/nnavigationfootermodel_p.h"
 #include "../private/nnavigationmodel_p.h"
 #include "../private/nnavigationnode_p.h"
+#include "../private/nnavigationstyle_p.h"
 #include "../private/nnavigationtreeview_p.h"
 #include "../private/nnavigationtopbar_p.h"
 #include "QtNativeUI/NAutoSuggestBox.h"
@@ -798,7 +801,7 @@ void NNavigationBar::removeNavigationNode(QString nodeKey) {
 void NNavigationBar::setNodeKeyPoints(QString nodeKey, int keyPoints) {
     Q_D(NNavigationBar);
     if (keyPoints < 0) return;
-    NNavigationNode* node = d->_navigationModel->getNavigationNode(nodeKey);
+    QPointer<NNavigationNode> node = d->_navigationModel->getNavigationNode(nodeKey);
     if (!node) {
         node = d->_footerModel->getNavigationNode(nodeKey);
     } else if (node->getIsExpanderNode() || node->isDecorative()) {
@@ -809,14 +812,27 @@ void NNavigationBar::setNodeKeyPoints(QString nodeKey, int keyPoints) {
         return;
     }
 
+    const int previous = node->getKeyPoints();
+    QPointer<NNavigationBar> self(this);
     node->setKeyPoints(keyPoints);
-    if (node->getIsFooterNode()) {
-        if (d->_footerView) {
-            d->_footerView->viewport()->update();
+    if (!self || !node) return; // 属性通知可能同步移除节点。
+    const bool footer = node->getIsFooterNode();
+    QAbstractItemView* view = footer ? static_cast<QAbstractItemView*>(d->_footerView) : d->_navigationView;
+    if (!view) return;
+
+    // 内置徽章最多显示 99，保留完整计数和属性通知。子节点和自绘项仍刷新整个视口。
+    if (qMin(previous, 99) == qMin(node->getKeyPoints(), 99) && typeid(*this) == typeid(NNavigationBar)) {
+        const QModelIndex index = node->getModelIndex();
+        if (index.isValid() && index.model() == view->model() && (footer || node->getDepth() == 1)
+            && !view->itemDelegateForRow(index.row()) && !view->itemDelegateForColumn(index.column())) {
+            const auto* delegate = view->itemDelegate();
+            if (footer ? delegate == d->_footerDelegate
+                       : delegate && typeid(*delegate) == typeid(QStyledItemDelegate)
+                           && typeid(*view->style()) == typeid(NNavigationStyle))
+                return;
         }
-    } else {
-        d->_navigationView->viewport()->update();
     }
+    view->viewport()->update();
 }
 
 NNavigationType::NodeOperateReturnType NNavigationBar::moveNavigationNode(QString nodeKey, int index) {
