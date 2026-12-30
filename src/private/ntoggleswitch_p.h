@@ -46,6 +46,9 @@ class NToggleSwitchPrivate : public QObject {
     bool                  _isDragging{false};
     bool                  _isChecked{false};
     bool                  _visualChecked{false};
+    bool                  _thumbPosConnected{false};
+    bool                  _thumbRadiusConnected{false};
+    bool                  _thumbStretchConnected{false};
     NThemeType::ThemeMode _themeMode;
     bool                  _isDark;
 

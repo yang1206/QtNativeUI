@@ -26,17 +26,24 @@ void NToggleSwitchPrivate::startThumbPosAnimation(qreal startX, qreal endX, bool
     _thumbPosAnimation->setStartValue(startX);
     _thumbPosAnimation->setEndValue(endX);
 
-    QObject::connect(_thumbPosAnimation, &QPropertyAnimation::valueChanged, q_ptr, [this](const QVariant& value) {
-        _thumbCenterX = value.toReal();
-        q_ptr->update();
-    });
+    // stop() does not emit finished(). Keep the first completion target across restarts,
+    // just as the first handler previously disconnected all later handlers.
+    if (!_thumbPosConnected) {
+        _thumbPosConnected = true;
+        QObject::connect(_thumbPosAnimation, &QPropertyAnimation::valueChanged, q_ptr, [this](const QVariant& value) {
+            _thumbCenterX = value.toReal();
+            q_ptr->update();
+        });
 
-    QObject::connect(_thumbPosAnimation, &QPropertyAnimation::finished, q_ptr, [this, isChecked]() {
-        if (q_ptr->isChecked() != isChecked) {
-            q_ptr->setChecked(isChecked);
-        }
-        QObject::disconnect(_thumbPosAnimation, nullptr, q_ptr, nullptr);
-    });
+        QObject::connect(_thumbPosAnimation, &QPropertyAnimation::finished, q_ptr, [this, isChecked]() {
+            if (q_ptr->isChecked() != isChecked) {
+                q_ptr->setChecked(isChecked);
+            }
+            // setChecked() can synchronously start another animation.
+            QObject::disconnect(_thumbPosAnimation, nullptr, q_ptr, nullptr);
+            _thumbPosConnected = false;
+        });
+    }
 
     _thumbPosAnimation->start();
 }
@@ -46,14 +53,18 @@ void NToggleSwitchPrivate::startThumbRadiusAnimation(qreal startRadius, qreal en
     _thumbRadiusAnimation->setStartValue(startRadius);
     _thumbRadiusAnimation->setEndValue(endRadius);
 
-    QObject::connect(_thumbRadiusAnimation, &QPropertyAnimation::valueChanged, q_ptr, [this](const QVariant& value) {
-        _thumbRadius = value.toReal();
-        q_ptr->update();
-    });
+    if (!_thumbRadiusConnected) {
+        _thumbRadiusConnected = true;
+        QObject::connect(_thumbRadiusAnimation, &QPropertyAnimation::valueChanged, q_ptr, [this](const QVariant& value) {
+            _thumbRadius = value.toReal();
+            q_ptr->update();
+        });
 
-    QObject::connect(_thumbRadiusAnimation, &QPropertyAnimation::finished, q_ptr, [this]() {
-        QObject::disconnect(_thumbRadiusAnimation, nullptr, q_ptr, nullptr);
-    });
+        QObject::connect(_thumbRadiusAnimation, &QPropertyAnimation::finished, q_ptr, [this]() {
+            QObject::disconnect(_thumbRadiusAnimation, nullptr, q_ptr, nullptr);
+            _thumbRadiusConnected = false;
+        });
+    }
 
     _thumbRadiusAnimation->start();
 }
@@ -85,14 +96,18 @@ void NToggleSwitchPrivate::startThumbStretchAnimation(bool pressed) {
 
     _thumbStretchAnimation->setEndValue(targetFactor);
 
-    QObject::connect(_thumbStretchAnimation, &QPropertyAnimation::valueChanged, q_ptr, [this](const QVariant& value) {
-        _thumbStretchFactor = value.toReal();
-        q_ptr->update();
-    });
+    if (!_thumbStretchConnected) {
+        _thumbStretchConnected = true;
+        QObject::connect(_thumbStretchAnimation, &QPropertyAnimation::valueChanged, q_ptr, [this](const QVariant& value) {
+            _thumbStretchFactor = value.toReal();
+            q_ptr->update();
+        });
 
-    QObject::connect(_thumbStretchAnimation, &QPropertyAnimation::finished, q_ptr, [this]() {
-        QObject::disconnect(_thumbStretchAnimation, nullptr, q_ptr, nullptr);
-    });
+        QObject::connect(_thumbStretchAnimation, &QPropertyAnimation::finished, q_ptr, [this]() {
+            QObject::disconnect(_thumbStretchAnimation, nullptr, q_ptr, nullptr);
+            _thumbStretchConnected = false;
+        });
+    }
 
     _thumbStretchAnimation->start();
 }
