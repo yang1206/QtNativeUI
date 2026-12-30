@@ -330,9 +330,15 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
         Q_D(NTreeView);
         ++d->modelChangeDepth;
         if (interruptChecks) {
-            for (const auto& repair : d->checks->interrupt()) {
-                if (!d->checkRepairs.contains(repair))
-                    d->checkRepairs.append(repair);
+            const auto repairs = d->checks->interrupt();
+            // interrupt 已按顺序去重，只有嵌套变更才需要与上一批合并。
+            if (d->checkRepairs.isEmpty()) {
+                d->checkRepairs = repairs;
+            } else {
+                for (const auto& repair : repairs) {
+                    if (!d->checkRepairs.contains(repair))
+                        d->checkRepairs.append(repair);
+                }
             }
         }
         if (finishReveal)

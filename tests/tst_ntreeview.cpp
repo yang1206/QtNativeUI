@@ -130,6 +130,7 @@ class tst_NTreeView : public QObject {
     void mixedAncestorSkipsRemainingSiblings();
     void largeCheckOperationYieldsAndCancelsOnReset();
     void resetFromCheckDataChangedIsSafe();
+    void interruptedChecksRepairSurvivingBranchesInOrder();
     void revealGeometryAndAnimationSwitch();
     void unrelatedInsertionKeepsReveal();
     void largeRevealVisitsOnlyViewportRows();
@@ -753,6 +754,35 @@ void tst_NTreeView::resetFromCheckDataChangedIsSafe() {
     QVERIFY(reset);
     QCOMPARE(model.rowCount(), 0);
     snapshot(view);
+}
+
+void tst_NTreeView::interruptedChecksRepairSurvivingBranchesInOrder() {
+    QStandardItemModel model;
+    for (int row = 0; row < 3; ++row) {
+        auto* root = checkItem(QString::number(row));
+        for (int branch = 0; branch < 2; ++branch) {
+            auto* folder = checkItem(QString::number(branch));
+            folder->appendRow(checkItem(QStringLiteral("leaf")));
+            root->appendRow(folder);
+        }
+        model.appendRow(root);
+    }
+    NTreeView view;
+    view.setModel(&model);
+    QStringList repaired;
+    connect(&model, &QAbstractItemModel::dataChanged, &view, [&](const QModelIndex& index) {
+        if (!index.parent().isValid())
+            repaired.append(index.data().toString());
+    });
+    // 两个待处理目录共享根 2。删除根 1 时，根 2 移至行 1，仍应先于根 0 修复。
+    model.item(2)->child(0)->child(0)->setCheckState(Qt::Checked);
+    model.item(0)->child(0)->child(0)->setCheckState(Qt::Checked);
+    model.item(2)->child(1)->child(0)->setCheckState(Qt::Checked);
+    model.item(1)->child(0)->child(0)->setCheckState(Qt::Checked);
+    QVERIFY(model.removeRow(1));
+    QTRY_COMPARE(repaired, QStringList({QStringLiteral("2"), QStringLiteral("0")}));
+    QCOMPARE(model.item(1)->checkState(), Qt::Checked);
+    QCOMPARE(model.item(0)->checkState(), Qt::PartiallyChecked);
 }
 
 void tst_NTreeView::revealGeometryAndAnimationSwitch() {
