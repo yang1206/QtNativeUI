@@ -385,8 +385,11 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
             return;
         const bool enabled     = option.state & QStyle::State_Enabled;
         const bool selected    = option.state & QStyle::State_Selected;
+        // Selected cells already have their background. Only a possible row
+        // indicator still needs Qt to check the selection across all columns.
         const bool rowSelected = m_view->selectionModel() &&
                                  m_view->selectionBehavior() == QAbstractItemView::SelectRows &&
+                                 (!selected || mayShowRowIndicator(index.column())) &&
                                  m_view->selectionModel()->isRowSelected(index.row(), index.parent());
         const bool     hovered        = enabled && m_d->hoveredRow == index.row();
         const bool     current        = index == m_view->currentIndex();
@@ -483,6 +486,13 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
     }
 
   private:
+    bool mayShowRowIndicator(int logicalIndex) const {
+        const QHeaderView* header = m_view->horizontalHeader();
+        // More predecessors than hidden sections guarantees one visible
+        // predecessor. Leave ambiguous cases to the existing exact check.
+        return header && header->visualIndex(logicalIndex) <= header->hiddenSectionCount();
+    }
+
     bool isFirstVisibleColumn(int logicalIndex) const {
         if (!m_view || !m_view->horizontalHeader())
             return false;
