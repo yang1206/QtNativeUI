@@ -4,6 +4,8 @@
 
 #include "nslider_p.h"
 
+#include <QImage>
+#include <QPaintEngine>
 #include <QPainterPath>
 #include <QStyleOptionSlider>
 #include <QtNativeUI/NToolTip.h>
@@ -224,6 +226,16 @@ void NSliderPrivate::Style::drawHandle(const QStyleOptionSlider*       option,
     painter->restore();
 }
 
+static bool canLimitTickOverdraw(const QPainter* painter) {
+    if (painter->compositionMode() != QPainter::CompositionMode_SourceOver)
+        return false;
+    const auto* engine = painter->paintEngine();
+    if (!engine || engine->type() != QPaintEngine::Raster)
+        return false;
+    const auto* image = dynamic_cast<const QImage*>(engine->paintDevice());
+    return image && (image->format() == QImage::Format_ARGB32_Premultiplied || image->format() == QImage::Format_RGB32);
+}
+
 void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
                                       QPainter*                       painter,
                                       [[maybe_unused]] const QWidget* widget) const {
@@ -251,14 +263,45 @@ void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
         }
     }
 
-    int valueRange = option->maximum - option->minimum;
+    const qint64 valueRange = qint64(option->maximum) - option->minimum;
     if (valueRange <= 0) {
         painter->restore();
         return;
     }
 
+    const auto drawOffsets = [&](int span, const auto& draw) {
+        const qint64 last = valueRange / interval;
+        const auto offsetAt = [&](qint64 i) {
+            const double ratio = static_cast<double>(i * interval) / valueRange;
+            return static_cast<int>(span * ratio);
+        };
+        // Repeating the same SourceOver stroke maps each premultiplied byte monotonically
+        // into [0, 255]. After 256 passes even an antialiased edge has reached a fixed point.
+        constexpr qint64 maxPasses = 256;
+        if (last <= maxPasses * qAbs(qint64(span)) || !canLimitTickOverdraw(painter)) {
+            for (qint64 i = 0; i <= last; ++i)
+                draw(offsetAt(i));
+            return;
+        }
+        for (qint64 first = 0; first <= last;) {
+            const int offset = offsetAt(first);
+            // Find the first different offset with the original floating-point rounding.
+            qint64 next = first + 1, end = last + 1;
+            while (next < end) {
+                const qint64 mid = (next + end) / 2;
+                if (offsetAt(mid) == offset)
+                    next = mid + 1;
+                else
+                    end = mid;
+            }
+            for (qint64 pass = 0; pass < qMin(next - first, maxPasses); ++pass)
+                draw(offset);
+            first = next;
+        }
+    };
+
     int padding = d->_pThumbDiameter / 2;
-    
+
     if (option->orientation == Qt::Horizontal) {
         int availableWidth = option->rect.width() - 2 * padding;
         int trackY = (option->rect.height() - d->_pTrackHeight) / 2;
@@ -270,16 +313,10 @@ void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
         int tickInset = 8; 
         int adjustedWidth = availableWidth - 2 * tickInset;
         
-        for (int value = option->minimum; value <= option->maximum; value += interval) {
-            if (value < option->minimum || value > option->maximum) {
-                continue;
-            }
-            
-            double ratio = static_cast<double>(value - option->minimum) / valueRange;
-            int tickX = padding + tickInset + static_cast<int>(adjustedWidth * ratio);
-            
+        drawOffsets(adjustedWidth, [&](int offset) {
+            const int tickX = padding + tickInset + offset;
             if (tickX < padding || tickX > option->rect.width() - padding) {
-                continue;
+                return;
             }
             
             if (option->tickPosition & QSlider::TicksAbove) {
@@ -288,7 +325,7 @@ void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
             if (option->tickPosition & QSlider::TicksBelow) {
                 painter->drawLine(tickX, tickBelowY, tickX, tickBelowY + d->_pTickLength);
             }
-        }
+        });
     } else {
         int availableHeight = option->rect.height() - 2 * padding;
         int trackX = (option->rect.width() - d->_pTrackHeight) / 2;
@@ -302,21 +339,11 @@ void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
         int tickInset = 8;
         int adjustedHeight = availableHeight - 2 * tickInset;
         
-        for (int value = option->minimum; value <= option->maximum; value += interval) {
-            if (value < option->minimum || value > option->maximum) {
-                continue;
-            }
-            double ratio = static_cast<double>(value - option->minimum) / valueRange;
-            int tickY;
-            
-            if (option->upsideDown) {
-                tickY = padding + tickInset + static_cast<int>(adjustedHeight * ratio);
-            } else {
-                tickY = option->rect.height() - padding - tickInset - static_cast<int>(adjustedHeight * ratio);
-            }
-            
+        drawOffsets(adjustedHeight, [&](int offset) {
+            const int tickY = option->upsideDown ? padding + tickInset + offset
+                                                 : option->rect.height() - padding - tickInset - offset;
             if (tickY < padding || tickY > option->rect.height() - padding) {
-                continue;
+                return;
             }
             
             if (option->tickPosition & QSlider::TicksLeft) {
@@ -325,7 +352,7 @@ void NSliderPrivate::Style::drawTicks(const QStyleOptionSlider*       option,
             if (option->tickPosition & QSlider::TicksRight) {
                 painter->drawLine(tickRightX, tickY, tickRightX + d->_pTickLength, tickY);
             }
-        }
+        });
     }
 
     painter->restore();
