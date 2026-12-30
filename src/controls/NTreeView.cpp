@@ -455,6 +455,13 @@ void NTreeView::connectModelSignals(QAbstractItemModel* model) {
             const QModelIndex last = QTreeView::indexAt(viewport()->rect().bottomLeft());
             if (last.isValid() && !last.parent().isValid() && topLeft.row() > last.row())
                 return;
+            // 视口首尾均为顶层行时，位于两者之间的非隐藏顶层项可直接定位。
+            if (row.column() == 0 && topLeft.column() == 0 && last.row() >= topLeft.row()
+                && !last.parent().isValid() && !isRowHidden(topLeft.row(), {})) {
+                const QRect rect = visualRect(topLeft);
+                viewport()->update(QRect(0, rect.top(), viewport()->width(), rect.height()));
+                return;
+            }
         }
         while (row.isValid()) {
             const QRect rect = visualRect(row);
