@@ -87,6 +87,7 @@ void NTextEdit::init() {
     setStyleSheet("#QTextEdit{border: none;}");
     setStyleSheet("#NTextEdit{background-color:transparent;}");
     d->_textEditStyle = new NEditStyle(d, style());
+    d->_textEditStyle->setParent(this);
     setStyle(d->_textEditStyle);
 
     setMouseTracking(true);

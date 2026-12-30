@@ -85,6 +85,7 @@ void NPlainTextEdit::init() {
     setStyleSheet("#NPlainTextEdit{background-color:transparent;}");
 
     d->_plainTextEditStyle = new NEditStyle(d, style());
+    d->_plainTextEditStyle->setParent(this);
     setStyle(d->_plainTextEditStyle);
 
     setMouseTracking(true);
