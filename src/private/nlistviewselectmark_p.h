@@ -9,7 +9,7 @@
 #include "nselectionindicator_p.h"
 
 class QItemSelection;
-class QVariantAnimation;
+class QItemSelectionModel;
 
 class NListView;
 class QWidget;
@@ -46,13 +46,14 @@ class NListViewSelectMarkController : public QObject {
     bool usesRevealIndicators() const;
     qreal revealProgress(const QModelIndex& index) const;
     void clearMultiRevealAnimations();
-    void startRevealAnimation(const QModelIndex& index);
+    void startRevealAnimation(const QItemSelection& selected, const QItemSelectionModel* selection);
 
-    NListView*                                      m_view{nullptr};
-    NSelectionIndicatorMotion                       m_motion;
-    QPersistentModelIndex                           m_currentIndicatorIndex;
-    QPersistentModelIndex                           m_previousIndicatorIndex;
-    QHash<QPersistentModelIndex, QVariantAnimation*> m_revealAnimations;
+    struct RevealBatch;
+    NListView*                                 m_view{nullptr};
+    NSelectionIndicatorMotion                  m_motion;
+    QPersistentModelIndex                      m_currentIndicatorIndex;
+    QPersistentModelIndex                      m_previousIndicatorIndex;
+    QHash<QPersistentModelIndex, RevealBatch*> m_revealAnimations;
 };
 
 #endif
