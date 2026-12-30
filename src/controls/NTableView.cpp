@@ -205,6 +205,22 @@ class NTableViewHeaderView final : public QHeaderView {
     void paintEvent(QPaintEvent* event) override {
         if (!m_view || !model())
             return;
+
+        // Restrict the dirty span to actual sections: visualIndexAt returns -1 in the empty margin.
+        const QRect clip       = event->rect();
+        const bool  horizontal = orientation() == Qt::Horizontal;
+        const bool  reversed   = horizontal && isRightToLeft();
+        const int   extent     = length();
+        const int   start      = reversed ? viewport()->width() - extent + offset() : -offset();
+        const int   low        = qMax(horizontal ? clip.left() : clip.top(), start);
+        const int   high       = qMin(horizontal ? clip.right() : clip.bottom(), start + extent - 1);
+        if (clip.isEmpty() || low > high)
+            return;
+        const int first = visualIndexAt(reversed ? high : low);
+        const int last  = visualIndexAt(reversed ? low : high);
+        if (first < 0 || last < first)
+            return;
+
         QPainter painter(viewport());
         const int radius = m_view->getBorderRadius();
         if (radius > 0) {
@@ -215,15 +231,13 @@ class NTableViewHeaderView final : public QHeaderView {
             else if (m_view->isVerticalHeaderVisible())
                 painter.setClipPath(leftRoundedRectPath(area, radius));
         }
-        const QRect clip = event->rect();
-        for (int visual = 0; visual < count(); ++visual) {
+        for (int visual = first; visual <= last; ++visual) {
             const int logical = logicalIndex(visual);
             if (logical < 0 || isSectionHidden(logical))
                 continue;
             const int   pos  = sectionViewportPosition(logical);
             const int   size = sectionSize(logical);
-            const QRect sectionRect =
-                orientation() == Qt::Horizontal ? QRect(pos, 0, size, height()) : QRect(0, pos, width(), size);
+            const QRect sectionRect = horizontal ? QRect(pos, 0, size, height()) : QRect(0, pos, width(), size);
             if (!sectionRect.intersects(clip))
                 continue;
             paintSection(&painter, sectionRect, logical);
