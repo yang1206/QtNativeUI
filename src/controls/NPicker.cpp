@@ -34,7 +34,7 @@ NPicker::NPicker(QWidget* parent) : QWidget{parent}, d_ptr(new NPickerPrivate())
     font.setPixelSize(NDesignToken(NDesignTokenKey::FontSizeBody).toInt());
     setFont(font);
 
-    d->_scrollAnimation = new QPropertyAnimation(d, "pScrollOffset");
+    d->_scrollAnimation = new QPropertyAnimation(d, "pScrollOffset", d);
     connect(d->_scrollAnimation, &QPropertyAnimation::valueChanged, this, [=]() { update(); });
     connect(d->_scrollAnimation, &QPropertyAnimation::finished, this, [=]() {
         // Items can be cleared during a scroll. A zero-length cycle cannot normalize the offset.
