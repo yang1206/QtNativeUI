@@ -112,8 +112,16 @@ QModelIndex NListViewSelectMarkController::normalizedSelectedIndex() const {
     const QModelIndex current = m_view->currentIndex();
     if (current.isValid() && selection->isSelected(current))
         return current;
-    const QModelIndexList rows = selection->selectedIndexes();
-    return rows.isEmpty() ? QModelIndex() : rows.first();
+    // A shared selection can cover many rows even in SingleSelection mode.
+    // Keep Qt's ordering when the first item is filtered out or ranges overlap.
+    const auto ranges = selection->selection();
+    if (ranges.size() == 1 && ranges.first().isValid()) {
+        const QModelIndex first = ranges.first().topLeft();
+        const auto flags = first.flags();
+        if ((flags & Qt::ItemIsSelectable) && (flags & Qt::ItemIsEnabled))
+            return first;
+    }
+    return selection->selectedIndexes().value(0);
 }
 
 NSelectionIndicatorMotion::Direction
