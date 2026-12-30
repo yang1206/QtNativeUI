@@ -197,6 +197,9 @@ void NTabBar::setTabClosable(int index, bool closable) {
     if (index < 0 || index >= d->tabs.size() || d->tabs[index].closable == closable)
         return;
     d->tabs[index].closable = closable;
+    // 全局关闭按钮禁用时不占位，重新启用时会按各标签的权限统一布局。
+    if (!tabsClosable())
+        return;
     d->updateCloseButton(index);
     d->scheduleCloseButtons();
     d->scheduleLayout();
