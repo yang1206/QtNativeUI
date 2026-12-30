@@ -80,6 +80,7 @@ add_qtnativeui_test(tst_nsuggestclear)
 add_qtnativeui_test(tst_nrangeslideranimation)
 add_qtnativeui_test(tst_ndialog)
 target_link_libraries(tst_ndialog PRIVATE QWKWidgets)
+add_qtnativeui_test(tst_nstackedstyle)
 if(WIN32)
     target_link_libraries(tst_nmainwindow PRIVATE dwmapi)
 
