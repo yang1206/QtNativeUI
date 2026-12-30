@@ -12,6 +12,7 @@
 #include <QStyleOptionTabWidgetFrame>
 #include <QTest>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QtMath>
 #include <QtNativeUI/NTabWidget.h>
 #include <QtNativeUI/NTheme.h>
@@ -104,6 +105,8 @@ class TestNTabs : public QObject {
     void hiddenBarDoesNotReserveStrip();
     void customTabButtonKeepsNativeBehavior();
     void compactModeOnlyCollapsesIconTabs();
+    void compactSelectionKeepsTextLayout();
+    void compactSelectionWithStructuralChanges();
     void sizeToContentKeepsFullTextWhenTabsFit();
     void tabDragApiDelegatesToTabBar();
     void focusVisualRequiresKeyboardFocus();
@@ -366,6 +369,96 @@ void TestNTabs::compactModeOnlyCollapsesIconTabs() {
     QVERIFY(bar.publicTabSizeHint(1).width() < bar.getTabMinimumWidth());
     bar.setCurrentIndex(1);
     QVERIFY(bar.publicTabSizeHint(1).width() >= bar.getTabMinimumWidth());
+}
+
+void TestNTabs::compactSelectionKeepsTextLayout() {
+    struct Host : QWidget {
+        int requests = 0;
+        bool event(QEvent* event) override {
+            if (event->type() == QEvent::LayoutRequest)
+                ++requests;
+            return QWidget::event(event);
+        }
+    } host;
+    QVBoxLayout layout(&host);
+    NTabBar     bar;
+    layout.addWidget(&bar);
+    bar.setUsesScrollButtons(true);
+    bar.setTabWidthMode(NTabBar::TabWidthMode::Compact);
+    bar.addTab(QStringLiteral("文档一"));
+    bar.addTab(QStringLiteral("文档二"));
+    host.resize(600, 100);
+    host.show();
+    settle();
+    bar.setCurrentIndex(1);
+    settle();
+    bar.setCurrentIndex(0);
+    settle();
+
+    const QRect first  = bar.tabRect(0);
+    const QRect second = bar.tabRect(1);
+    QSignalSpy  changed(&bar, &QTabBar::currentChanged);
+    host.requests = 0;
+    bar.setCurrentIndex(1);
+    settle();
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(bar.currentIndex(), 1);
+    QCOMPARE(bar.tabRect(0), first);
+    QCOMPARE(bar.tabRect(1), second);
+#ifdef __cpp_rtti
+    QCOMPARE(host.requests, 0);
+#endif
+
+    // 同一轮事件里的尺寸修改必须覆盖待处理的选中变化。
+    bar.setCurrentIndex(0);
+    bar.setTabMinimumWidth(180);
+    bar.setCurrentIndex(1);
+    settle();
+    QCOMPARE(bar.tabRect(0).width(), 180);
+    QCOMPARE(bar.tabRect(1).width(), 180);
+
+    QPixmap icon(16, 16);
+    icon.fill(Qt::red);
+    bar.setTabIcon(1, QIcon(icon));
+    settle();
+    const int expanded = bar.tabRect(1).width();
+    bar.setCurrentIndex(0);
+    settle();
+    QVERIFY(bar.tabRect(1).width() < expanded);
+    bar.setCurrentIndex(1);
+    settle();
+    QCOMPARE(bar.tabRect(1).width(), expanded);
+}
+
+void TestNTabs::compactSelectionWithStructuralChanges() {
+    // 派生类保留每次选中后完整重排的路径，用它对照同一轮事件内的显隐和移动。
+    auto positions = [](bool move, bool reference) {
+        QWidget     host;
+        QVBoxLayout layout(&host);
+        auto*       bar = reference ? new InspectableTabBar(&host) : new NTabBar(&host);
+        layout.addWidget(bar);
+        host.resize(314, 76);
+        bar->setUsesScrollButtons(true);
+        bar->setTabWidthMode(NTabBar::TabWidthMode::Compact);
+        for (int i = 0; i < 9; ++i)
+            bar->addTab(QStringLiteral("文档%1 %2").arg(i).arg(QString(i * 2, QLatin1Char('X'))));
+        if (!move)
+            bar->setTabVisible(2, false);
+        host.show();
+        settle();
+        bar->setCurrentIndex(7);
+        if (move)
+            bar->moveTab(7, 0);
+        else
+            bar->setTabVisible(2, true);
+        settle();
+        QList<QRect> rects;
+        for (int i = 0; i < bar->count(); ++i)
+            rects.append(bar->tabRect(i));
+        return rects;
+    };
+    for (bool move : {false, true})
+        QCOMPARE(positions(move, false), positions(move, true));
 }
 
 void TestNTabs::sizeToContentKeepsFullTextWhenTabsFit() {

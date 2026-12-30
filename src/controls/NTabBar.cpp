@@ -156,12 +156,13 @@ void NTabBar::init() {
         d->updateCloseButton(index);
         d->closeCurrentIndex = index;
         if (d->_pTabWidthMode == TabWidthMode::Compact)
-            d->scheduleLayout();
+            d->scheduleLayout(NTabBarPrivate::LayoutRequest::Selection);
     });
     for (auto* button : findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
         button->installEventFilter(this);
     connect(this, &QTabBar::tabMoved, this, [this](int from, int to) {
         Q_D(NTabBar);
+        d->layoutDirty = true;
         if (from >= 0 && from < d->tabs.size() && to >= 0 && to < d->tabs.size())
             d->tabs.move(from, to);
         d->_hoverIndex = -1;
@@ -337,11 +338,14 @@ void NTabBar::invalidateTabLayout() {
     // 告知 Qt 重新读取自定义尺寸提示；合并到一次事件循环，避免属性设置时重复布局。
     QEvent change(QEvent::StyleChange);
     QTabBar::changeEvent(&change);
+    d_ptr->layoutDirty = d_ptr->layoutPending;
     updateGeometry();
     update();
 }
 void NTabBar::tabLayoutChange() {
     QTabBar::tabLayoutChange();
+    // Qt 在显隐、滚动区域或内容变化后可能重新分配页签位置。下一次选中仍须刷新完整布局。
+    d_ptr->layoutDirty = true;
     bool initialized = false;
     if (tabsClosable()) {
         for (int index = 0; index < count(); ++index)
@@ -361,6 +365,7 @@ void NTabBar::tabInserted(int index) {
     NA11y::notifyAccessibleEvent(this, QAccessible::ObjectReorder);
 }
 void NTabBar::tabRemoved(int index) {
+    d_ptr->layoutDirty = true;
     if (index >= 0 && index < d_ptr->tabs.size())
         d_ptr->tabs.removeAt(index);
     QTabBar::tabRemoved(index);

@@ -8,7 +8,9 @@
 #include <QStyle>
 #include <QTimer>
 #include <QtNativeUI/NTheme.h>
+#include <typeinfo>
 #include "naccessible_p.h"
+#include "ntabbarstyle.h"
 
 namespace {
 
@@ -143,14 +145,36 @@ void NTabBarPrivate::scheduleCloseButtons() {
         updateCloseButtons();
     });
 }
-void NTabBarPrivate::scheduleLayout() {
+bool NTabBarPrivate::selectionAffectsLayout() const {
+#ifdef __cpp_rtti
+    Q_Q(const NTabBar);
+    const auto* style = q->style();
+    if (typeid(*q) != typeid(NTabBar) || typeid(*style) != typeid(NTabBarStyle) || !q->isVisible() || vertical() ||
+        !q->usesScrollButtons() || q->tabsClosable())
+        return true;
+
+    // 纯文本页签的宽度不随选中状态变化。检查当前内容，不依赖插入或移动前的旧索引。
+    for (int i = 0; i < q->count(); ++i) {
+        if (!q->isTabVisible(i) || !q->tabIcon(i).isNull() || q->tabButton(i, QTabBar::LeftSide) ||
+            q->tabButton(i, QTabBar::RightSide))
+            return true;
+    }
+    return false;
+#else
+    return true;
+#endif
+}
+void NTabBarPrivate::scheduleLayout(LayoutRequest request) {
     Q_Q(NTabBar);
+    if (request == LayoutRequest::Full)
+        layoutDirty = true;
     if (layoutPending)
         return;
     layoutPending = true;
     QTimer::singleShot(0, q, [this, q]() {
         layoutPending = false;
-        q->invalidateTabLayout();
+        if (layoutDirty || selectionAffectsLayout())
+            q->invalidateTabLayout();
     });
 }
 void NTabBarPrivate::updateHover(int index) {
