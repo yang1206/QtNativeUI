@@ -71,12 +71,14 @@ class NTabBarPrivate : public QObject {
         QUuid id{QUuid::createUuid()};
         bool  closable{true};
     };
+    enum class LayoutRequest { Selection, Full };
     QVector<TabState>  tabs;
     QUuid              sourceId{QUuid::createUuid()};
     QUuid              pressedId;
     QPoint             pressPosition;
     bool               dragStarted{false};
     bool               layoutPending{false};
+    bool               layoutDirty{true};
     bool               buttonsPending{false};
     bool               acceptDropsBeforeTabDrag{false};
     int                closeCurrentIndex{-1};
@@ -94,7 +96,8 @@ class NTabBarPrivate : public QObject {
     void             updateCloseButtons();
     void             updateCloseButton(int index);
     void             scheduleCloseButtons();
-    void             scheduleLayout();
+    bool             selectionAffectsLayout() const;
+    void             scheduleLayout(LayoutRequest request = LayoutRequest::Full);
     void             showToolTip(int index, const QString& text = QString());
     void             hideToolTip();
     int              droppedIndex(const QMimeData* data) const;
