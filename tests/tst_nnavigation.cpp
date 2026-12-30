@@ -183,6 +183,7 @@ class TestNNavigation : public QObject {
     void topModeLayoutAndRouting();
     void topModeGroupsAndActions();
     void topModeOverflowAndMutations();
+    void topRefreshKeepsLiveButtons();
     void topModeHeaderSearchAndLifetime();
     void topModeEmptyGroupAndCallback();
     void standaloneTopBarAndKeyboard();
@@ -1697,6 +1698,37 @@ void TestNNavigation::topModeOverflowAndMutations() {
     QTest::keyClick(first, Qt::Key_Right);
     QVERIFY(QApplication::focusWidget());
     QCOMPARE(QApplication::focusWidget()->objectName(), "topNavigationItem_" + key(pages.at(0)));
+}
+
+void TestNNavigation::topRefreshKeepsLiveButtons() {
+    NNavigationBar bar;
+    QString first, second, footer;
+    bar.addActionNode("Same", first, icon);
+    bar.addActionNode("Same", second, icon);
+    bar.addFooterNode("Same", footer, 0, icon);
+    bar.setSearchVisible(false);
+    bar.setPanePosition(NNavigationType::TopPane);
+    bar.resize(900, 48);
+    bar.show();
+    const auto button = [&](const QString& key) {
+        return bar.findChild<QAbstractButton*>("topNavigationItem_" + key);
+    };
+    QTRY_VERIFY(button(first) && button(second) && button(footer));
+    QPointer<QAbstractButton> kept = button(first);
+    QPointer<QAbstractButton> removed = button(second);
+    QPointer<QAbstractButton> pinned = button(footer);
+    bar.setNodeVisible(first, false);
+    bar.setNodeTitle(footer, "Pinned");
+    bar.removeNavigationNode(second);
+    QTRY_VERIFY(removed.isNull());
+    QVERIFY(kept && kept->isHidden());
+    QVERIFY(pinned && pinned->isVisible());
+    QCOMPARE(pinned->text(), QString("Pinned"));
+    bar.setNodeVisible(first, true);
+    QTRY_VERIFY(kept && kept->isVisible());
+    QCOMPARE(button(first), kept.data());
+    QCOMPARE(button(footer), pinned.data());
+    QVERIFY(kept->x() < pinned->x());
 }
 
 void TestNNavigation::topModeHeaderSearchAndLifetime() {
