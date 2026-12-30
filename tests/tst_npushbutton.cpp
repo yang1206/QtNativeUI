@@ -76,6 +76,7 @@ class tst_NPushButton : public QObject {
     void transparentBackground();
     void alignment();
     void accentColor();
+    void accentColorEquality();
     void fluentIcon();
     void colorProperties();
     void themeChange();
@@ -609,6 +610,32 @@ void tst_NPushButton::accentColor() {
     // 设置NAccentColor对象
     NAccentColor accentColor = NColorUtils::toAccentColor(QColor(255, 128, 0));
     button.setAccentColor(accentColor);
+}
+
+void tst_NPushButton::accentColorEquality() {
+    const NAccentColor original = nTheme->accentColor();
+    const NAccentColor first{{{"normal", Qt::blue}, {"light", Qt::cyan}}};
+    const NAccentColor reordered{{{"light", Qt::cyan}, {"normal", Qt::blue}}};
+    const NAccentColor changed{{{"normal", Qt::blue}, {"light", Qt::white}}};
+    const NAccentColor extra{{{"normal", Qt::blue}, {"light", Qt::white}, {"custom", QColor()}}};
+    const NAccentColor missing{{{"custom", Qt::blue}}};
+    const NAccentColor invalid{{{"custom", Qt::blue}, {"normal", QColor()}}};
+    QVERIFY(first == reordered);
+    QVERIFY(first != changed);
+    QVERIFY(changed != extra);
+    QVERIFY(missing != invalid);
+
+    nTheme->setAccentColor(first);
+    QSignalSpy spy(nTheme, &NTheme::accentColorChanged);
+    nTheme->setAccentColor(first);
+    nTheme->setAccentColor(reordered);
+    const auto repeated = spy.count();
+    nTheme->setAccentColor(changed);
+    nTheme->setAccentColor(extra);
+    const auto updates = spy.count();
+    nTheme->setAccentColor(original);
+    QCOMPARE(repeated, 0);
+    QCOMPARE(updates, 2);
 }
 
 void tst_NPushButton::fluentIcon() {

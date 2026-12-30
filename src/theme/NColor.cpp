@@ -107,29 +107,12 @@ NAccentColor NAccentColor::lerp(const NAccentColor& a, const NAccentColor& b, do
 }
 
 bool NAccentColor::operator==(const NAccentColor& other) const {
-    if (normal() != other.normal()) {
+    // For custom palettes larger than the seven standard shades, check the
+    // primary color first to avoid walking many entries on a color change.
+    if (_swatch.size() > 7 && !_swatch.isSharedWith(other._swatch)
+        && _swatch.value(QStringLiteral("normal")) != other._swatch.value(QStringLiteral("normal")))
         return false;
-    }
-
-    QSet<QString> allKeys;
-    for (auto it = _swatch.begin(); it != _swatch.end(); ++it) {
-        allKeys.insert(it.key());
-    }
-    for (auto it = other._swatch.begin(); it != other._swatch.end(); ++it) {
-        allKeys.insert(it.key());
-    }
-
-    for (const QString& key : allKeys) {
-        if (_swatch.contains(key) && other._swatch.contains(key)) {
-            if (_swatch[key] != other._swatch[key]) {
-                return false;
-            }
-        } else if (_swatch.contains(key) || other._swatch.contains(key)) {
-            return false;
-        }
-    }
-
-    return true;
+    return _swatch == other._swatch;
 }
 
 bool NAccentColor::operator!=(const NAccentColor& other) const { return !(*this == other); }
