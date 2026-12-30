@@ -4,6 +4,8 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QMouseEvent>
+#include <QPointer>
+#include <QProxyStyle>
 #include <QScrollBar>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -38,6 +40,7 @@ class tst_NListView : public QObject {
     void iconModeSizeHintUsesGrid();
     void stickySectionHeaderAfterScroll();
     void toggleInLargeSelection();
+    void viewReleasesItsProxyStyle();
 };
 
 void tst_NListView::placeholderWhenEmpty() {
@@ -478,6 +481,21 @@ void tst_NListView::toggleInLargeSelection() {
     }
     selection->clearSelection();
     QVERIFY(!selection->hasSelection());
+}
+
+void tst_NListView::viewReleasesItsProxyStyle() {
+    QPointer<QStyle> applicationStyle = QApplication::style();
+    QPointer<QProxyStyle> proxy;
+    {
+        NListView view;
+        // style() may return Qt's stylesheet wrapper instead of the view's proxy.
+        proxy = view.findChild<QProxyStyle*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(proxy);
+        QVERIFY(proxy != applicationStyle.data());
+    }
+    QVERIFY(proxy.isNull());
+    QVERIFY(applicationStyle);
+    QCOMPARE(QApplication::style(), applicationStyle.data());
 }
 
 QTEST_MAIN(tst_NListView)
