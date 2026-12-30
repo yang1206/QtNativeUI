@@ -33,6 +33,7 @@ class tst_NListView : public QObject {
     void sectionHeaderIncreasesRowHeight();
     void iconModeSizeHintUsesGrid();
     void stickySectionHeaderAfterScroll();
+    void toggleInLargeSelection();
 };
 
 void tst_NListView::placeholderWhenEmpty() {
@@ -322,6 +323,37 @@ void tst_NListView::stickySectionHeaderAfterScroll() {
     view.viewport()->repaint();
     QVERIFY(view.visualRect(model->index(0, 0)).bottom() < 0);
     QVERIFY(view.visualRect(model->index(5, 0)).top() <= 0);
+}
+
+void tst_NListView::toggleInLargeSelection() {
+    class CountingModel : public QStandardItemModel {
+      public:
+        using QStandardItemModel::QStandardItemModel;
+        mutable int reads = 0;
+        Qt::ItemFlags flags(const QModelIndex& index) const override {
+            ++reads;
+            return QStandardItemModel::flags(index);
+        }
+    } model(4000, 1);
+    NListView view;
+    view.setModel(&model);
+    view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    view.setSelectionIndicatorAnimated(false);
+    const QModelIndex item = model.index(4, 0);
+    auto* selection = view.selectionModel();
+    view.selectAll();
+    for (bool animated : {false, true}) {
+        view.setSelectionIndicatorAnimated(animated);
+        model.reads = 0;
+        selection->select(item, QItemSelectionModel::Deselect);
+        QVERIFY(!selection->isSelected(item));
+        selection->select(item, QItemSelectionModel::Select);
+        QVERIFY(selection->isSelected(item));
+        QVERIFY(model.reads < 100);
+        QCOMPARE(selection->selectedIndexes().size(), model.rowCount());
+    }
+    selection->clearSelection();
+    QVERIFY(!selection->hasSelection());
 }
 
 QTEST_MAIN(tst_NListView)
