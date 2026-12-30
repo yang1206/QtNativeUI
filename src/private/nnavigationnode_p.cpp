@@ -139,7 +139,12 @@ bool NNavigationNode::getIsChildNode(NNavigationNode* node) {
 
 int NNavigationNode::getRow() const {
     if (_pParentNode) {
-        return _pParentNode->getChildrenNodes().indexOf(const_cast<NNavigationNode*>(this));
+        const auto siblings = _pParentNode->getChildrenNodes();
+        const int row = _pModelIndex.row();
+        // A move can change the sibling list before Qt updates persistent indexes.
+        if (_pModelIndex.isValid() && row >= 0 && row < siblings.size() && siblings.at(row) == this)
+            return row;
+        return siblings.indexOf(const_cast<NNavigationNode*>(this));
     }
     return 0;
 }

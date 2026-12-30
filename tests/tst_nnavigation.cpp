@@ -212,6 +212,7 @@ class TestNNavigation : public QObject {
     void mouseActivationHonorsGuards();
     void rejectedInitialPage();
     void destructionWhileAnimating();
+    void parentRowsTrackSiblingChanges();
     void subtreeRemovalAndPersistentIndexes();
     void footerMutationAndActions();
     void pageDestructionAndDuplicateRegistration();
@@ -3893,6 +3894,41 @@ void TestNNavigation::destructionWhileAnimating() {
     view->navigateTo(key(b));
     delete view;
     QTest::qWait(650); // 样式、指示器和页面动画均不能保留已销毁视图。
+}
+
+void TestNNavigation::parentRowsTrackSiblingChanges() {
+    NNavigationView view;
+    configure(view);
+    QString before, target, group, child;
+    view.addActionNode("Before", before, icon);
+    view.addExpanderNode("Target", target, icon);
+    view.addExpanderNode("Group", group, icon);
+    view.addActionNode("Child", child, group, icon);
+    auto* model = view.findChild<QTreeView*>()->model();
+    QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    const QPersistentModelIndex targetIndex(model->index(1, 0));
+    const QPersistentModelIndex groupIndex(model->index(2, 0));
+    const QPersistentModelIndex childIndex(model->index(0, 0, groupIndex));
+    QCOMPARE(childIndex.parent(), model->index(2, 0));
+
+    view.removeNavigationNode(before);
+    QCOMPARE(childIndex.parent(), model->index(1, 0));
+    QVERIFY(model->moveRow({}, 1, {}, 0));
+    QCOMPARE(childIndex.parent(), model->index(0, 0));
+    QCOMPARE(view.moveNavigationNode(group, target), NNavigationType::Success);
+    QCOMPARE(childIndex.parent(), model->index(0, 0, targetIndex));
+    QCOMPARE(childIndex.parent().parent(), QModelIndex(targetIndex));
+
+    QString sibling;
+    view.addActionNode("Sibling", sibling, target, icon);
+    QCOMPARE(view.moveNavigationNode(sibling, target, 0), NNavigationType::Success);
+    QCOMPARE(childIndex.parent(), model->index(1, 0, targetIndex));
+    view.removeNavigationNode(sibling);
+    QCOMPARE(childIndex.parent(), QModelIndex(groupIndex));
+    QCOMPARE(groupIndex.row(), 0);
+    view.removeNavigationNode(target);
+    QVERIFY(!childIndex.isValid());
+    QVERIFY(!groupIndex.isValid());
 }
 
 void TestNNavigation::subtreeRemovalAndPersistentIndexes() {
