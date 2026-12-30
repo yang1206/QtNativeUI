@@ -121,6 +121,7 @@ class tst_NTreeView : public QObject {
     void rightClickPreservesSelection_data();
     void rightClickPreservesSelection();
     void keyboardSelectionAndScrolling();
+    void offscreenCheckAvoidsVisibleRowScan();
     void revealInterruptedByModelChanges();
     void expandingAnotherBranchFinalizesPendingCollapse();
     void multiSelectionPaintVisitsOnlyVisibleRows();
@@ -504,6 +505,38 @@ void tst_NTreeView::keyboardSelectionAndScrolling() {
     snapshot(view);
     view.scrollTo(view.currentIndex());
     QTRY_VERIFY(hasMarkAt(view, view.currentIndex()));
+}
+
+void tst_NTreeView::offscreenCheckAvoidsVisibleRowScan() {
+    struct Model : QStandardItemModel {
+        mutable int queries{0};
+        QModelIndex parent(const QModelIndex& index) const override {
+            ++queries;
+            return QStandardItemModel::parent(index);
+        }
+    } model;
+    for (int i = 0; i < 500; ++i)
+        model.appendRow(checkItem(QString::number(i)));
+    NTreeView view;
+    view.setModel(&model);
+    showTree(view, QAbstractItemView::ExtendedSelection);
+    view.resize(320, 720);
+    view.verticalScrollBar()->setValue(view.verticalScrollBar()->maximum() / 2);
+    QCoreApplication::processEvents();
+    const QModelIndex first = view.indexAt(view.viewport()->rect().topLeft());
+    const QModelIndex last  = view.indexAt(view.viewport()->rect().bottomLeft());
+    QVERIFY(first.isValid() && last.isValid() && first.row() > 0 && last.row() < 499);
+    const QImage before = snapshot(view);
+    model.queries = 0;
+    model.item(0)->setCheckState(Qt::Checked);
+    model.item(499)->setCheckState(Qt::Checked);
+    QVERIFY2(model.queries < 80, "Offscreen checks should not walk all visible indexes");
+    QCOMPARE(snapshot(view), before);
+    model.item(first.row())->setCheckState(Qt::Checked);
+    model.item(last.row())->setCheckState(Qt::Checked);
+    QVERIFY(snapshot(view) != before);
+    view.scrollTo(model.index(499, 0));
+    QVERIFY(hasMarkAt(view, model.index(499, 0)));
 }
 
 void tst_NTreeView::revealInterruptedByModelChanges() {
