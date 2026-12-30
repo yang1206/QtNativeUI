@@ -57,6 +57,8 @@ class NTableViewPrivate : public QObject {
     NScrollBar* overlayVerticalScrollBar{nullptr};
     NScrollBar* overlayHorizontalScrollBar{nullptr};
     QVector<QMetaObject::Connection> modelConnections;
+    quint64 modelSyncSequence{0};
+    quint64 modelSyncBatchEnd{0};
     bool isDark{false};
     NThemeType::ThemeMode themeMode{NThemeType::ThemeMode::Light};
 

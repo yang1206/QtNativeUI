@@ -11,6 +11,7 @@
 #include <QTest>
 
 #include <QtNativeUI/NLineEdit.h>
+#include <QtNativeUI/NScrollBar.h>
 #include <QtNativeUI/NTableView.h>
 #include <QtNativeUI/NTheme.h>
 
@@ -96,6 +97,7 @@ class tst_NTableView : public QObject {
     void sortingWithCustomModel();
     void rowSelection();
     void placeholder();
+    void modelBurstSyncsOverlay();
     void editingWithLineEdit();
     void f2StartsEditWhenEnabled();
     void f2IgnoredWhenEditDisabled();
@@ -382,6 +384,37 @@ void tst_NTableView::placeholder() {
     empty->setColumnCount(1);
     empty->appendRow(new QStandardItem(QStringLiteral("row")));
     QVERIFY(!table.isShowingPlaceholder());
+}
+
+void tst_NTableView::modelBurstSyncsOverlay() {
+    QStandardItemModel model(100, 12);
+    NTableView         table;
+    table.resize(480, 240);
+    table.setModel(&model);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    auto* overlay = table.findChild<NScrollBar*>(QStringLiteral("NTableViewVerticalScrollBar"));
+    QVERIFY(overlay && overlay->isVisible());
+    struct RaiseCounter : QObject {
+        int count = 0;
+        bool eventFilter(QObject*, QEvent* event) override {
+            if (event->type() == QEvent::ZOrderChange)
+                ++count;
+            return false;
+        }
+    } counter;
+    overlay->installEventFilter(&counter);
+
+    auto*     native = table.verticalScrollBar();
+    const int step   = native->pageStep() + 7;
+    for (int row = 0; row < 50; ++row)
+        model.setData(model.index(row, 1), row);
+    QMetaObject::invokeMethod(&table, [=]() { native->setPageStep(step); }, Qt::QueuedConnection);
+    for (int row = 50; row < model.rowCount(); ++row)
+        model.setData(model.index(row, 1), row);
+    QCoreApplication::sendPostedEvents(&table, QEvent::MetaCall);
+    QCOMPARE(overlay->pageStep(), step);
+    QVERIFY(counter.count <= 2);
 }
 
 void tst_NTableView::editingWithLineEdit() {
