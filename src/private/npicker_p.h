@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QtNativeUI/NEnums.h>
 #include <QtNativeUI/NPicker.h>
+#include <array>
 
 class QPropertyAnimation;
 class NPickerPrivate : public QObject {
@@ -39,6 +40,7 @@ class NPickerPrivate : public QObject {
     qreal                 _targetScrollOffset{0};
     QPoint                _mousePoint;
     int                   _deltaAccumulator{0};
+    std::array<int, 4>    _recentMatches{-1, -1, -1, -1};
 
     void _scroll(int delta);
 };

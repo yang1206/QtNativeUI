@@ -45,6 +45,7 @@ endfunction()
 
 add_qtnativeui_test(tst_npicker)
 add_qtnativeui_test(tst_npushbutton)
+add_qtnativeui_test(tst_npickerdata)
 add_qtnativeui_test(tst_ncalendardatepicker)
 add_qtnativeui_test(tst_nlineedit)
 add_qtnativeui_test(tst_nautosuggestbox)
