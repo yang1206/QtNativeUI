@@ -15,6 +15,9 @@ NAutoSuggestBox::NAutoSuggestBox(QWidget* parent) : QWidget(parent), d_ptr(new N
     d->_pCaseSensitivity = Qt::CaseInsensitive;
 
     d->setupUI();
+    // Keep suggestions in insertion order without the widget's other children
+    // in front of them. QObject can then unlink each one from the list head.
+    d->_suggestionOwner = new QObject(this);
 }
 
 NAutoSuggestBox::~NAutoSuggestBox() {}
@@ -60,7 +63,7 @@ QString NAutoSuggestBox::placeholderText() const {
 
 QString NAutoSuggestBox::addSuggestion(const QString& text, const QVariantMap& data) {
     Q_D(NAutoSuggestBox);
-    NAutoSuggestion* suggestion = new NAutoSuggestion(this);
+    NAutoSuggestion* suggestion = new NAutoSuggestion(d->_suggestionOwner);
     suggestion->setText(text);
     suggestion->setData(data);
     return d->appendSuggestion(suggestion);
@@ -68,7 +71,7 @@ QString NAutoSuggestBox::addSuggestion(const QString& text, const QVariantMap& d
 
 QString NAutoSuggestBox::addSuggestion(NRegularIconType::Icon icon, const QString& text, const QVariantMap& data) {
     Q_D(NAutoSuggestBox);
-    NAutoSuggestion* suggestion = new NAutoSuggestion(this);
+    NAutoSuggestion* suggestion = new NAutoSuggestion(d->_suggestionOwner);
     suggestion->setIcon(icon);
     suggestion->setText(text);
     suggestion->setData(data);
@@ -77,7 +80,7 @@ QString NAutoSuggestBox::addSuggestion(NRegularIconType::Icon icon, const QStrin
 
 QString NAutoSuggestBox::addSuggestion(NFilledIconType::Icon icon, const QString& text, const QVariantMap& data) {
     Q_D(NAutoSuggestBox);
-    NAutoSuggestion* suggestion = new NAutoSuggestion(this);
+    NAutoSuggestion* suggestion = new NAutoSuggestion(d->_suggestionOwner);
     suggestion->setFilledIcon(icon);
     suggestion->setText(text);
     suggestion->setData(data);
@@ -115,8 +118,29 @@ void NAutoSuggestBox::removeSuggestion(int index) {
 
 void NAutoSuggestBox::clearSuggestions() {
     Q_D(NAutoSuggestBox);
-    qDeleteAll(d->_suggestions);
-    d->_suggestions.clear();
+    QVector<NAutoSuggestion*> suggestions;
+    suggestions.swap(d->_suggestions);
+    QPointer<NAutoSuggestBox> self(this);
+    const auto& children = d->_suggestionOwner->children();
+    // A destroyed() handler may add and clear new entries while earlier
+    // siblings still belong to the outer batch.
+    const bool nested = d->_clearingSuggestions;
+    d->_clearingSuggestions = true;
+    auto pending = nested ? 0 : children.size() - suggestions.size();
+    for (auto* suggestion : suggestions) {
+        // Entries removed earlier still await DeferredDelete. Keep them alive
+        // without shifting the entire remaining child list for every unlink.
+        while (pending > 0 && !children.isEmpty() && children.constFirst() != suggestion) {
+            children.constFirst()->setParent(d->_model);
+            --pending;
+        }
+        // The box may itself be destroyed by the item's destroyed() signal.
+        suggestion->setParent(nullptr);
+        delete suggestion;
+        if (!self)
+            return;
+    }
+    d->_clearingSuggestions = nested;
     d->_model->clearSuggestions();
 }
 

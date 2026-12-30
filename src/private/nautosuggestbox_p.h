@@ -89,6 +89,8 @@ class NAutoSuggestBoxPrivate : public QObject {
     NAutoSuggestDelegate* _delegate{nullptr};
     QVBoxLayout*          _popupLayout{nullptr};
 
+    QObject*                  _suggestionOwner{nullptr};
+    bool                      _clearingSuggestions{false};
     QVector<NAutoSuggestion*> _suggestions;
     QPointer<QPropertyAnimation> _sizeAnimation;
     QPointer<QPropertyAnimation> _positionAnimation;
