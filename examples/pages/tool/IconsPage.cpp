@@ -176,12 +176,6 @@ void IconsPage::loadIcons() {
 }
 
 void IconsPage::loadIconsForPage(int page) {
-    for (auto button : m_currentButtons.values()) {
-        m_gridLayout->removeWidget(button);
-        delete button;
-    }
-    m_currentButtons.clear();
-
     int totalIcons = m_filteredIcons.size();
     int totalPages = (totalIcons + ICONS_PER_PAGE - 1) / ICONS_PER_PAGE;
 
@@ -190,16 +184,33 @@ void IconsPage::loadIconsForPage(int page) {
     }
     m_currentPage = page;
 
+    const int startIndex = page * ICONS_PER_PAGE;
+    const int endIndex   = qMin(startIndex + ICONS_PER_PAGE, totalIcons);
+
+    // 不同筛选条件可能显示完全相同的一页。按钮正在交互时仍按原流程重建，重置焦点和提示。
+    bool reuse = m_currentButtons.size() == endIndex - startIndex;
+    for (int i = startIndex; reuse && i < endIndex; ++i) {
+        const IconInfo& info   = m_filteredIcons.at(i);
+        IconButton*     button = m_currentButtons.value(i - startIndex);
+        reuse = button && button->iconCode() == info.code && button->isFilled() == info.isFilled
+                && button->iconName() == info.name && !button->underMouse() && !button->hasFocus()
+                && !button->isDown() && button != QWidget::mouseGrabber();
+    }
+    if (!reuse) {
+        for (auto button : m_currentButtons.values()) {
+            m_gridLayout->removeWidget(button);
+            delete button;
+        }
+        m_currentButtons.clear();
+    }
+
     m_pageLabel->setText(QString("页 %1/%2").arg(page + 1).arg(totalPages));
     m_prevButton->setEnabled(page > 0);
     m_nextButton->setEnabled(page < totalPages - 1);
 
-    int startIndex = page * ICONS_PER_PAGE;
-    int endIndex   = qMin(startIndex + ICONS_PER_PAGE, totalIcons);
-
     int row = 0, col = 0;
-    for (int i = startIndex; i < endIndex; i++) {
-        const IconInfo& info = m_filteredIcons[i];
+    for (int i = startIndex; !reuse && i < endIndex; i++) {
+        const IconInfo& info = m_filteredIcons.at(i);
 
         IconButton* button = new IconButton(info.code, info.name, info.isFilled, m_contentWidget);
         connect(button, &NPushButton::clicked, this, &IconsPage::onIconClicked);
@@ -224,6 +235,11 @@ void IconsPage::onSearchTextChanged() {
 
 void IconsPage::applyFilter() {
     m_searchText = m_searchEdit->text().trimmed();
+    if (m_searchText.isEmpty() && m_iconFilterType == All) {
+        m_filteredIcons = m_allIcons;
+        loadIconsForPage(0);
+        return;
+    }
     m_filteredIcons.clear();
 
     for (const IconInfo& info : m_allIcons) {
