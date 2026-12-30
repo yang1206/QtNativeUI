@@ -11,6 +11,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <limits>
+#include <typeinfo>
 #include "QtNativeUI/NTheme.h"
 #include "QtNativeUI/NToolTip.h"
 
@@ -29,7 +30,11 @@ void NToolTipPrivate::updateGeometry() {
     const int maximumWidth = area.isValid() ? qMin(preferredMaximumWidth, area.width()) : preferredMaximumWidth;
 
     // Measure before enabling wrapping so short hints stay compact.
-    label->setWordWrap(false);
+    // QLabel invalidates its layout and paint even for an unchanged wrap mode.
+    // Keep those refreshes for subclasses that may draw additional content.
+    const bool customTip = typeid(*tip) != typeid(NToolTip);
+    if (customTip || label->wordWrap())
+        label->setWordWrap(false);
     tip->ensurePolished();
     label->ensurePolished();
     const auto outerMargins = tip->layout()->contentsMargins();
@@ -39,7 +44,9 @@ void NToolTipPrivate::updateGeometry() {
     const int verticalMargins = outerMargins.top() + outerMargins.bottom()
                               + innerMargins.top() + innerMargins.bottom();
     const int labelWidth = qMax(1, maximumWidth - horizontalMargins);
-    label->setWordWrap(label->sizeHint().width() > labelWidth);
+    const bool wrap = label->sizeHint().width() > labelWidth;
+    if (customTip || label->wordWrap() != wrap)
+        label->setWordWrap(wrap);
     containerLayout->invalidate();
     tip->layout()->invalidate();
     if (label->wordWrap()) {

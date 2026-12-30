@@ -17,6 +17,7 @@ class TestNToolTip : public QObject {
     void visibleHoverTracksText();
     void customPaddingUpdatesSize();
     void longTextWraps();
+    void unchangedShortTextReusesLayout();
     void keyboardFocusShowsAndDismisses();
 };
 
@@ -139,6 +140,42 @@ void TestNToolTip::longTextWraps() {
     tip.setText(QStringLiteral("Short hint"));
     QVERIFY(tip.width() < wrappedWidth);
     QCOMPARE(tip.height(), shortSize.height());
+}
+
+void TestNToolTip::unchangedShortTextReusesLayout() {
+    struct PaintCounter : QObject {
+        int paints = 0;
+        bool eventFilter(QObject*, QEvent* event) override {
+            if (event->type() == QEvent::Paint)
+                ++paints;
+            return false;
+        }
+    } counter;
+    QWidget anchor;
+    anchor.show();
+    NToolTip tip(QStringLiteral("Hint"), &anchor);
+    tip.setDuration(0);
+    tip.adjustPosition(&anchor);
+    auto* label = tip.findChild<QLabel*>();
+    QVERIFY(label);
+    label->installEventFilter(&counter);
+    tip.show();
+    QTRY_VERIFY(counter.paints > 0);
+    QCoreApplication::processEvents();
+    const QSize original = tip.size();
+    counter.paints = 0;
+    tip.adjustPosition(&anchor);
+    QCoreApplication::sendPostedEvents(&tip, QEvent::UpdateRequest);
+    QCOMPARE(counter.paints, 0);
+    QCOMPARE(tip.size(), original);
+
+    label->setWordWrap(true);
+    tip.adjustPosition(&anchor);
+    QVERIFY(!label->wordWrap());
+    QCOMPARE(tip.size(), original);
+    tip.setText(QStringLiteral("Multiple words ").repeated(24));
+    QVERIFY(label->wordWrap());
+    QVERIFY(tip.height() > original.height());
 }
 
 void TestNToolTip::keyboardFocusShowsAndDismisses() {
