@@ -18,7 +18,8 @@
 namespace {
 
 // Keep only lookup keys here. Qt owns the pixels and can evict them at any
-// time. A slot collision just replaces the previous glyph.
+// time. Regular and filled glyphs can share a code. Keep a small number
+// of displaced keys without taking a slot from an unrelated glyph.
 struct IconPixmaps : QObject {
     struct Entry {
         QPixmapCache::Key   key;
@@ -29,14 +30,17 @@ struct IconPixmaps : QObject {
         Qt::LayoutDirection direction{};
     };
 
-    std::array<Entry, 128> entries;
+    static constexpr size_t primaryCount = 128;
+    static constexpr size_t spareCount   = 8;
+    static bool isSmall(const QSize& size) { return size.width() <= 64 && size.height() <= 64; }
+    std::array<Entry, primaryCount + spareCount> entries;
     QFont                  font = QGuiApplication::font();
 
     IconPixmaps() : QObject(qGuiApp) {
         connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [this] { entries = {}; });
     }
 
-    static Entry& entry(uint32_t code, const QSize& size, const QColor& color) {
+    static Entry& lookup(uint32_t code, bool regular, const QSize& size, const QColor& color, QPixmap& pixmap) {
         static QPointer<IconPixmaps> cache;
         if (!cache)
             cache = new IconPixmaps;
@@ -47,7 +51,23 @@ struct IconPixmaps : QObject {
             cache->entries = {};
         }
         const auto hash = code ^ qHash(size) ^ qHash(color.rgba());
-        return cache->entries[hash % cache->entries.size()];
+        auto& primary = cache->entries[hash % primaryCount];
+        const auto find = [&](Entry& slot) {
+            return slot.code == code && slot.regular == regular && slot.size == size && slot.color == color
+                   && slot.direction == QGuiApplication::layoutDirection() && QPixmapCache::find(slot.key, &pixmap);
+        };
+        if (find(primary))
+            return primary;
+
+        // Only retain small displaced pixmaps (at most 128 KiB at 32 bpp).
+        if (isSmall(size)) {
+            auto& spare = cache->entries[primaryCount + hash % spareCount];
+            if (find(spare))
+                return spare;
+            if (primary.key.isValid() && isSmall(primary.size))
+                std::swap(primary, spare);
+        }
+        return primary;
     }
 };
 
@@ -129,12 +149,10 @@ QPixmap NFluentIconEngine::pixmap(const QSize& size, QIcon::Mode mode, QIcon::St
     if (qGuiApp && QThread::currentThread() == qGuiApp->thread() && typeid(*this) == typeid(NFluentIconEngine)
         && !effectiveSize.isEmpty() && effectiveSize.width() <= 256 && effectiveSize.height() <= 256) {
         color = getEffectiveColor(mode);
-        if (color.spec() == QColor::Rgb)
-            entry = &IconPixmaps::entry(iconCode, effectiveSize, color);
-        if (entry && entry->code == iconCode && entry->regular == isRegular && entry->size == effectiveSize
-            && entry->color == color && entry->direction == QGuiApplication::layoutDirection()) {
+        if (color.spec() == QColor::Rgb) {
             QPixmap cached;
-            if (QPixmapCache::find(entry->key, &cached))
+            entry = &IconPixmaps::lookup(iconCode, isRegular, effectiveSize, color, cached);
+            if (!cached.isNull())
                 return cached;
         }
     }
