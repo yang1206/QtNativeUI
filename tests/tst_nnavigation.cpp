@@ -144,6 +144,7 @@ class TestNNavigation : public QObject {
     void animationPolicyInterruptions();
     void styleDisablesNavigationMotion();
     void accessibleNavigationStructure();
+    void accessibleRootPresentationChanges();
     void accessibleCollapseClosesNestedMenu_data();
     void accessibleCollapseClosesNestedMenu();
     void accessibleEventsUseLogicalItems_data();
@@ -628,6 +629,36 @@ void TestNNavigation::accessibleNavigationStructure() {
     QVERIFY(!item->state().expanded);
     view.removeNavigationNode(group);
     QCOMPARE(root->childCount(), 1);
+}
+
+void TestNNavigation::accessibleRootPresentationChanges() {
+    NNavigationBar bar;
+    bar.setAnimationEnabled(false);
+    QString first, second, third;
+    bar.addActionNode("First", first, icon);
+    bar.addActionNode("Second", second, icon);
+    bar.addActionNode("Third", third, icon);
+    auto* tree = bar.findChild<QTreeView*>();
+    QVERIFY(tree);
+    auto* root = QAccessible::queryAccessibleInterface(tree);
+    QVERIFY(root);
+    QCOMPARE(root->childCount(), 3);
+    bar.setNodeTitle(second, "Updated");
+    bar.setNodeEnabled(second, false);
+    QCOMPARE(root->child(1)->text(QAccessible::Name), QStringLiteral("Updated"));
+    QVERIFY(root->child(1)->state().disabled);
+    // A second change may arrive before a query consumes the first.
+    bar.setNodeVisible(first, false);
+    bar.setNodeTitle(third, "Last");
+    QCOMPARE(root->childCount(), 2);
+    QCOMPARE(root->child(0)->text(QAccessible::Name), QStringLiteral("Updated"));
+    QCOMPARE(root->child(1)->text(QAccessible::Name), QStringLiteral("Last"));
+    bar.setNodeVisible(first, true);
+    QCOMPARE(root->childCount(), 3);
+    QVERIFY(tree->model()->moveRow({}, 2, {}, 0));
+    QCOMPARE(root->child(0)->text(QAccessible::Name), QStringLiteral("Last"));
+    QCOMPARE(root->child(1)->text(QAccessible::Name), QStringLiteral("First"));
+    QCOMPARE(root->child(2)->text(QAccessible::Name), QStringLiteral("Updated"));
 }
 
 void TestNNavigation::accessibleCollapseClosesNestedMenu_data() {
