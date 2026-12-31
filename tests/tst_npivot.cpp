@@ -30,7 +30,8 @@ class TestNPivot : public QObject {
     void layoutAndHitTesting() {
         QFETCH(int, alignment);
         QFETCH(int, offset);
-        NPivot      pivot;
+        QWidget     host;
+        NPivot      pivot(&host);
         RightWidget right;
         pivot.addRightWidget(&right, 7);
         pivot.setAlignment(static_cast<NPivotType::Alignment>(alignment));
@@ -45,9 +46,15 @@ class TestNPivot : public QObject {
                 pivot.setItemBadge(i, i + 1);
         }
         const int total = pivot.sizeHint().width();
-        pivot.resize(total + 51 + right.sizeHint().width() + 7, 40);
-        pivot.show();
+        // Window managers can constrain a wide top-level window. Keep the
+        // tested geometry on a child and expose its right edge for clicks.
+        const QSize pivotSize(total + 51 + right.sizeHint().width() + 7, 40);
+        host.resize(320, 80);
+        pivot.resize(pivotSize);
+        pivot.move(host.width() - pivot.width(), 0);
+        host.show();
         QCoreApplication::processEvents();
+        QCOMPARE(pivot.size(), pivotSize);
 
         const int last = pivot.count() - 1;
         const int lastWidth =
@@ -62,6 +69,8 @@ class TestNPivot : public QObject {
         QCOMPARE(image.pixelColor(x + 8, 18), QColor(Qt::magenta));
 
         const QPoint pos(x + lastWidth - 1, 20);
+        QVERIFY(pivot.visibleRegion().contains(QPoint(x - 1, 20)));
+        QVERIFY(pivot.visibleRegion().contains(pos));
         QMouseEvent  move(QEvent::MouseMove, pos, pivot.mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
         right.measurements = 0;
         QCoreApplication::sendEvent(&pivot, &move);
