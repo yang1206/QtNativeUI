@@ -1,5 +1,6 @@
 #include "ncomboboxstyle.h"
 #include <QComboBox>
+#include <QGuiApplication>
 #include <QLineEdit>
 #include <QPainter>
 #include <QStyleOptionComboBox>
@@ -11,7 +12,32 @@ NComboBoxStyle::NComboBoxStyle(const NComboBoxStyleInterface* styleInterface, QS
     : QProxyStyle(style),
       m_styleInterface(styleInterface),
       m_downArrow(nIcon->fromRegular(NRegularIconType::ChevronDown12Regular, 10)),
-      m_upArrow(nIcon->fromRegular(NRegularIconType::ChevronUp12Regular, 10)) {}
+      m_upArrow(nIcon->fromRegular(NRegularIconType::ChevronUp12Regular, 10)) {
+    connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [this] { m_label.reset(); });
+}
+
+QString NComboBoxStyle::elidedLabel(const QString& text, const QFontMetrics& metrics, int width,
+                                    Qt::LayoutDirection direction) const {
+    // Retain at most one long label per style. Metrics include the font and paint device DPI.
+    if (text.size() < 128 || text.size() > 32768) {
+        m_label.reset();
+        return metrics.elidedText(text, Qt::ElideRight, width);
+    }
+    const auto appDirection = QGuiApplication::layoutDirection();
+    if (m_label && m_label->width == width && m_label->direction == direction &&
+        m_label->appDirection == appDirection && m_label->metrics == metrics && m_label->text == text)
+        return m_label->elided;
+
+    const QString result = metrics.elidedText(text, Qt::ElideRight, width);
+    if (result.size() >= text.size() || result.size() > 1024) {
+        m_label.reset();
+        return result;
+    }
+    // Model strings can refer to external storage via QString::fromRawData.
+    m_label = Label{QString(text.constData(), text.size()), QString(result.constData(), result.size()),
+                    metrics, width, direction, appDirection};
+    return result;
+}
 
 void NComboBoxStyle::drawPrimitive(PrimitiveElement    element,
                                    const QStyleOption* option,
@@ -224,7 +250,8 @@ void NComboBoxStyle::drawControl(ControlElement      element,
                     painter->drawText(
                         contentRect,
                         visualAlignment(comboOpt->direction, Qt::AlignLeading) | Qt::AlignVCenter | Qt::TextSingleLine,
-                        painter->fontMetrics().elidedText(comboOpt->currentText, Qt::ElideRight, contentRect.width()));
+                        elidedLabel(comboOpt->currentText, painter->fontMetrics(), contentRect.width(),
+                                    comboOpt->direction));
                     painter->restore();
                     return;
                 }
