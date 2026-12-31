@@ -578,6 +578,24 @@ void tst_NTableView::selectedCellsSkipOffscreenRowChecks() {
     table.show();
     QVERIFY(QTest::qWaitForWindowExposed(&table));
     table.selectAll();
+    QCoreApplication::processEvents();
+    model.queries = 0;
+    const auto fullRows = table.viewport()->grab().toImage();
+    QVERIFY(!fullRows.isNull());
+    QVERIFY2(model.queries < 1000, "The leading row indicator should not scan all 4096 columns");
+
+    // The leading cell stays selected when only the last, offscreen cell is toggled.
+    // Its row indicator must follow Qt's effective selection, including Current.
+    auto* selection = table.selectionModel();
+    selection->select(model.index(1, 4095), QItemSelectionModel::Toggle);
+    QVERIFY(selection->isSelected(model.index(1, 0)));
+    QVERIFY(!selection->isRowSelected(1, QModelIndex()));
+    QVERIFY(table.viewport()->grab().toImage() != fullRows);
+    selection->select(model.index(1, 4094), QItemSelectionModel::ToggleCurrent);
+    QVERIFY(!selection->isRowSelected(1, QModelIndex()));
+    table.selectAll();
+    QCOMPARE(table.viewport()->grab().toImage(), fullRows);
+
     table.scrollTo(model.index(1, 2048), QAbstractItemView::PositionAtCenter);
     QCoreApplication::processEvents();
     QVERIFY(table.columnAt(0) > 0);
