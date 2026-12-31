@@ -1,8 +1,10 @@
 #ifndef NCOMBOBOXSTYLE_H
 #define NCOMBOBOXSTYLE_H
 
+#include <QFontMetrics>
 #include <QIcon>
 #include <QProxyStyle>
+#include <optional>
 #include "QtNativeUI/NEnums.h"
 
 class NComboBoxStyleInterface {
@@ -67,6 +69,16 @@ class NComboBoxStyle : public QProxyStyle {
                            const QWidget*      widget) const override;
 
   private:
+    struct Label {
+        QString             text;
+        QString             elided;
+        QFontMetrics        metrics;
+        int                 width;
+        Qt::LayoutDirection direction;
+        Qt::LayoutDirection appDirection;
+    };
+    QString elidedLabel(const QString& text, const QFontMetrics& metrics, int width, Qt::LayoutDirection direction) const;
+    mutable std::optional<Label>    m_label;
     const NComboBoxStyleInterface* m_styleInterface;
     const QIcon                    m_downArrow;
     const QIcon                    m_upArrow;

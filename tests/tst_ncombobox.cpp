@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QGraphicsEffect>
 #include <QListView>
+#include <QPainter>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QScrollBar>
@@ -35,6 +36,7 @@ class tst_NComboBox : public QObject {
     void popupRevealReleasesItsEffect();
     void rightToLeftMirrorsArrow();
     void displaysModelIcons();
+    void longLabelTracksStyleInputs();
     void customViewUsesItsRowHeights();
     void sizeAdjustPolicyBoundsWidth();
 };
@@ -209,6 +211,41 @@ void tst_NComboBox::displaysModelIcons() {
     combo.showPopup();
     QTRY_VERIFY(combo.isPopupVisible());
     QVERIFY(hasIcon(combo.view()->viewport()->grab().toImage()));
+}
+
+void tst_NComboBox::longLabelTracksStyleInputs() {
+    TestComboBox combo;
+    QStyleOptionComboBox option;
+    combo.initStyleOption(&option);
+    option.rect = QRect(0, 0, 280, 40);
+    QFont font = combo.font();
+    font.setPixelSize(16);
+    const auto render = [&](const TestComboBox& box) {
+        QImage frame(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+        frame.fill(Qt::transparent);
+        QPainter painter(&frame);
+        painter.setFont(font);
+        box.style()->drawControl(QStyle::CE_ComboBoxLabel, &option, &painter, &box);
+        painter.end();
+        return frame;
+    };
+    QString text(512, u'W');
+    option.currentText = QString::fromRawData(text.constData(), text.size());
+    const auto before = render(combo);
+    QCOMPARE(render(combo), before);
+    option.currentText.clear();
+    text[0] = u'i';
+    option.currentText = QString::fromRawData(text.constData(), text.size());
+    QCOMPARE(render(combo), render(TestComboBox{}));
+    QVERIFY(render(combo) != before);
+    option.rect.setWidth(160);
+    QCOMPARE(render(combo), render(TestComboBox{}));
+    font.setPixelSize(21);
+    QCOMPARE(render(combo), render(TestComboBox{}));
+    option.direction = Qt::RightToLeft;
+    QCOMPARE(render(combo), render(TestComboBox{}));
+    option.currentText = QStringLiteral("世界 e\u0301 العربية ").repeated(40);
+    QCOMPARE(render(combo), render(TestComboBox{}));
 }
 
 void tst_NComboBox::customViewUsesItsRowHeights() {
