@@ -540,9 +540,17 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
 
     bool mayShowRowIndicator(int logicalIndex) const {
         const QHeaderView* header = m_view->horizontalHeader();
-        // More predecessors than hidden sections guarantees one visible
-        // predecessor. Leave ambiguous cases to the existing exact check.
-        return header && header->visualIndex(logicalIndex) <= header->hiddenSectionCount();
+        if (!header)
+            return false;
+        const int visual = header->visualIndex(logicalIndex);
+        if (visual > header->hiddenSectionCount())
+            return false;
+        if (visual <= 0)
+            return true;
+        // Hidden columns can be anywhere. One visible predecessor is
+        // enough to rule out the indicator even when many columns are hidden.
+        const int previous = header->logicalIndex(visual - 1);
+        return previous < 0 || m_view->isColumnHidden(previous);
     }
 
     bool isFirstVisibleColumn(int logicalIndex) const {

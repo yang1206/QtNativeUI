@@ -605,6 +605,18 @@ void tst_NTableView::selectedCellsSkipOffscreenRowChecks() {
     QVERIFY2(model.queries < 1000, "Selected cells should not each scan all 4096 columns");
     table.clearSelection();
     QVERIFY(table.viewport()->grab().toImage() != selected);
+
+    // Hidden columns after the viewport do not change the first visible column.
+    for (int column = 4046; column < 4096; ++column)
+        table.setColumnHidden(column, true);
+    table.scrollTo(model.index(1, 20), QAbstractItemView::PositionAtCenter);
+    const QItemSelection partial(model.index(0, 0), model.index(4, 4094));
+    table.selectionModel()->select(partial, QItemSelectionModel::ClearAndSelect);
+    QCoreApplication::processEvents();
+    QVERIFY(table.columnAt(0) > 0 && table.columnAt(0) < 50);
+    model.queries = 0;
+    QVERIFY(!table.viewport()->grab().isNull());
+    QVERIFY2(model.queries < 1000, "Trailing hidden columns should not trigger full-row checks");
 }
 
 QTEST_MAIN(tst_NTableView)
