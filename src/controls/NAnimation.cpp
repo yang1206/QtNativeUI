@@ -143,7 +143,9 @@ bool NShadowAnimation::eventFilter(QObject* obj, QEvent* e) {
         } else if (e->type() == QEvent::Leave) {
             onLeave(e);
             if (m_parent->graphicsEffect()) {
-                connect(this, &QPropertyAnimation::finished, this, &NShadowAnimation::onAniFinished);
+                // Interrupted leaves share one cleanup until the animation finishes.
+                connect(this, &QPropertyAnimation::finished, this, &NShadowAnimation::onAniFinished,
+                        Qt::UniqueConnection);
                 this->setEndValue(m_normalColor);
                 this->start();
             }
