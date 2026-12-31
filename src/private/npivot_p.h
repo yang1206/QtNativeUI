@@ -1,10 +1,12 @@
 #ifndef QTNATIVEUI_NPIVOT_P_H
 #define QTNATIVEUI_NPIVOT_P_H
 
+#include <QFontMetrics>
 #include <QObject>
 #include <QPropertyAnimation>
 #include <QtNativeUI/NEnums.h>
 #include <QtNativeUI/NPivot.h>
+#include <optional>
 
 struct NPivotItem {
     QString text;
@@ -13,6 +15,7 @@ struct NPivotItem {
     bool    enabled{true};
     int     badge{0};
     bool    showBadge{false};
+    mutable int textWidth{-1};
 };
 
 struct NPivotRightWidget {
@@ -61,6 +64,8 @@ class NPivotPrivate : public QObject {
     int                      _hoverIndex{-1};
 
     QFont _itemFont;
+    mutable std::optional<QFontMetrics> _widthMetrics;
+    mutable Qt::LayoutDirection        _widthDirection{Qt::LeftToRight};
     QFont _selectedItemFont;
     bool  _useCustomSelectedFont{false};
 

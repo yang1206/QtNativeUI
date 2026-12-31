@@ -84,6 +84,41 @@ class TestNPivot : public QObject {
         QCOMPARE(pivot.indicatorX(), qreal(x));
         QCOMPARE(pivot.indicatorWidth(), qreal(lastWidth));
     }
+
+    void itemWidthsTrackChanges() {
+        NPivot pivot;
+        pivot.setItemFont(QFont(QStringLiteral("Sans Serif"), 10));
+        pivot.addItem(QString::number(123456));
+        pivot.addItem(QString::number(987654));
+        auto check = [&] {
+            const QFontMetrics fm(pivot.itemFont());
+            int width = pivot.getItemSpacing() + fm.horizontalAdvance(pivot.itemText(0)) +
+                        fm.horizontalAdvance(pivot.itemText(1));
+            if (pivot.itemBadge(0) > 0)
+                width += pivot.getBadgeSize() + 4;
+            if (!pivot.itemIcon(1).isNull())
+                width += 16 + pivot.getIconSpacing();
+            QCOMPARE(pivot.sizeHint().width(), width);
+            QCOMPARE(pivot.minimumSizeHint().width(), width);
+        };
+        check();
+        pivot.setItemText(1, QString(17, QLatin1Char('W')));
+        check();
+        pivot.setItemFont(QFont(QStringLiteral("Sans Serif"), 18));
+        check();
+        pivot.setItemBadge(0, 4);
+        QPixmap pixmap(16, 16);
+        pixmap.fill(Qt::magenta);
+        pivot.setItemIcon(1, QIcon(pixmap));
+        check();
+        pivot.setBadgeSize(28);
+        pivot.setIconSpacing(10);
+        check();
+        pivot.removeItem(1);
+        pivot.insertItem(0, QString::number(7));
+        pivot.clearItemBadge(1);
+        check();
+    }
 };
 
 QTEST_MAIN(TestNPivot)
