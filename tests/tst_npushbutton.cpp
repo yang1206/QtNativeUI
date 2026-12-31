@@ -10,6 +10,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStyleFactory>
 #include <QStyleOption>
@@ -77,6 +78,7 @@ class tst_NPushButton : public QObject {
     void alignment();
     void accentColor();
     void accentColorEquality();
+    void themePaletteSnapshots();
     void fluentIcon();
     void colorProperties();
     void themeChange();
@@ -636,6 +638,39 @@ void tst_NPushButton::accentColorEquality() {
     nTheme->setAccentColor(original);
     QCOMPARE(repeated, 0);
     QCOMPARE(updates, 2);
+}
+
+void tst_NPushButton::themePaletteSnapshots() {
+    const auto original = nTheme->themeMode();
+    const auto restore = qScopeGuard([original] {
+        nTheme->resetToDefaults();
+        nTheme->setThemeMode(NThemeType::Light);
+        nTheme->setThemeMode(original);
+    });
+    const auto keys = nTheme->getAllColorKeys();
+    QCOMPARE(keys.size(), int(NFluentColorKey::Count));
+    QVERIFY(keys.isSharedWith(nTheme->getAllColorKeys()));
+    for (auto mode : {NThemeType::Light, NThemeType::Dark}) {
+        nTheme->setThemeMode(mode);
+        const auto colors = nTheme->getAllColors();
+        QCOMPARE(colors.keys(), keys);
+        QVERIFY(colors.isSharedWith(nTheme->getAllColors()));
+        for (const auto key : keys)
+            QCOMPARE(colors.value(key), nTheme->getColor(key));
+        auto copy = colors;
+        copy.remove(keys.first());
+        QCOMPARE(nTheme->getAllColors(), colors);
+    }
+    const auto before = nTheme->getAllColors();
+    const QColor custom(1, 2, 3, 45);
+    nTheme->setColor(keys.first(), custom);
+    nTheme->setColor(NFluentColorKey::Count, Qt::red);
+    const auto after = nTheme->getAllColors();
+    QVERIFY(before.value(keys.first()) != custom);
+    QCOMPARE(after.value(keys.first()), custom);
+    QCOMPARE(after.keys(), keys);
+    nTheme->resetToDefaults();
+    QCOMPARE(nTheme->getAllColors().value(keys.first()), nTheme->getColor(keys.first()));
 }
 
 void tst_NPushButton::fluentIcon() {

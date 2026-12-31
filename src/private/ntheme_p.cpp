@@ -292,4 +292,9 @@ void NThemePrivate::invalidateSystemCache() {
     _systemAccentColorCacheValid = false;
 }
 
-void NThemePrivate::invalidateColorCache() { _colorCache.clear(); }
+void NThemePrivate::invalidateColorCache() {
+    _colorCache.clear();
+    // resetToDefaults clears overrides but may leave previously resolved
+    // colors in the cache. Only resume sharing after invalidation.
+    _canShareDefaultColors = _customColors.isEmpty();
+}

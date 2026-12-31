@@ -237,15 +237,25 @@ QColor NTheme::getAccentColorVariant(NAccentColorType::Type type, const QString&
 }
 
 QList<NFluentColorKey::Key> NTheme::getAllColorKeys() const {
-    QList<NFluentColorKey::Key> keys;
-    for (int i = 0; i < NFluentColorKey::Count; i++) {
-        keys.append(static_cast<NFluentColorKey::Key>(i));
-    }
+    static const auto keys = [] {
+        QList<NFluentColorKey::Key> result;
+        result.reserve(NFluentColorKey::Count);
+        for (int i = 0; i < NFluentColorKey::Count; ++i)
+            result.append(static_cast<NFluentColorKey::Key>(i));
+        return result;
+    }();
     return keys;
 }
 
 QMap<NFluentColorKey::Key, QColor> NTheme::getAllColors() const {
     Q_D(const NTheme);
+    if (d->_canShareDefaultColors) {
+        // A complete built-in palette can be returned by implicit sharing.
+        const auto& colors = d->_isDark ? *d->s_darkColors : *d->s_lightColors;
+        if (colors.size() == NFluentColorKey::Count && colors.firstKey() == 0 &&
+            colors.lastKey() == NFluentColorKey::Count - 1)
+            return colors;
+    }
     QMap<NFluentColorKey::Key, QColor> result;
 
     for (int i = 0; i < NFluentColorKey::Count; i++) {
