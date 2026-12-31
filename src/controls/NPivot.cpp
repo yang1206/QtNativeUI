@@ -4,6 +4,7 @@
 #include "QtNativeUI/NIcon.h"
 #include "QtNativeUI/NTheme.h"
 
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -81,6 +82,8 @@ void NPivot::init() {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumHeight(32);
+
+    connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [d] { d->_widthMetrics.reset(); });
 
     connect(nTheme, &NTheme::themeModeChanged, this, [this](NThemeType::ThemeMode themeMode) {
         Q_D(NPivot);
@@ -246,6 +249,7 @@ void NPivot::setItemText(int index, const QString& text) {
         return;
     }
     d->_items[index].text = text;
+    d->_items[index].textWidth = -1;
 
     if (index == d->_currentIndex) {
         QRect rect         = itemRect(index);
@@ -671,8 +675,19 @@ int NPivot::itemWidth(int index) const {
 
     QFont        normalFont = d->_itemFont.pointSize() > 0 ? d->_itemFont : font();
     QFontMetrics fm(normalFont);
-    int          textWidth = fm.horizontalAdvance(d->_items[index].text);
-    int          totalWidth = textWidth;
+    const auto direction = QGuiApplication::layoutDirection();
+    if (!d->_widthMetrics || *d->_widthMetrics != fm || d->_widthMetrics->fontDpi() != fm.fontDpi() ||
+        d->_widthDirection != direction) {
+        for (const auto& item : d->_items)
+            item.textWidth = -1;
+        d->_widthMetrics = fm;
+        d->_widthDirection = direction;
+    }
+    // Strings backed by external storage can change without setItemText().
+    const auto& item = d->_items.at(index);
+    if (item.textWidth < 0 || !item.text.capacity())
+        item.textWidth = fm.horizontalAdvance(item.text);
+    int totalWidth = item.textWidth;
 
     // 添加图标宽度
     if (!d->_items[index].icon.isNull()) {
