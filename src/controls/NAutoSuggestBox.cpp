@@ -18,6 +18,7 @@ NAutoSuggestBox::NAutoSuggestBox(QWidget* parent) : QWidget(parent), d_ptr(new N
     // Keep suggestions in insertion order without the widget's other children
     // in front of them. QObject can then unlink each one from the list head.
     d->_suggestionOwner = new QObject(this);
+    d->_suggestionOwner->installEventFilter(d);
 }
 
 NAutoSuggestBox::~NAutoSuggestBox() {}
@@ -89,10 +90,15 @@ QString NAutoSuggestBox::addSuggestion(NFilledIconType::Icon icon, const QString
 
 void NAutoSuggestBox::removeSuggestion(const QString& key) {
     Q_D(NAutoSuggestBox);
-    // Sequential removals shift the next generated UUID into the same slot.
+    // Forward removals reuse the slot. Reverse removals visit its predecessor,
+    // including when the old slot is now one past the end. A key edit disables both.
     int first = d->_removalHint;
-    if (first < 0 || first >= d->_suggestions.size() || d->_suggestions.at(first)->getKey() != key)
-        first = 0;
+    if (first < 0 || first >= d->_suggestions.size() || d->_suggestions.at(first)->getKey() != key) {
+        if (first > 0 && first <= d->_suggestions.size() && d->_suggestions.at(first - 1)->getKey() == key)
+            --first;
+        else
+            first = 0;
+    }
     for (int i = first; i < d->_suggestions.size(); ++i) {
         if (d->_suggestions[i]->getKey() == key) {
             if (d->_removalHint >= 0)

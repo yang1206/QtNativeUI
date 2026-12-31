@@ -1,6 +1,7 @@
 #include "nautosuggestbox_p.h"
 
 #include <QApplication>
+#include <QChildEvent>
 #include <QKeyEvent>
 #include <QMetaObject>
 #include <QPainter>
@@ -285,6 +286,12 @@ void NAutoSuggestBoxPrivate::_startCloseAnimation() {
 
 bool NAutoSuggestBoxPrivate::eventFilter(QObject* watched, QEvent* event) {
     Q_Q(NAutoSuggestBox);
+
+    // A live suggestion moved outside the box can be re-keyed without
+    // reaching setKey's parent-chain guard. Deferred deletion is not a move.
+    if (watched == _suggestionOwner && event->type() == QEvent::ChildRemoved && !_suggestions.isEmpty() &&
+        qobject_cast<NAutoSuggestion*>(static_cast<QChildEvent*>(event)->child()))
+        _removalHint = -1;
 
     if (_lineEdit && watched == _lineEdit && event->type() == QEvent::KeyPress) {
         QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
