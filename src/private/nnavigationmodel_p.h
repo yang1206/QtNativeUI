@@ -83,6 +83,7 @@ class NNavigationModel : public QAbstractItemModel {
     QStringList removeNavigationNode(QString nodeKey);
 
     NNavigationNode*        getNavigationNode(QString nodeKey) const;
+    QList<NNavigationNode*> rootNodes() const { return _rootNode->getChildrenNodes(); }
     QList<NNavigationNode*> getRootExpanderNodes() const;
     QList<NNavigationNode*> getRootExpandedNodes() const;
 

@@ -1,4 +1,5 @@
 #include "nnavigationaccessible_p.h"
+#include "nnavigationmodel_p.h"
 #include "nlogicalitemaccessible_p.h"
 #include "nnavigationfooterdelegate_p.h"
 #include "nnavigationfootermodel_p.h"
@@ -269,6 +270,26 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
         return count;
     }
 #endif
+    // A presentation change can also hide a row. Check the complete sequence
+    // before reusing persistent indexes, even for a single dataChanged signal.
+    bool unchangedRootList() const {
+        if (!m_tree || m_indexes.isEmpty() || typeid(*m_model.data()) != typeid(NNavigationModel)
+            || m_indexes.constFirst().model() != m_model.data())
+            return false;
+        const auto rows = static_cast<NNavigationModel*>(m_model.data())->rootNodes();
+        if (rows.size() != m_indexes.size())
+            return false;
+        const bool compact = m_tree->isCompactMode();
+        for (int row = 0; row < rows.size(); ++row) {
+            auto* node = rows.at(row);
+            const auto& index = m_indexes.at(row);
+            if (!node || node->getIsExpanderNode() || !node->isEffectivelyVisible()
+                || (compact && node->getNodeType() == NNavigationType::HeaderNode)
+                || index.row() != row || index.internalPointer() != node)
+                return false;
+        }
+        return true;
+    }
     const QList<QPersistentModelIndex>& indexes() const {
         if (m_model != m_view->model())
             const_cast<NavigationAccessible*>(this)->bindModel();
@@ -279,6 +300,8 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
         if (!m_dirty)
             return m_indexes;
         m_dirty = false;
+        if (unchangedRootList())
+            return m_indexes;
         m_indexes.clear();
         auto append = [&](auto&& self, const QModelIndex& parent) -> void {
             for (int row = 0; row < m_view->model()->rowCount(parent); ++row) {
