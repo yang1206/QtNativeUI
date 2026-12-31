@@ -138,6 +138,7 @@ class TestNNavigation : public QObject {
     void accessibleNavigation_data();
     void accessibleNavigation();
     void accessibleTreeHitTesting();
+    void accessibleFooterHitTesting();
     void accessibleTopRolesAndActions();
     void animationPolicyControlsAllTransitions();
     void animationPolicyInterruptions_data();
@@ -406,6 +407,52 @@ void TestNNavigation::accessibleTreeHitTesting() {
     QCOMPARE(hit(last->rect().center()), last);
     const auto point = last->rect().center();
     view.hide();
+    QVERIFY(!hit(point));
+}
+
+void TestNNavigation::accessibleFooterHitTesting() {
+    NNavigationBar bar;
+    bar.setAnimationEnabled(false);
+    bar.resize(380, 600);
+    QStringList keys;
+    for (int i = 0; i < 12; ++i) {
+        QString key;
+        bar.addFooterNode(QString::number(i), key, 0, icon);
+        keys.append(key);
+    }
+    bar.setNodeVisible(keys.first(), false);
+    bar.setNodeEnabled(keys.at(1), false);
+    bar.show();
+    auto* footer = bar.findChild<QListView*>("navigationFooterView");
+    QVERIFY(footer);
+    auto* root = QAccessible::queryAccessibleInterface(footer);
+    QVERIFY(root);
+    QCOMPARE(root->childCount(), 11);
+    auto hit = [root](QPoint p) { return root->childAt(p.x(), p.y()); };
+    auto* first = root->child(0);
+    QVERIFY(first);
+    QCOMPARE(first->text(QAccessible::Name), QStringLiteral("1"));
+    QVERIFY(first->state().disabled);
+    QTRY_VERIFY(!first->rect().isEmpty());
+    QCOMPARE(hit(first->rect().topLeft()), first);
+    QCOMPARE(hit(first->rect().bottomRight()), first);
+    QVERIFY(!hit(footer->viewport()->mapToGlobal(QPoint(-5, 0))));
+
+    bar.setLayoutDirection(Qt::RightToLeft);
+    footer->scrollToBottom();
+    auto* last = root->child(10);
+    QVERIFY(last);
+    QTRY_VERIFY(!last->rect().isEmpty());
+    QCOMPARE(hit(last->rect().center()), last);
+    QCOMPARE(bar.moveNavigationNode(keys.last(), 0), NNavigationType::Success);
+    footer->scrollToTop();
+    first = root->child(0);
+    QVERIFY(first);
+    QCOMPARE(first->text(QAccessible::Name), QStringLiteral("11"));
+    QTRY_VERIFY(!first->rect().isEmpty());
+    const auto point = first->rect().center();
+    QCOMPARE(hit(point), first);
+    bar.hide();
     QVERIFY(!hit(point));
 }
 
