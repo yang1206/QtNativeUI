@@ -38,6 +38,7 @@ class tst_NListView : public QObject {
     void multiSelectionPreservesActiveDragMark();
     void sectionHeaderIncreasesRowHeight();
     void iconModeSizeHintUsesGrid();
+    void iconModeSizeHintSkipsModelReads();
     void stickySectionHeaderAfterScroll();
     void toggleInLargeSelection();
     void viewReleasesItsProxyStyle();
@@ -429,6 +430,35 @@ void tst_NListView::iconModeSizeHintUsesGrid() {
     view.setModel(model);
     const QSize hint = view.itemDelegate()->sizeHint(QStyleOptionViewItem(), model->index(0, 0));
     QCOMPARE(hint, QSize(104, 112));
+}
+
+void tst_NListView::iconModeSizeHintSkipsModelReads() {
+    struct Model : QAbstractListModel {
+        mutable int reads = 0;
+        int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : 1; }
+        QVariant data(const QModelIndex&, int role) const override {
+            ++reads;
+            return role == Qt::SizeHintRole ? QVariant(QSize(272, 56)) : QVariant();
+        }
+    } model;
+    NListView view;
+    view.setModel(&model);
+    const auto index = model.index(0, 0);
+    const auto hint = [&] { return view.itemDelegate()->sizeHint(QStyleOptionViewItem(), index); };
+    view.setViewMode(QListView::IconMode);
+    view.setGridSize(QSize(112, 100));
+    model.reads = 0;
+    QCOMPARE(hint(), QSize(112, 100));
+    QCOMPARE(model.reads, 0);
+
+    view.setGridSize(QSize());
+    view.setIconSize(QSize(96, 48));
+    model.reads = 0;
+    QCOMPARE(hint().width(), 120);
+    QCOMPARE(model.reads, 0);
+
+    view.setViewMode(QListView::ListMode);
+    QCOMPARE(hint().width(), 272);
 }
 
 void tst_NListView::stickySectionHeaderAfterScroll() {
