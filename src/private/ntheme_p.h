@@ -52,6 +52,7 @@ class NThemePrivate {
     QHash<NDesignTokenKey::AnimationEasing, QVariant>   _customAnimationEasingTokens;
 
     mutable QCache<NFluentColorKey::Key, QColor> _colorCache;
+    bool _canShareDefaultColors{true};
 
     // 移除阴影缓存，新算法本身就很高效
 
