@@ -222,12 +222,32 @@ struct SizedIconPixmaps : QObject {
         Qt::LayoutDirection direction{};
     };
 
-    std::array<Entry, 8> entries;
-    size_t               next{};
-    QFont                font = QGuiApplication::font();
+    // Let small glyphs share the old budget of eight 256 x 256 pixmaps.
+    // Limit the key scan even when all glyphs are tiny.
+    static constexpr int pixelBudget = 8 * 256 * 256;
+    std::array<Entry, 32> entries;
+    size_t                first{};
+    size_t                count{};
+    int                   usedPixels{};
+    QFont                 font = QGuiApplication::font();
 
     SizedIconPixmaps() : QObject(qGuiApp) {
         connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [this] { clear(); });
+    }
+
+    Entry& reserve(const QSize& pixels) {
+        const int area = pixels.width() * pixels.height();
+        while (count == entries.size() || usedPixels + area > pixelBudget) {
+            auto& oldest = entries[first];
+            if (oldest.key.isValid())
+                QPixmapCache::remove(oldest.key);
+            usedPixels -= oldest.pixels.width() * oldest.pixels.height();
+            oldest = {};
+            first = (first + 1) % entries.size();
+            --count;
+        }
+        usedPixels += area;
+        return entries[(first + count++) % entries.size()];
     }
 
     void clear() {
@@ -236,6 +256,8 @@ struct SizedIconPixmaps : QObject {
                 QPixmapCache::remove(entry.key);
         }
         entries = {};
+        first = count = 0;
+        usedPixels = 0;
     }
 
     static SizedIconPixmaps* instance() {
@@ -302,9 +324,7 @@ QIcon NIcon::createIcon(const QString& fontFamily,
 
     if (cache && !pix.isNull()) {
         painter.end();
-        auto& entry = cache->entries[cache->next++ % cache->entries.size()];
-        if (entry.key.isValid())
-            QPixmapCache::remove(entry.key);
+        auto& entry = cache->reserve(pixels);
         entry = {QPixmapCache::insert(pix), fontFamily, unicode, size, pixels, dpr, iconColor,
                  QGuiApplication::layoutDirection()};
     }
