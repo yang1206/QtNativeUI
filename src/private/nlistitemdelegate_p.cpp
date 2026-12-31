@@ -155,10 +155,8 @@ void NListItemDelegate::paintStickySection(QWidget* viewport) const {
 }
 
 QSize NListItemDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const {
-    QSize hint = QStyledItemDelegate::sizeHint(option, index);
-    if (!m_data)
-        return hint;
-    if (m_view && m_view->viewMode() == QListView::IconMode) {
+    // Icon tiles use the view's metrics, so layout need not read every row's roles.
+    if (m_data && m_view && m_view->viewMode() == QListView::IconMode) {
         const QSize grid = m_view->gridSize();
         if (grid.width() > 0 && grid.height() > 0)
             return grid;
@@ -168,6 +166,9 @@ QSize NListItemDelegate::sizeHint(const QStyleOptionViewItem& option, const QMod
         const int textH = QFontMetrics(captionFont()).height() * 2 + 16;
         return QSize(qMax(icon.width() + 24, 96), icon.height() + textH);
     }
+    QSize hint = QStyledItemDelegate::sizeHint(option, index);
+    if (!m_data)
+        return hint;
     const QString subtitle = index.data(NListViewType::SubtitleRole).toString();
     int           height   = m_data->itemHeight();
     if (!subtitle.isEmpty())
