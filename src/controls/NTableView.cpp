@@ -402,17 +402,19 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
     explicit NTableViewCellDelegate(NTableView* view, NTableViewPrivate* d)
         : QStyledItemDelegate(view), m_view(view), m_d(d) {}
 
+    void beginPaint() { m_fragmentedSelection = false; }
+
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         if (!painter || !m_view || !index.isValid())
             return;
         const bool enabled     = option.state & QStyle::State_Enabled;
         const bool selected    = option.state & QStyle::State_Selected;
         // Selected cells already have their background. Only a possible row
-        // indicator still needs Qt to check the selection across all columns.
+        // indicator still needs to check the selection across all columns.
         const bool rowSelected = m_view->selectionModel() &&
                                  m_view->selectionBehavior() == QAbstractItemView::SelectRows &&
                                  (!selected || mayShowRowIndicator(index.column())) &&
-                                 m_view->selectionModel()->isRowSelected(index.row(), index.parent());
+                                 isRowSelected(index, selected);
         const bool     hovered        = enabled && m_d->hoveredRow == index.row();
         const bool     current        = index == m_view->currentIndex();
         QColor         background     = m_view->getBackgroundVisible() ? m_d->backgroundColor() : Qt::transparent;
@@ -512,6 +514,30 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
     }
 
   private:
+    bool isRowSelected(const QModelIndex& index, bool selected) const {
+        const auto* selection = m_view->selectionModel();
+        const auto  parent    = index.parent();
+        // Qt may query flags for every column. On wide tables a single full-width
+        // range and one selectable, enabled cell suffice to prove the row selected.
+        // selection() includes the in-progress selection and its toggle/deselect flags.
+        if (selected && !m_fragmentedSelection && m_view->horizontalHeader()->count() >= 1024 &&
+            index.model() == selection->model()) {
+            const auto required = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
+            const auto ranges   = selection->selection();
+            // Merging many ranges can be costly. Skip further attempts this paint,
+            // but never cache a positive result across cells.
+            m_fragmentedSelection = ranges.size() > 1;
+            if (ranges.size() == 1) {
+                const auto& range = ranges.first();
+                if (range.isValid() && range.model() == index.model() && range.contains(index) &&
+                    range.left() == 0 && range.right() == index.model()->columnCount(parent) - 1 &&
+                    (index.flags() & required) == required && selection->isSelected(index))
+                    return true;
+            }
+        }
+        return selection->isRowSelected(index.row(), parent);
+    }
+
     bool mayShowRowIndicator(int logicalIndex) const {
         const QHeaderView* header = m_view->horizontalHeader();
         // More predecessors than hidden sections guarantees one visible
@@ -532,6 +558,7 @@ class NTableViewCellDelegate final : public QStyledItemDelegate {
     }
     NTableView*        m_view = nullptr;
     NTableViewPrivate* m_d    = nullptr;
+    mutable bool       m_fragmentedSelection = false;
 };
 
 } // namespace
@@ -821,6 +848,8 @@ void NTableView::mouseMoveEvent(QMouseEvent* event) {
 
 void NTableView::paintEvent(QPaintEvent* event) {
     Q_D(NTableView);
+    if (auto* delegate = dynamic_cast<NTableViewCellDelegate*>(itemDelegate()))
+        delegate->beginPaint();
     QTableView::paintEvent(event);
     if (isShowingPlaceholder() && viewport()) {
         QPainter placeholder(viewport());
