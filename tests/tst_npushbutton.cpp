@@ -19,6 +19,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <QtNativeUI/NAnimation.h>
 #include <QtNativeUI/NPushButton.h>
 #include <QtNativeUI/NTheme.h>
 
@@ -84,6 +85,7 @@ class tst_NPushButton : public QObject {
     void themeChange();
     void paintEvent();
     void shadowPreservesPixelsAndPainterState();
+    void interruptedShadowCleansUpOnce();
 
     // 性能相关测试
     void cacheEfficiency();
@@ -1230,6 +1232,41 @@ void tst_NPushButton::internationalization() {
     QSize       unicodeSize = unicodeButton.sizeHint();
     QVERIFY(unicodeSize.width() > 0);
     QVERIFY(unicodeSize.height() > 0);
+}
+
+void tst_NPushButton::interruptedShadowCleansUpOnce() {
+    struct Shadow : QtNativeUI::NShadowAnimation {
+        using NShadowAnimation::NShadowAnimation;
+        int finishedReceivers() const { return receivers(SIGNAL(finished())); }
+    };
+    NPushButton button;
+    Shadow      shadow(&button);
+    QList<bool> effects;
+    const auto  observe = [&] { effects.append(button.graphicsEffect() != nullptr); };
+    connect(&shadow, &QPropertyAnimation::finished, &button, observe);
+    const auto interrupt = [&] {
+        QEnterEvent enter(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2));
+        QCoreApplication::sendEvent(&button, &enter);
+        shadow.setCurrentTime(8);
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(&button, &leave);
+        shadow.setCurrentTime(8);
+    };
+    const int initial = shadow.finishedReceivers();
+    interrupt();
+    connect(&shadow, &QPropertyAnimation::finished, &button, observe);
+    for (int i = 0; i < 50; ++i)
+        interrupt();
+    QVERIFY(button.graphicsEffect());
+    QCOMPARE(shadow.finishedReceivers(), initial + 2);
+    shadow.setCurrentTime(shadow.duration());
+    QCOMPARE(effects, QList<bool>({true, false}));
+    QCOMPARE(shadow.finishedReceivers(), initial + 1);
+    QVERIFY(!button.graphicsEffect());
+    interrupt();
+    shadow.setCurrentTime(shadow.duration());
+    QCOMPARE(effects, QList<bool>({true, false, true, true}));
+    QVERIFY(!button.graphicsEffect());
 }
 
 QTEST_MAIN(tst_NPushButton)
