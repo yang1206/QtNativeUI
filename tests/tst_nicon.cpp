@@ -11,6 +11,27 @@ class tst_NIcon : public QObject {
     Q_OBJECT
 
   private slots:
+    void alternatingGlyphsShareCache() {
+        const auto regular = nIcon->fromRegular(NRegularIconType::Add24Regular);
+        const auto filled  = nIcon->fromFilled(NFilledIconType::Add24Filled);
+        QPixmapCache::clear();
+        const auto first  = regular.pixmap(24);
+        const auto second = filled.pixmap(24);
+        QVERIFY(!first.isNull());
+        QVERIFY(!second.isNull());
+        const auto again = regular.pixmap(24);
+        const auto other = filled.pixmap(24);
+        QCOMPARE(again.toImage(), first.toImage());
+        QCOMPARE(other.toImage(), second.toImage());
+        if (first.devicePixelRatio() == 1 && QPixmapCache::cacheLimit() >= 64) {
+            QCOMPARE(again.cacheKey(), first.cacheKey());
+            QCOMPARE(other.cacheKey(), second.cacheKey());
+        }
+        QPixmapCache::clear();
+        QCOMPARE(filled.pixmap(24).toImage(), second.toImage());
+        QCOMPARE(regular.pixmap(24).toImage(), first.toImage());
+    }
+
     void reusesPixmapUntilEvicted() {
         const auto icon = nIcon->fromRegular(NRegularIconType::Home24Regular, QColor(Qt::red));
         const auto first = icon.pixmap(24);
