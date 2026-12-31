@@ -1,5 +1,7 @@
 #include "nnavigationaccessible_p.h"
 #include "nlogicalitemaccessible_p.h"
+#include "nnavigationfooterdelegate_p.h"
+#include "nnavigationfootermodel_p.h"
 #include "nnavigationnode_p.h"
 #include "nnavigationtopbar_p.h"
 #include "nnavigationtreeview_p.h"
@@ -9,6 +11,7 @@
 #include <QItemSelectionModel>
 #include <QMenu>
 #include <QPersistentModelIndex>
+#include <typeinfo>
 
 QMenu* navigationMenuFor(const QWidget* widget, const QString& key, bool overflow) {
     auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
@@ -127,13 +130,13 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
     QAccessibleInterface* childAt(int x, int y) const override {
         if (!widget())
             return nullptr;
-        if (!m_tree || m_tree->isAnimated())
+        if (!canUseViewHit())
             return LogicalItemAccessibleAdapter::childAt(x, y);
 #if QT_CONFIG(graphicsview)
-        if (m_tree->window()->graphicsProxyWidget())
+        if (m_view->window()->graphicsProxyWidget())
             return LogicalItemAccessibleAdapter::childAt(x, y);
 #endif
-        auto* viewport = m_tree->viewport();
+        auto* viewport = m_view->viewport();
         const QPoint point = viewport->mapFromGlobal(QPoint(x, y));
         // Allow for integer rounding at fractional display scales.
         if (!viewport->rect().adjusted(-1, -1, 1, 1).contains(point))
@@ -142,7 +145,7 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
         // Use the same logical row geometry as logicalChildRect, even when
         // group snapshots are moving. Indentation and filtered rows can make
         // the view hit differ from the accessible bounds.
-        const auto index = m_tree->indexAt(point);
+        const auto index = m_view->indexAt(point);
         if (index.isValid()) {
             auto* item = child(indexes().indexOf(index));
             if (item && !item->state().invisible && item->rect().contains(x, y))
@@ -227,6 +230,22 @@ class NavigationAccessible : public LogicalItemAccessibleAdapter {
     }
 
   private:
+    bool canUseViewHit() const {
+        if (m_tree)
+            return !m_tree->isAnimated();
+        // The generic scan prefers the last overlapping child. Only use
+        // indexAt for the standard footer with non-overlapping list rows.
+        if (typeid(*m_view) != typeid(NNavigationFooterView))
+            return false;
+        const auto* footer = static_cast<const NNavigationFooterView*>(m_view);
+        const auto* model = footer->model();
+        const auto* delegate = footer->itemDelegate();
+        return model && typeid(*model) == typeid(NNavigationFooterModel) && delegate &&
+               typeid(*delegate) == typeid(NNavigationFooterDelegate) && footer->viewMode() == QListView::ListMode &&
+               footer->flow() == QListView::TopToBottom && !footer->isWrapping() && !footer->gridSize().isValid() &&
+               footer->spacing() >= 0 && footer->movement() == QListView::Static &&
+               footer->layoutMode() == QListView::SinglePass;
+    }
 #if QTNATIVEUI_HAS_ACCESSIBLE_SELECTION_INTERFACE
     int collectSelection(QList<QAccessibleInterface*>* items) const {
         // Keep accessible order and visibility, without computing visualRect for every row.
