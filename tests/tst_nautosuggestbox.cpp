@@ -1,5 +1,7 @@
 #include <QLineEdit>
 #include <QListView>
+#include <QPointer>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QTest>
 #include <QtNativeUI/NAutoSuggestBox.h>
@@ -8,6 +10,82 @@ class TestNAutoSuggestBox : public QObject {
     Q_OBJECT
 
   private slots:
+    void reverseRemovalPreservesFirstMatch_data() {
+        QTest::addColumn<bool>("detached");
+        QTest::newRow("owned") << false;
+        QTest::newRow("detached") << true;
+    }
+
+    void reverseRemovalPreservesFirstMatch() {
+        QFETCH(bool, detached);
+        NAutoSuggestBox box;
+        QStringList keys;
+        for (int i = 0; i < 6; ++i)
+            keys << box.addSuggestion(QString::number(i));
+        const auto item = [&](int index) -> QObject* {
+            for (auto* child : box.findChildren<QObject*>())
+                if (child->property("pKey").toString() == keys.at(index))
+                    return child;
+            return nullptr;
+        };
+        QPointer<QObject> first = item(0);
+        QPointer<QObject> third = item(2);
+        QVERIFY(first && third);
+        box.removeSuggestion(keys.at(5));
+        box.removeSuggestion(keys.at(4));
+        box.removeSuggestion(keys.at(3));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!item(5) && !item(4) && !item(3));
+
+        // The previous slot now holds the requested key, but a blocked
+        // property write made an earlier item the first match.
+        {
+            auto* owner = first->parent();
+            if (detached)
+                first->setParent(nullptr);
+            const QSignalBlocker block(first.data());
+            QVERIFY(first->setProperty("pKey", keys.at(2)));
+            if (detached)
+                first->setParent(owner);
+        }
+        box.removeSuggestion(keys.at(2));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!first && third);
+    }
+
+    void reverseRemovalDuringReset() {
+        QWidget host;
+        NAutoSuggestBox box(&host);
+        host.show();
+        host.activateWindow();
+        box.setFocus();
+        auto* edit = box.findChild<QLineEdit*>();
+        auto* list = host.findChild<QListView*>();
+        QVERIFY(edit && list);
+        QTRY_VERIFY(edit->hasFocus());
+        box.setText("item");
+        QStringList keys;
+        for (int i = 0; i < 7; ++i)
+            keys << box.addSuggestion(QStringLiteral("item %1").arg(i));
+        auto* model = list->model();
+        QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+        connect(model, &QAbstractItemModel::modelReset, &box, [&] {
+            box.removeSuggestion(keys.at(4));
+        }, Qt::SingleShotConnection);
+        box.removeSuggestion(keys.at(5));
+        QCOMPARE(resets.size(), 2);
+        QCOMPARE(model->rowCount(), 5);
+        box.removeSuggestion(0);
+        box.removeSuggestion(0);
+        box.removeSuggestion(keys.at(3)); // old removal slot is beyond the new end
+        box.removeSuggestion("missing");
+        QCOMPARE(model->rowCount(), 2);
+        QTest::keyClick(edit, Qt::Key_Up);
+        QCOMPARE(box.text(), QStringLiteral("item 6"));
+        QTest::keyClick(edit, Qt::Key_Up);
+        QCOMPARE(box.text(), QStringLiteral("item 2"));
+    }
+
     void appendDuringQuery() {
         QWidget host;
         NAutoSuggestBox box(&host);
