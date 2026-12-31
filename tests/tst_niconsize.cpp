@@ -25,6 +25,34 @@ class tst_NIconSize : public QObject {
         QCOMPARE(make().pixmap(32).toImage(), original.toImage());
     }
 
+    void rotatesSmallIconsWithinThePixelBudget() {
+        const auto make = [](int shade, int side) {
+            return nIcon->fromRegular(NRegularIconType::Home24Regular, 19, side, side, QColor(shade, 80, 110))
+                .pixmap(side);
+        };
+        QPixmapCache::clear();
+        QList<QPixmap> originals;
+        for (int i = 0; i < 16; ++i)
+            originals.append(make(i, 32));
+        for (int i = 0; i < originals.size(); ++i) {
+            const auto next = make(i, 32);
+            QVERIFY(!next.isNull());
+            QCOMPARE(next.toImage(), originals.at(i).toImage());
+            if (qApp->devicePixelRatio() == 1 && QPixmapCache::cacheLimit() >= 256)
+                QCOMPARE(next.cacheKey(), originals.at(i).cacheKey());
+        }
+
+        // Nine full-size entries still exceed the original pixel budget.
+        const auto first = make(0, 256);
+        for (int i = 1; i < 9; ++i)
+            make(i, 256);
+        const auto refreshed = make(0, 256);
+        QVERIFY(!refreshed.isNull());
+        QCOMPARE(refreshed.toImage(), first.toImage());
+        if (qApp->devicePixelRatio() == 1)
+            QVERIFY(refreshed.cacheKey() != first.cacheKey());
+    }
+
     void matchesUncachedPixels() {
         const auto font = qApp->font();
         const auto direction = qApp->layoutDirection();
